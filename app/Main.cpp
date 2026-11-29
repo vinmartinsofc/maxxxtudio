@@ -308,7 +308,8 @@ private:
 
         void updateResizeLimits()
         {
-            if (updatingResizeLimits)
+            // Reapplying constraints while maximized can overwrite the native restore bounds.
+            if (updatingResizeLimits || isFullScreen())
                 return;
 
             const auto* display = displayForWindow();

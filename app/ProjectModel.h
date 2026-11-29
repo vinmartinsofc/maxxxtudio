@@ -91,6 +91,7 @@ public:
     roll::Track* addTrack (roll::TrackType type = roll::TrackType::Midi);
     void removeTrack (int id);
     bool moveTrack (int id, int newIndex);
+    bool restoreTrackFromSnapshot (int trackId, const roll::Track& snapshot);
     int duplicateTrack (int id);
     int groupTracks (const std::vector<int>& trackIds);
     bool ungroupTrack (int groupId);

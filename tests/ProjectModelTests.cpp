@@ -610,6 +610,50 @@ TEST_CASE ("Resizing MIDI clips replaces occupied regions and retains untouched 
     CHECK ((*remainingTail)->clip.notes().front().startBeats == Catch::Approx (0.0));
 }
 
+TEST_CASE ("Restoring a track snapshot preserves the selected MIDI clip pointer")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Midi);
+    REQUIRE (track != nullptr);
+    auto* selected = project.addClip (track->id, 0.0, 4.0);
+    REQUIRE (selected != nullptr);
+    project.selectClip (track->id, selected->id);
+
+    const roll::Track snapshot (*track);
+    auto* const selectedClip = &selected->clip;
+    selected->start = 8.0;
+    selected->clip.setLength (2.0);
+
+    REQUIRE (project.restoreTrackFromSnapshot (track->id, snapshot));
+
+    CHECK (project.selectedClip() == selected);
+    CHECK (&selected->clip == selectedClip);
+    CHECK (selected->start == Catch::Approx (0.0));
+    CHECK (selected->clip.length() == Catch::Approx (4.0));
+}
+
+TEST_CASE ("Restoring a track snapshot preserves the selected audio clip pointer")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (track != nullptr);
+    auto* selected = project.addAudioClip (
+        track->id, 0.0, 4.0, "C:/audio/test.wav", "test.wav", {}, 2.0, 120.0);
+    REQUIRE (selected != nullptr);
+    project.selectAudioClip (track->id, selected->id);
+
+    const roll::Track snapshot (*track);
+    auto* const selectedClip = selected;
+    selected->start = 8.0;
+
+    REQUIRE (project.restoreTrackFromSnapshot (track->id, snapshot));
+
+    CHECK (project.selectedAudioClipId == selected->id);
+    CHECK (track->findAudioClip (selected->id) == selected);
+    CHECK (track->findAudioClip (selected->id) == selectedClip);
+    CHECK (selected->start == Catch::Approx (0.0));
+}
+
 TEST_CASE ("Audio warp markers stay aligned across split and join")
 {
     ProjectModel project;

@@ -1813,12 +1813,10 @@ public:
         }
         if (mode == Mode::None) return;
         dragActive = true;
-        if (mode != Mode::RangeSelect)
-            project.beginEdit();
         if ((mode == Mode::Resize || mode == Mode::ResizeLeft) && resizeTrackSnapshot != nullptr)
         {
-            if (auto* track = project.track (curTrack))
-                *track = *resizeTrackSnapshot;
+            if (! project.restoreTrackFromSnapshot (curTrack, *resizeTrackSnapshot))
+                return;
 
             resizeReplacedContent = false;
             const double beat = e.position.x / owner.pixelsPerBeat;
@@ -1870,6 +1868,8 @@ public:
                     }
                 }
         }
+        if (mode != Mode::RangeSelect)
+            project.beginEdit();
         const bool noSnap = e.mods.isAltDown();
 
         if (mode == Mode::RangeSelect)

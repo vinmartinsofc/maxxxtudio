@@ -636,6 +636,70 @@ bool ProjectModel::moveTrack (int id, int newIndex)
     return true;
 }
 
+bool ProjectModel::restoreTrackFromSnapshot (int trackId, const roll::Track& snapshot)
+{
+    auto* target = track (trackId);
+    if (target == nullptr || snapshot.id != trackId)
+        return false;
+
+    const bool selectedTrack = selectedTrackId == trackId;
+    const int selectedMidiId = selectedTrack ? selectedClipId : -1;
+    const int selectedAudioId = selectedTrack ? selectedAudioClipId : -1;
+    const bool snapshotHasMidiSelection = selectedMidiId >= 0
+        && snapshot.find (selectedMidiId) != nullptr;
+    const bool snapshotHasAudioSelection = selectedAudioId >= 0
+        && snapshot.findAudioClip (selectedAudioId) != nullptr;
+    const bool snapshotHasSelection = snapshotHasMidiSelection || snapshotHasAudioSelection;
+    if (selectedTrack && ((selectedMidiId >= 0 && ! snapshotHasMidiSelection)
+                          || (selectedAudioId >= 0 && ! snapshotHasAudioSelection)))
+        selectClip (trackId, -1);
+
+    auto preservedMidi = snapshotHasMidiSelection ? target->take (selectedMidiId) : nullptr;
+    auto preservedAudio = snapshotHasAudioSelection ? target->takeAudioClip (selectedAudioId) : nullptr;
+    const bool preservedMidiSelection = preservedMidi != nullptr;
+    const bool preservedAudioSelection = preservedAudio != nullptr;
+    if (snapshotHasSelection && preservedMidi == nullptr && preservedAudio == nullptr)
+        selectClip (trackId, -1);
+
+    *target = snapshot;
+
+    if (preservedMidi != nullptr)
+    {
+        const auto restored = std::find_if (target->clips.begin(), target->clips.end(),
+            [selectedMidiId] (const auto& clip) { return clip->id == selectedMidiId; });
+        if (restored == target->clips.end())
+        {
+            selectClip (trackId, -1);
+            return true;
+        }
+
+        *preservedMidi = **restored;
+        *restored = std::move (preservedMidi);
+    }
+    if (preservedAudio != nullptr)
+    {
+        const auto restored = std::find_if (target->audioClips.begin(), target->audioClips.end(),
+            [selectedAudioId] (const auto& clip) { return clip->id == selectedAudioId; });
+        if (restored == target->audioClips.end())
+        {
+            selectClip (trackId, -1);
+            return true;
+        }
+
+        *preservedAudio = **restored;
+        *restored = std::move (preservedAudio);
+    }
+    if (snapshotHasSelection && ! preservedMidiSelection && ! preservedAudioSelection)
+    {
+        if (snapshotHasMidiSelection)
+            selectClip (trackId, selectedMidiId);
+        else
+            selectAudioClip (trackId, selectedAudioId);
+    }
+
+    return true;
+}
+
 int ProjectModel::duplicateTrack (int id)
 {
     const int index = trackIndex (id);
