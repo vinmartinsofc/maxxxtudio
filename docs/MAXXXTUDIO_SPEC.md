@@ -220,7 +220,7 @@ Legenda: ✅ implementado e verificado (compila + comportamento visto) · 🟡 i
 | Acessibilidade | Anel de foco, F6 alterna painéis, setas selecionam trilha | 🟡 parcial |
 | Tarefas em background | `TaskRegistry`/`TaskScope`, indicador por target e barra global; carregamento por faixa; scan com progresso/cancelamento; progresso ao abrir/salvar projetos | ✅ etapas a–b e d / 🟡 etapa c (falta QA com plugins reais) |
 
-### 4.3 Fila atual de features do usuário (2026-11-16)
+### 4.3 Fila atual de features do usuário (2026-11-29)
 
 Esta tabela substitui a ordem do roadmap legado do §14. Status considera o pedido explícito do usuário e o código atual; “parcial” significa que existe uma base, mas o pedido ainda não está completamente atendido.
 
@@ -241,6 +241,7 @@ Esta tabela substitui a ordem do roadmap legado do §14. Status considera o pedi
 | Menu de preferências | Botão Opções na barra superior, menu Projeto ou `Ctrl+,`; abas Áudio, Plugins VST3 e Record/Warp/Launch; permite configurar dispositivo/buffer/canais, adicionar/remover pastas VST3, reescanear plugins e habilitar fades de borda de 4 ms em novos áudios importados. |
 | Recuperação de sessão | Autosave a cada 2 minutos em `%APPDATA%\MaXXXtudio\autosave`; mantém duas cópias completas, pergunta na inicialização e remove os snapshots ao salvar ou fechar normalmente. |
 | Groove MIDI | **Concluído**: suporte a importação de `.agr`, carregamento de grooves da biblioteca do Ableton, pré-escuta, aplicação ao clip MIDI selecionado e persistência no projeto. Verificados em `GrooveLibraryTests` e pela integração em `MainComponent`/`core/Groove.h`. |
+| Gravação de áudio em tempo real, importação MIDI por menu e exportação de trilha/projeto | Implementadas; aguardam validação ponta a ponta em uma produção completa. |
 
 **Pendências — ordem original do usuário, com duplicatas agrupadas**
 
@@ -255,14 +256,14 @@ Esta tabela substitui a ordem do roadmap legado do §14. Status considera o pedi
 | 7 | Grade sincronizada ao BPM | A grade musical do Arrangement e do editor de áudio já usa beats e o BPM do projeto; falta confirmar se o pedido significa outro comportamento. |
 | 8 | Favoritos de plugins | Implementado no navegador VST; falta QA manual com plugins reais. |
 | 9 | Cores customizáveis para trilhas MIDI/áudio e Master | Implementado com paleta nos menus dos cabeçalhos e persistência no `.std`; falta QA manual. |
-| 10 | Iniciar reprodução/escuta de trechos específicos pelo Piano Roll | Pendente; clicar na régua reposiciona o playhead, mas não inicia reprodução local. |
+| 10 | Reprodução local de trechos do Piano Roll | Clicar na régua reposiciona o playhead e inicia a reprodução do Arrangement nesse ponto. A reprodução isolada de um trecho do Piano Roll não tem aceite confirmado; validar se é necessária. |
 | 11 | Automação de parâmetros (tecla A, plugins, volume e efeitos) | `A` exibe os parâmetros automatizáveis e seus valores atuais; todas as curvas salvas ficam visíveis, com o parâmetro ativo destacado. Os controles de volume, pan e mute do mixer acompanham os valores automatizados; o AudioEngine aplica parâmetros VST3 durante a reprodução, restaura o valor manual ao parar e protege bindings ao remover/reordenar plugins. Persistido no `.std`; falta QA manual com plugins reais. |
 | 12 | Editor de áudio: BPM, Warp e pitch | MVP implementado: BPM de origem, Auto-Warp, Re-Pitch, transposição semitons/cents, ganho, reverso, fades e marcadores manuais; modos avançados têm comportamento adaptado no engine e aguardam QA real. |
 | 13 | Groove MIDI (8th/16th e ritmos não quantizados) | **Concluído** no código atual: `GrooveLibrary`/`GrooveBrowser` importam `.agr`, reproduzem automaticamente por padrão ao navegar e aplicam grooves sem alterar as notas originais; qualquer revisão futura deve validar o comportamento manual real em UI. |
 | Nova | Ferramentas de sampler e efeitos nativos | Drum Rack limitado às 15 notas do teclado do computador. Volume Master reúne ganho, largura/balanço, modos de canal, mono, inversão de fase, Auto Pan, Bass Mono, mute e DC; controles expostos à automação. |
-| Futuro | Gravação de áudio em tempo real, importação MIDI por comando de menu e exportação de trilha/projeto | Pendente; a importação por drag/drop e exportação de clip já funcionam. |
+| QA atual | Produção musical ponta a ponta | Próxima validação manual do usuário: criar uma faixa completa e exercitar gravação de áudio, importação MIDI por menu, salvar/reabrir e exportar trilha/projeto; registrar falhas e também validar samples reais e Warp. |
 
-**Próxima tarefa sugerida:** fazer QA manual do editor de áudio com samples reais e validar a qualidade dos modos de Warp.
+**Próxima tarefa:** executar a validação ponta a ponta acima. Os modos de Warp e a integração com plugins VST3 continuam precisando de QA manual com material real.
 
 ---
 
