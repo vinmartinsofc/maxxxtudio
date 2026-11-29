@@ -122,6 +122,15 @@ AudioClipEditor::AudioClipEditor()
     warpModeBox.setTooltip ("Clip Warp Mode");
     warpModeBox.onChange = [this]
     {
+        const bool rePitch = warpModeBox.getSelectedId() == 4;
+        pitchSlider.setEnabled (clip != nullptr && ! rePitch);
+        centsSlider.setEnabled (clip != nullptr && ! rePitch);
+        pitchSlider.setTooltip (rePitch
+            ? "Deactivated in Re-Pitch mode; playback speed changes the pitch."
+            : "Transpose in semitones");
+        centsSlider.setTooltip (rePitch
+            ? "Deactivated in Re-Pitch mode; playback speed changes the pitch."
+            : "Fine transpose in cents");
         applyPlaybackProperties();
     };
     pitchSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -349,14 +358,15 @@ void AudioClipEditor::setClip (const roll::AudioPlacement* selected,
         ? std::clamp (clip->warpMode + 1, 1, 6) : 1,
         juce::dontSendNotification);
     warpModeBox.setEnabled (clip != nullptr);
+    const bool rePitch = warpModeBox.getSelectedId() == 4;
     pitchSlider.setValue (clip != nullptr ? clip->pitchSemitones : 0.0,
                           juce::dontSendNotification);
     centsSlider.setValue (clip != nullptr ? clip->pitchCents : 0.0,
                           juce::dontSendNotification);
     gainSlider.setValue (clip != nullptr ? clip->gainDb : 0.0,
                          juce::dontSendNotification);
-    pitchSlider.setEnabled (clip != nullptr);
-    centsSlider.setEnabled (clip != nullptr);
+    pitchSlider.setEnabled (clip != nullptr && ! rePitch);
+    centsSlider.setEnabled (clip != nullptr && ! rePitch);
     gainSlider.setEnabled (clip != nullptr);
     doubleBpmButton.setEnabled (clip != nullptr);
     halveBpmButton.setEnabled (clip != nullptr);

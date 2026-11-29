@@ -37,7 +37,7 @@ This demonstration shows how to move between multiple open plugin windows when s
 - **Arrangement:** MIDI and audio tracks, multiple clips, move/copy/duplicate, split, adaptive grid, locators, loop, overview, track collapse/expand, and optional playhead following.
 - **Recording:** audio and MIDI capture, optional selectable count-in, and visible count-in/recording status on tracks.
 - **Piano roll:** create and edit notes, velocity editing, quantization, selection, scales, Fold, highlighting, MIDI grooves, computer-keyboard input, and horizontal/vertical zoom.
-- **Audio editing:** split and join clips, adjust clip edges, fades, transient analysis, and manual Auto-Warp using the detected source BPM. The first analyzed sample can set the project tempo; later samples follow it. Time-stretching is currently limited to Re-Pitch mode, which changes pitch.
+- **Audio editing:** split and join clips, adjust clip edges, fades, transient analysis, manual Warp markers, and Auto-Warp using the detected source BPM. Warp modes provide Re-Pitch or independent pitch controls for time-stretching; pitch automation and cents are persisted with the clip.
 - **Selection and shortcuts:** select clips and time ranges, select multiple tracks, copy/cut/paste, duplicate, and group/ungroup tracks.
 - **Mixer:** volume, pan, mute, solo, peak meters, master controls, and groups.
 - **Automation:** volume, pan, mute, and VST3 parameters with envelopes in the Arrangement.

@@ -5,7 +5,7 @@
 > Tudo que importa está aqui: objetivo, restrições, arquitetura, o que já existe, o que falta, e tarefas com critérios de aceite.
 > Salve como `docs/MAXXXTUDIO_SPEC.md` na raiz do repositório e mantenha-o atualizado (ver §0.3).
 
-- **Versão do documento:** 1.68 (IDs únicos em notas MIDI importadas)
+- **Versão do documento:** 1.69 (editor de áudio MVP finalizado)
 - **⚠️ Ordem de trabalho vigente:** fila de pendências do usuário no §4.3. O documento `PLANO_DE_ACAO_FASE_4.md`, citado em versões antigas, não está presente no repositório. O §4.3 prevalece sobre o roadmap legado do §14.
 - **Código-fonte:** ~4.800 linhas de C++20 (core + app + testes)
 - **Idioma da conversa com o dono do projeto:** Português (Brasil)
@@ -182,7 +182,7 @@ Legenda: ✅ implementado e verificado (compila + comportamento visto) · 🟡 i
 | Plugins | Pastas de busca customizadas VST3, persistidas e editáveis pelo navegador | 🟡 |
 | Áudio | Grafo (`AudioProcessorGraph`): TrackSource → dispositivos → TrackMixer → saída | 🟡 |
 | Sampler | Drum Rack com 15 pads mapeados às teclas A/W/S/E/D/F/T/G/Y/H/U/J/K/O/L; arrastar samples do navegador/favoritos e arrastar o card nativo para um canal MIDI; feedback visual dos pads, Delete limpa somente o selecionado, undo/redo e confirmação para limpar o rack; Espaço controla play/pause/resume do Arrangement mesmo com a janela do rack ativa | 🟡 (build/testes; faltam slicing, envelopes ADSR, cadeias de dispositivos por pad e QA manual) |
-| Áudio | O primeiro sample com BPM estimado define o BPM do projeto; samples posteriores mantêm o BPM master e são sincronizados pelo Warp. O editor também oferece Auto-Warp manual com o BPM estimado | 🟡 (Auto-Warp e controles integrados; playback atual equivale a Re-Pitch e altera o pitch) |
+| Áudio | O primeiro sample com BPM estimado define o BPM do projeto; samples posteriores mantêm o BPM master e são sincronizados pelo Warp. O editor também oferece Auto-Warp manual com o BPM estimado | 🟡 (BPM, marcadores, fades e Re-Pitch implementados; modos de time-stretch usam transposição independente em MVP) |
 | Arranjo | Follow alternável por `Ctrl+Shift+F`; durante o playback, o Arrangement acompanha o playhead quando ele alcança a borda visível | Implementado; inicia desligado |
 | Áudio | Mixer por trilha: volume, pan, mute, medidor; Solo exclusivo, por seleção múltipla e Ctrl+clique aditivo | 🟡 (build/testes; falta validação manual na UI) |
 | Áudio | Grupos planos como barramentos reais: faixas-filhas → mixer/efeitos do grupo → Master ou Ext. Out; Solo respeita grupo e filhos | 🟡 (build/testes; falta validação manual com plugins) |
@@ -257,12 +257,12 @@ Esta tabela substitui a ordem do roadmap legado do §14. Status considera o pedi
 | 9 | Cores customizáveis para trilhas MIDI/áudio e Master | Implementado com paleta nos menus dos cabeçalhos e persistência no `.std`; falta QA manual. |
 | 10 | Iniciar reprodução/escuta de trechos específicos pelo Piano Roll | Pendente; clicar na régua reposiciona o playhead, mas não inicia reprodução local. |
 | 11 | Automação de parâmetros (tecla A, plugins, volume e efeitos) | `A` exibe os parâmetros automatizáveis e seus valores atuais; todas as curvas salvas ficam visíveis, com o parâmetro ativo destacado. Os controles de volume, pan e mute do mixer acompanham os valores automatizados; o AudioEngine aplica parâmetros VST3 durante a reprodução, restaura o valor manual ao parar e protege bindings ao remover/reordenar plugins. Persistido no `.std`; falta QA manual com plugins reais. |
-| 12 | Editor de áudio: BPM, Warp e pitch | Parcial: BPM de origem e Warp on/off existem; playback é atualmente Re-Pitch, sem modos de time-stretch nem transpose independente. |
+| 12 | Editor de áudio: BPM, Warp e pitch | MVP implementado: BPM de origem, Auto-Warp, Re-Pitch, transposição semitons/cents, ganho, reverso, fades e marcadores manuais; modos avançados têm comportamento adaptado no engine e aguardam QA real. |
 | 13 | Groove MIDI (8th/16th e ritmos não quantizados) | **Concluído** no código atual: `GrooveLibrary`/`GrooveBrowser` importam `.agr`, reproduzem automaticamente por padrão ao navegar e aplicam grooves sem alterar as notas originais; qualquer revisão futura deve validar o comportamento manual real em UI. |
 | Nova | Ferramentas de sampler e efeitos nativos | Drum Rack limitado às 15 notas do teclado do computador. Volume Master reúne ganho, largura/balanço, modos de canal, mono, inversão de fase, Auto Pan, Bass Mono, mute e DC; controles expostos à automação. |
 | Futuro | Gravação de áudio em tempo real, importação MIDI por comando de menu e exportação de trilha/projeto | Pendente; a importação por drag/drop e exportação de clip já funcionam. |
 
-**Próxima tarefa sugerida:** iniciar o editor de áudio para alcançar o MVP; não alterar o Piano Roll nesta etapa.
+**Próxima tarefa sugerida:** fazer QA manual do editor de áudio com samples reais e validar a qualidade dos modos de Warp.
 
 ---
 
@@ -760,6 +760,7 @@ Obrigatório após qualquer mudança em áudio/plugins (D10). Registre o resulta
 
 | Versão | Conteúdo |
 |---|---|
+| **Doc 1.69** | Finaliza o MVP do editor de áudio: Re-Pitch separado de time-stretch, pitch em semitons/cents, persistência do modo Warp e controles desativados no modo Re-Pitch |
 | **Doc 1.68** | Corrige IDs de notas sem identidade/duplicados em `Clip::setNotes`, para seleção múltipla e transposição por oitava funcionarem após importação MIDI |
 | **Doc 1.67** | Exportação de clips MIDI pelo menu de contexto, com andamento e notas audíveis; importação de arquivos `.mid`/`.midi` pelo Arrangement |
 | **Doc 1.66** | Teclado ampliado e assinatura `MX` reposicionada no canto superior esquerdo do ícone |

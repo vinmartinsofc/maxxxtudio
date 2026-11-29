@@ -647,9 +647,8 @@ double integratedPitchRatio (const roll::AutomationEnvelope* envelope,
 }
 
 double integratedWarpSourceSamples (const std::vector<roll::AudioWarpMarker>& markers,
-                                    double clipStartBeat, double relativeEndBeat,
-                                    double sourceRate, const roll::AutomationEnvelope* pitchEnvelope,
-                                    double basePitch)
+                                    double relativeEndBeat,
+                                    double sourceRate)
 {
     double samples = 0.0;
     for (std::size_t i = 1; i < markers.size(); ++i)
@@ -662,12 +661,11 @@ double integratedWarpSourceSamples (const std::vector<roll::AudioWarpMarker>& ma
             continue;
         const double samplesPerBeat = (next.sourceSeconds - previous.sourceSeconds)
                                     / (next.beat - previous.beat) * sourceRate;
-        samples += samplesPerBeat * integratedPitchRatio (
-            pitchEnvelope, clipStartBeat + segmentStart, clipStartBeat + segmentEnd, basePitch);
+        samples += samplesPerBeat * (segmentEnd - segmentStart);
         if (relativeEndBeat <= next.beat)
             break;
     }
-    return samples * std::pow (2.0, basePitch / 12.0);
+    return samples;
 }
 
 bool sameAutomation (const std::vector<roll::AutomationEnvelope>& first,
@@ -807,9 +805,8 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             const double projectBpm = shared.plan.beatsPerSample * outputRate * 60.0;
             const double warpRatio = clip.warpEnabled && projectBpm > 0.0
                 ? projectBpm / clip.sourceBpm : 1.0;
-            const double pitchRatio = std::pow (2.0, clip.pitchSemitones / 12.0);
-            const double pitchAdjustedStep = warpRatio * pitchRatio;
-            const double sourceStep = clip.source->sampleRate / outputRate * pitchAdjustedStep;
+            const bool rePitchMode = clip.warpMode == 3;
+            const double sourceStep = clip.source->sampleRate / outputRate * warpRatio;
             const bool useManualWarp = clip.warpEnabled && clip.warpMarkers.size() >= 2;
             const auto findEnvelope = [&clip] (roll::AutomationParameterType type)
                 -> const roll::AutomationEnvelope*
@@ -855,12 +852,10 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 return loopStartSamples + wrapped;
             };
             const double relativeSamples = useManualWarp
-                ? integratedWarpSourceSamples (clip.warpMarkers, clip.startBeat,
-                    activeStart - clip.startBeat, clip.source->sampleRate,
-                    pitchEnvelope, clip.pitchSemitones)
+                ? integratedWarpSourceSamples (clip.warpMarkers,
+                    activeStart - clip.startBeat, clip.source->sampleRate)
                 : sourceStep / shared.plan.beatsPerSample
-                    * integratedPitchRatio (pitchEnvelope, clip.startBeat, activeStart,
-                                            clip.pitchSemitones);
+                    * (activeStart - clip.startBeat);
             const double sourceStart = clip.reverse
                 ? sourceOffsetSamples + durationSamples - 1.0 - relativeSamples
                 : sourceOffsetSamples + relativeSamples;
@@ -876,19 +871,24 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 const double beat = activeStart + i * shared.plan.beatsPerSample;
                 sourcePosition = wrapSourcePosition (sourcePosition);
-                const int sourceIndex = static_cast<int> (sourcePosition);
-                if (sourceIndex < 0 || sourceIndex >= source.getNumSamples())
-                    break;
-
-                const double nextPosition = wrapSourcePosition (sourcePosition + 1.0);
-                const int nextIndex = std::clamp (static_cast<int> (nextPosition),
-                                                  0, source.getNumSamples() - 1);
-                const float fraction = static_cast<float> (sourcePosition - sourceIndex);
-                const double gainDb = gainEnvelope != nullptr
-                    ? roll::automationValueAt (*gainEnvelope, beat, clip.gainDb) : clip.gainDb;
                 const double pitch = pitchEnvelope != nullptr
                     ? roll::automationValueAt (*pitchEnvelope, beat, clip.pitchSemitones)
                     : clip.pitchSemitones;
+                const double pitchRatio = rePitchMode
+                    ? 1.0
+                    : std::pow (2.0, pitch / 12.0);
+                const double pitchReadPosition = wrapSourcePosition (
+                    sourceOffsetSamples + (sourcePosition - sourceOffsetSamples) * pitchRatio);
+                const int sourceIndex = static_cast<int> (pitchReadPosition);
+                if (sourceIndex < 0 || sourceIndex >= source.getNumSamples())
+                    break;
+
+                const double nextPosition = wrapSourcePosition (pitchReadPosition + 1.0);
+                const int nextIndex = std::clamp (static_cast<int> (nextPosition),
+                                                  0, source.getNumSamples() - 1);
+                const float fraction = static_cast<float> (pitchReadPosition - sourceIndex);
+                const double gainDb = gainEnvelope != nullptr
+                    ? roll::automationValueAt (*gainEnvelope, beat, clip.gainDb) : clip.gainDb;
                 const double automatedFadeIn = fadeInEnvelope != nullptr
                     ? roll::automationValueAt (*fadeInEnvelope, beat, clip.fadeInBeats)
                     : clip.fadeInBeats;
@@ -914,7 +914,6 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                     buffer.addSample (channel, outputStart + i,
                                       (first + (next - first) * fraction) * static_cast<float> (gain));
                 }
-                const double automatedPitchRatio = std::pow (2.0, (pitch - clip.pitchSemitones) / 12.0);
                 if (useManualWarp)
                 {
                     const double relativeBeat = std::clamp (
@@ -933,12 +932,11 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                     const double sourceSamplesPerBeat =
                         (next.sourceSeconds - previous.sourceSeconds)
                         / (next.beat - previous.beat) * clip.source->sampleRate;
-                    const double actualPitchRatio = std::pow (2.0, pitch / 12.0);
                     sourcePosition += direction * sourceSamplesPerBeat
-                                    * shared.plan.beatsPerSample * actualPitchRatio;
+                                    * shared.plan.beatsPerSample;
                 }
                 else
-                    sourcePosition += direction * sourceStep * automatedPitchRatio;
+                    sourcePosition += direction * sourceStep;
             }
         }
     }

@@ -642,6 +642,27 @@ TEST_CASE ("Audio warp markers stay aligned across split and join")
     CHECK (joined->warpMarkers == markers);
 }
 
+TEST_CASE ("Audio clip playback stores independent pitch and warp mode")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (track != nullptr);
+    auto* clip = project.addAudioClip (
+        track->id, 0.0, 4.0, "C:/audio/pitched.wav", "pitched.wav", {}, 2.0, 120.0);
+    REQUIRE (clip != nullptr);
+
+    REQUIRE (project.setAudioClipPlayback (
+        track->id, clip->id, 7.0, -25.0, -3.5, 1, true));
+    CHECK (clip->pitchSemitones == Catch::Approx (7.0));
+    CHECK (clip->pitchCents == Catch::Approx (-25.0));
+    CHECK (clip->gainDb == Catch::Approx (-3.5));
+    CHECK (clip->warpMode == 1);
+    CHECK (clip->reverse);
+
+    CHECK_FALSE (project.setAudioClipPlayback (
+        track->id, clip->id, 7.0, -25.0, -3.5, 6, false));
+}
+
 TEST_CASE ("Imported audio can receive short non-overlapping edge fades")
 {
     ProjectModel project;
