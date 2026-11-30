@@ -141,6 +141,8 @@ private:
     int scopeCounter = 0;
     std::atomic<int> scopeWritePosition { 0 };
     std::atomic<int> scopeAvailable { 0 };
+    std::atomic<unsigned int> scopeResetRequested { 0 };
+    std::atomic<unsigned int> scopeResetCompleted { 0 };
     float envelope = 0.0f;
     float scopeMinimum = 0.0f, scopeMaximum = 0.0f;
     float scopeGainReduction = 0.0f;

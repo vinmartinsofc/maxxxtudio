@@ -18,15 +18,21 @@
   <rect x="18" y="18" width="220" height="220" rx="25" fill="url(#case)"
         stroke="#30203e" stroke-width="2"/>
   <path d="M25 105h206" fill="none" stroke="#826b91" stroke-opacity=".55" stroke-width="2"/>
-  <text x="28" y="83" fill="#C35CFF" font-family="Segoe UI, Arial, sans-serif"
+  <text x="24" y="78" fill="#C35CFF" font-family="Segoe UI, Arial, sans-serif"
         font-size="49" font-weight="700" letter-spacing="-3">MX</text>
   <g stroke="#AAB5C4" stroke-width="2">
-    <rect x="18" y="125" width="72" height="111" rx="7" fill="url(#whiteKey)"/>
-    <rect x="92" y="125" width="72" height="111" rx="7" fill="url(#whiteKey)"/>
-    <rect x="166" y="125" width="72" height="111" rx="7" fill="url(#whiteKey)"/>
+    <rect x="26" y="126" width="44" height="62" rx="5" fill="url(#whiteKey)"/>
+    <rect x="71" y="126" width="44" height="62" rx="5" fill="url(#whiteKey)"/>
+    <rect x="116" y="126" width="44" height="62" rx="5" fill="url(#whiteKey)"/>
+    <rect x="161" y="126" width="44" height="62" rx="5" fill="url(#whiteKey)"/>
+    <rect x="206" y="126" width="24" height="62" rx="5" fill="url(#whiteKey)"/>
   </g>
-  <rect x="68" y="114" width="46" height="72" rx="7" fill="#1b1424"
+  <rect x="55" y="116" width="30" height="48" rx="5" fill="#1b1424"
         stroke="#C35CFF" stroke-width="3" filter="url(#purpleGlow)"/>
-  <rect x="142" y="114" width="46" height="72" rx="7" fill="#1b1424"
+  <rect x="100" y="116" width="30" height="48" rx="5" fill="#1b1424"
         stroke="#80628f" stroke-width="3"/>
+  <rect x="190" y="116" width="30" height="48" rx="5" fill="#1b1424"
+        stroke="#80628f" stroke-width="3"/>
+  <text x="100" y="226" fill="#F4F5F7" font-family="Segoe UI, Arial, sans-serif"
+        font-size="39" font-weight="700" letter-spacing="-2">Studio</text>
 </svg>

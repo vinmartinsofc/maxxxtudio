@@ -537,13 +537,13 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     REQUIRE (processor.getName() == "Comp Master");
     REQUIRE (processor.getParameters().size() == 11);
     REQUIRE (std::abs (processor.getParameters()[0]->getValue() - 1.0f) < 0.00001f);
-    REQUIRE (std::abs (processor.getParameters()[1]->getValue() - 1.0f / 19.0f) < 0.00001f);
+    REQUIRE (std::abs (processor.getParameters()[1]->getValue() - 3.0f / 19.0f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[9]->getValue() - 0.5f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[10]->getValue() - 0.5f) < 0.00001f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-    REQUIRE (editor->getWidth() == 780);
-    REQUIRE (editor->getHeight() == 520);
+    REQUIRE (editor->getWidth() == 960);
+    REQUIRE (editor->getHeight() == 560);
     CHECK_FALSE (hasEditableKnobEntry (*editor));
     juce::Image editorImage (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     juce::Graphics editorGraphics (editorImage);
@@ -707,6 +707,34 @@ TEST_CASE ("Comp Master visualization keeps only the newest scope columns")
     REQUIRE (count == CompMasterProcessor::scopeBufferSize);
     REQUIRE (std::none_of (scope.begin(), scope.begin() + count,
         [] (const auto& column) { return column.maximum > 0.2f; }));
+}
+
+TEST_CASE ("Comp Master reset discards partial waveform history")
+{
+    CompMasterProcessor processor;
+    processor.prepareToPlay (240.0, 1);
+
+    juce::AudioBuffer<float> buffer (4, 1);
+    juce::MidiBuffer midi;
+    const auto processInput = [&] (float sample)
+    {
+        buffer.clear();
+        buffer.setSample (0, 0, sample);
+        buffer.setSample (1, 0, sample);
+        processor.processBlock (buffer, midi);
+    };
+    std::array<CompMasterProcessor::ScopeColumn, 4> scope {};
+
+    processInput (0.9f);
+    REQUIRE (processor.copyScopeSnapshot (scope.data(), static_cast<int> (scope.size())) == 0);
+    processor.resetVisualization();
+    REQUIRE (processor.copyScopeSnapshot (scope.data(), static_cast<int> (scope.size())) == 0);
+
+    processInput (0.1f);
+    REQUIRE (processor.copyScopeSnapshot (scope.data(), static_cast<int> (scope.size())) == 0);
+    processInput (0.2f);
+    REQUIRE (processor.copyScopeSnapshot (scope.data(), static_cast<int> (scope.size())) == 1);
+    REQUIRE (scope[0].maximum < 0.3f);
 }
 
 TEST_CASE ("EQ Master applies its eight parametric bands and restores their state")

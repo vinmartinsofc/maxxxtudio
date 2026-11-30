@@ -1146,24 +1146,24 @@ public:
     explicit CompMasterEditor (CompMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor), compressor (processor)
     {
-        setSize (780, 520);
+        setSize (960, 560);
         setResizable (false, false);
         for (int index = 0; index < 6; ++index)
         {
-            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index], 62);
+            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index], 78);
             addAndMakeVisible (*control);
             controls.push_back (std::move (control));
         }
         for (int index = 6; index < 8; ++index)
         {
-            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index], 64);
+            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index], 78);
             addAndMakeVisible (*control);
             sidechainControls.push_back (std::move (control));
         }
-        auto mixControl = std::make_unique<ParameterKnob> (*processor.getParameters()[9], 62);
+        auto mixControl = std::make_unique<ParameterKnob> (*processor.getParameters()[9], 78);
         addAndMakeVisible (*mixControl);
         controls.push_back (std::move (mixControl));
-        auto outputGainControl = std::make_unique<ParameterKnob> (*processor.getParameters()[10], 62);
+        auto outputGainControl = std::make_unique<ParameterKnob> (*processor.getParameters()[10], 78);
         addAndMakeVisible (*outputGainControl);
         controls.push_back (std::move (outputGainControl));
         refreshSourceItems();
@@ -1182,27 +1182,13 @@ public:
         sourceBox.setColour (juce::ComboBox::outlineColourId, theme::border());
         addAndMakeVisible (sourceBox);
 
-        zoomOut.setButtonText ("-");
-        zoomIn.setButtonText ("+");
-        for (auto* button : { &zoomOut, &zoomIn })
-        {
-            button->setColour (juce::TextButton::buttonColourId, theme::control());
-            button->setColour (juce::TextButton::textColourOffId, theme::text());
-            addAndMakeVisible (*button);
-        }
-        zoomOut.onClick = [this] { zoomFactor = std::max (1.0, zoomFactor / 2.0); repaint(); };
-        zoomIn.onClick = [this] { zoomFactor = std::min (32.0, zoomFactor * 2.0); repaint(); };
-
-        bypass.setVisible (false);
-        ab.setVisible (false);
-        resetButton.setButtonText ("Reset");
-        resetButton.setTooltip ("Reset the waveform history and peak hold");
+        resetButton.setButtonText ("RESET");
+        resetButton.setTooltip ("Reset the peak hold");
         resetButton.setColour (juce::TextButton::buttonColourId, theme::control());
         resetButton.setColour (juce::TextButton::textColourOffId, theme::text());
         resetButton.onClick = [this]
         {
             compressor.resetVisualization();
-            waveform.clear();
         };
         addAndMakeVisible (resetButton);
         resized();
@@ -1215,89 +1201,87 @@ public:
     {
         g.fillAll (theme::panel());
         g.setColour (theme::text());
-        g.setFont (theme::fontOptions (18.0f, juce::Font::bold));
-        g.drawText ("COMP MASTER", getLocalBounds().removeFromTop (36).reduced (16, 0),
+        g.setFont (theme::fontOptions (20.0f, juce::Font::bold));
+        g.drawText ("COMP MASTER", getLocalBounds().removeFromTop (38).reduced (18, 0),
                     juce::Justification::centredLeft, true);
 
-        auto area = getLocalBounds().reduced (16);
-        area.removeFromTop (38);
-        auto sourceRow = area.removeFromTop (32);
+        drawPanel (g, sidechainBounds);
+        drawPanel (g, meterBounds);
+        drawPanel (g, curveBounds);
+        drawSidechainPanel (g);
+        drawMeters (g);
+        drawCompressionCurve (g);
+
         g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
-        g.drawText ("SIDECHAIN SOURCE", sourceRow.removeFromLeft (126),
+        g.drawText ("MAIN CONTROLS", controlsBounds.withHeight (22).toFloat(),
                     juce::Justification::centredLeft, true);
-        auto scope = scopeBounds().toFloat();
-        g.setColour (theme::control());
-        g.fillRoundedRectangle (scope, 5.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (scope, 5.0f, 1.0f);
-        drawScope (g, scope);
-
-        const bool clipping = compressor.outputPeakHold() >= 1.0f;
-        auto peakLabel = scopeBounds().withY (scopeBounds().getBottom())
-                                      .withHeight (24).toFloat();
-        g.setColour (clipping ? theme::recording() : theme::textDim());
-        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
-        g.drawText ("Max DB: " + peakHoldText(), peakLabel, juce::Justification::centred, true);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (16);
-        auto header = area.removeFromTop (38);
-        bypass.setVisible (false);
-        ab.setVisible (false);
-        auto sourceRow = area.removeFromTop (32);
-        sourceRow.removeFromLeft (126);
-        sourceBox.setBounds (sourceRow.removeFromLeft (280).reduced (2, 2));
-        sourceRow.removeFromLeft (8);
-        zoomOut.setBounds (sourceRow.removeFromRight (30).reduced (2, 2));
-        zoomIn.setBounds (sourceRow.removeFromRight (30).reduced (2, 2));
-        area.removeFromTop (200);
-        auto footer = area.removeFromTop (24);
-        resetButton.setBounds (footer.removeFromRight (80).reduced (1));
-        area.removeFromTop (4);
-        auto controlsRow = area.removeFromTop (130);
-        const int sidechainWidth = 70;
-        const int gap = 6;
+        auto area = getLocalBounds().reduced (18);
+        area.removeFromTop (38 + 10);
+        auto topRow = area.removeFromTop (196);
+        sidechainBounds = topRow.removeFromLeft (230);
+        topRow.removeFromLeft (12);
+        meterBounds = topRow.removeFromLeft (288);
+        topRow.removeFromLeft (12);
+        curveBounds = topRow;
+        area.removeFromTop (12);
+        controlsBounds = area;
+
+        auto sidechainContent = sidechainBounds.reduced (12, 10);
+        sidechainContent.removeFromTop (22);
+        sourceBox.setBounds (sidechainContent.removeFromTop (28));
+        sidechainContent.removeFromTop (4);
+        const int sidechainGap = 4;
+        const int sidechainWidth = (sidechainContent.getWidth() - sidechainGap) / 2;
+        for (auto& control : sidechainControls)
+        {
+            auto cell = sidechainContent.removeFromLeft (sidechainWidth);
+            control->setBounds (cell.withSizeKeepingCentre (sidechainWidth, 112));
+            if (control != sidechainControls.back())
+                sidechainContent.removeFromLeft (sidechainGap);
+        }
+
+        resetButton.setBounds (meterBounds.getRight() - 82, meterBounds.getY() + 8, 70, 22);
+
+        auto controlsRow = controlsBounds;
+        controlsRow.removeFromTop (22);
         const int count = static_cast<int> (controls.size());
         if (count <= 0)
             return;
-        const int controlWidth = (controlsRow.getWidth() - sidechainWidth * 2
-                                  - gap * (count + 1)) / count;
+        const int gap = 4;
+        const int controlWidth = (controlsRow.getWidth() - gap * (count - 1)) / count;
         for (int index = 0; index < count; ++index)
         {
             auto cell = controlsRow.removeFromLeft (controlWidth);
             controls[static_cast<std::size_t> (index)]->setBounds (
-                cell.withSizeKeepingCentre (68, controlsRow.getHeight()));
+                cell.withSizeKeepingCentre (controlWidth - 2, 178));
             if (index + 1 < count)
                 controlsRow.removeFromLeft (gap);
         }
-        controlsRow.removeFromLeft (gap);
-        for (auto& control : sidechainControls)
-        {
-            auto cell = controlsRow.removeFromLeft (sidechainWidth);
-            control->setBounds (cell.withSizeKeepingCentre (68, controlsRow.getHeight()));
-            if (control != sidechainControls.back())
-                controlsRow.removeFromLeft (gap);
-        }
-    }
-
-    void mouseWheelMove (const juce::MouseEvent& event,
-                         const juce::MouseWheelDetails& wheel) override
-    {
-        if (event.mods.isCtrlDown() && scopeBounds().toFloat().contains (event.position))
-        {
-            zoomFactor = juce::jlimit (1.0, 32.0,
-                zoomFactor * std::pow (1.2, static_cast<double> (wheel.deltaY) * 4.0));
-            repaint();
-            return;
-        }
-
-        juce::AudioProcessorEditor::mouseWheelMove (event, wheel);
     }
 
 private:
+    static void drawPanel (juce::Graphics& g, juce::Rectangle<int> bounds)
+    {
+        const auto panel = bounds.toFloat();
+        g.setColour (theme::panelLight());
+        g.fillRoundedRectangle (panel, 7.0f);
+        g.setColour (theme::border());
+        g.drawRoundedRectangle (panel, 7.0f, 1.0f);
+    }
+
+    void drawSidechainPanel (juce::Graphics& g)
+    {
+        g.setColour (theme::textDim());
+        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+        g.drawText ("SIDECHAIN", sidechainBounds.reduced (12, 0).removeFromTop (30),
+                    juce::Justification::centredLeft, true);
+    }
+
     void refreshSourceItems()
     {
         sourceBox.clear (juce::dontSendNotification);
@@ -1337,169 +1321,195 @@ private:
             : "-inf dBFS";
     }
 
-    void drawScope (juce::Graphics& g, juce::Rectangle<float> scope)
+    void drawMeters (juce::Graphics& g)
     {
-        auto content = scope.reduced (9.0f, 8.0f);
-        auto meters = content.removeFromRight (108.0f);
-        auto graph = content.reduced (30.0f, 0.0f);
-        const float centreY = graph.getCentreY();
-        const float halfHeight = graph.getHeight() * 0.5f;
-        const int count = static_cast<int> (waveform.size());
-        const int visibleCount = count > 0
-            ? std::max (1, juce::roundToInt (static_cast<double> (count) / zoomFactor)) : 0;
-        const int start = std::max (0, count - visibleCount);
-        float visiblePeak = 0.0f;
-        for (int index = start; index < count; ++index)
-        {
-            const auto& column = waveform[static_cast<std::size_t> (index)];
-            visiblePeak = std::max (visiblePeak,
-                std::max (std::abs (column.minimum), std::abs (column.maximum)));
-        }
-        const float displayGain = visiblePeak > 0.00001f
-            ? juce::jlimit (0.25f, 16.0f, 0.9f / visiblePeak) : 1.0f;
-        const float displayPeak = visiblePeak > 0.00001f
-            ? juce::jlimit (0.0f, 1.0f, visiblePeak * displayGain) : 1.0f;
-        const float peakDb = visiblePeak > 0.00001f
-            ? juce::Decibels::gainToDecibels (visiblePeak) : 0.0f;
-        static constexpr std::array<float, 6> dbMarks {
-            0.0f, -3.0f, -6.0f, -12.0f, -18.0f, -60.0f
-        };
-        g.setFont (theme::fontOptions (8.5f));
-        for (const float db : dbMarks)
-        {
-            const float amplitude = displayPeak * juce::Decibels::decibelsToGain (db);
-            const float offset = amplitude * halfHeight;
-            g.setColour (db == 0.0f ? theme::textDim().withAlpha (0.72f)
-                                     : theme::border().withAlpha (0.5f));
-            g.drawHorizontalLine (juce::roundToInt (centreY - offset), graph.getX(), graph.getRight());
-            g.drawHorizontalLine (juce::roundToInt (centreY + offset), graph.getX(), graph.getRight());
-            g.setColour (theme::textDim());
-            const auto label = juce::String (static_cast<int> (std::round (peakDb + db)));
-            g.drawText (label,
-                        juce::Rectangle<float> (scope.getX() + 2.0f, centreY - offset - 6.0f,
-                                                25.0f, 12.0f),
-                        juce::Justification::centredLeft);
-            if (db > -60.0f)
-                g.drawText (label,
-                            juce::Rectangle<float> (scope.getX() + 2.0f, centreY + offset - 6.0f,
-                                                    25.0f, 12.0f),
-                            juce::Justification::centredLeft);
-        }
+        auto title = meterBounds.reduced (12, 0).removeFromTop (34);
+        g.setColour (theme::text());
+        g.setFont (theme::fontOptions (12.0f, juce::Font::bold));
+        g.drawText ("LEVELS", title.removeFromLeft (90), juce::Justification::centredLeft, true);
 
-        juce::Path reductionLine;
-        if (visibleCount > 0)
-        {
-            const int pixelWidth = std::max (1, juce::roundToInt (graph.getWidth()));
-            for (int pixel = 0; pixel < pixelWidth; ++pixel)
-            {
-                const int first = start + pixel * visibleCount / pixelWidth;
-                const int last = std::max (first + 1, start + (pixel + 1) * visibleCount / pixelWidth);
-                float minimum = 0.0f, maximum = 0.0f, reduction = 0.0f, peakSum = 0.0f;
-                for (int index = first; index < std::min (last, count); ++index)
-                {
-                    const auto& column = waveform[static_cast<std::size_t> (index)];
-                    minimum = std::min (minimum, column.minimum);
-                    maximum = std::max (maximum, column.maximum);
-                    reduction = std::max (reduction, column.gainReductionDb);
-                    peakSum += std::max (std::abs (column.minimum), std::abs (column.maximum));
-                }
-                const int columnCount = std::max (1, std::min (last, count) - first);
-                const float peakAmplitude = std::max (std::abs (minimum), std::abs (maximum));
-                const bool transient = peakAmplitude >= 0.025f
-                    && peakAmplitude > peakSum / static_cast<float> (columnCount) * 1.65f;
-                const float x = graph.getX() + static_cast<float> (pixel);
-                const float top = centreY
-                    - juce::jlimit (0.0f, 1.0f, maximum * displayGain) * halfHeight;
-                const float bottom = centreY
-                    - juce::jlimit (-1.0f, 0.0f, minimum * displayGain) * halfHeight;
-                const float amplitude = juce::jlimit (0.0f, 1.0f,
-                    std::max (std::abs (minimum), std::abs (maximum)) * displayGain);
-                const auto waveformColour = juce::Colour (0xffa45bff)
-                    .brighter (amplitude * 0.25f);
-                g.setColour (waveformColour.withAlpha (0.24f));
-                g.fillRect (x - 0.5f, top - 1.0f, 2.5f, std::max (2.0f, bottom - top + 2.0f));
-                g.setColour (waveformColour);
-                g.fillRect (x, top, 1.5f, std::max (1.0f, bottom - top));
-                if (transient)
-                {
-                    g.setColour (theme::text().withAlpha (0.82f));
-                    g.drawLine (x, top, x, bottom, 1.25f);
-                }
-                const float grY = centreY + juce::jlimit (0.0f, 1.0f, reduction / 12.0f) * halfHeight;
-                if (pixel == 0)
-                    reductionLine.startNewSubPath (x, grY);
-                else
-                    reductionLine.lineTo (x, grY);
-            }
-            g.setColour (theme::recording());
-            g.strokePath (reductionLine, juce::PathStrokeType (1.5f));
-        }
+        auto content = meterBounds.reduced (10, 0);
+        content.removeFromTop (38);
+        content.removeFromBottom (22);
+        const int gap = 6;
+        const int columnWidth = (content.getWidth() - gap * 2) / 3;
 
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (8.0f, juce::Font::bold));
-        g.drawText ("AUTO", graph.withX (graph.getRight() - 34.0f).withWidth (32.0f)
-                    .withY (graph.getY() + 2.0f).withHeight (10.0f),
-                    juce::Justification::centredRight, true);
+        auto input = content.removeFromLeft (columnWidth);
+        drawStereoMeter (g, input, "IN", compressor.inputPeak (0), compressor.inputPeak (1));
+        content.removeFromLeft (gap);
+        auto reduction = content.removeFromLeft (columnWidth);
+        const float reductionDb = compressor.gainReductionDb();
+        drawReductionMeter (g, reduction, reductionDb);
+        g.setColour (theme::text());
+        g.setFont (theme::fontOptions (10.5f, juce::Font::bold));
+        g.drawText (juce::String (reductionDb, 1) + " dB",
+                    reduction.withY (meterBounds.getY() + 4).withHeight (24).toFloat(),
+                    juce::Justification::centred, true);
+        content.removeFromLeft (gap);
+        drawStereoMeter (g, content, "OUT", compressor.outputPeak (0), compressor.outputPeak (1),
+                         compressor.outputPeakHold());
 
-        g.setColour (theme::textDim());
+        const bool clipping = compressor.outputPeakHold() >= 1.0f;
+        g.setColour (clipping ? theme::recording() : theme::textDim());
         g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
-        g.drawText ("IN", meters.removeFromLeft (32.0f), juce::Justification::centredTop);
-        g.drawText ("GR", meters.removeFromLeft (32.0f), juce::Justification::centredTop);
-        g.drawText ("OUT", meters, juce::Justification::centredTop);
-        meters = scope.reduced (9.0f, 8.0f).removeFromRight (108.0f);
-        meters.removeFromTop (15.0f);
-        drawLevelMeter (g, meters.removeFromLeft (32.0f), compressor.inputPeak (0),
-                        compressor.inputPeak (1));
-        const float reduction = compressor.gainReductionDb();
-        auto grArea = meters.removeFromLeft (32.0f);
-        const float meterY = grArea.getY() + 5.0f;
-        const float meterHeight = grArea.getHeight() - 10.0f;
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.fillRect (grArea.getX() + 8.0f, meterY, 14.0f, meterHeight);
-        g.setColour (theme::recording());
-        g.fillRect (grArea.getX() + 8.0f, meterY, 14.0f,
-                    juce::jlimit (0.0f, meterHeight, reduction / 12.0f * meterHeight));
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (8.0f));
-        g.drawText (juce::String (reduction, 1), grArea.withY (grArea.getBottom() - 14.0f)
-                    .withHeight (12.0f), juce::Justification::centred);
-        drawLevelMeter (g, meters, compressor.outputPeak (0), compressor.outputPeak (1),
-                        compressor.outputPeakHold());
-
+        g.drawText ("PEAK  " + peakHoldText(),
+                    meterBounds.reduced (12, 0).withY (meterBounds.getBottom() - 21)
+                        .withHeight (16),
+                    juce::Justification::centredLeft, true);
     }
 
-    static void drawLevelMeter (juce::Graphics& g, juce::Rectangle<float> area,
-                                float left, float right, float peakHold = -1.0f)
+    static void drawStereoMeter (juce::Graphics& g, juce::Rectangle<int> area,
+                                 const juce::String& label, float left, float right,
+                                 float peakHold = -1.0f)
     {
-        const float top = area.getY() + 5.0f;
-        const float height = area.getHeight() - 23.0f;
+        g.setColour (theme::textDim());
+        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+        g.drawText (label, area.removeFromTop (18).toFloat(), juce::Justification::centred);
+
+        auto meterArea = area.reduced (2, 0);
+        const int scaleWidth = 22;
+        auto scale = meterArea.removeFromLeft (scaleWidth);
+        const int top = meterArea.getY() + 2;
+        const int height = meterArea.getHeight() - 4;
+        const int trackWidth = juce::jmin (12, (meterArea.getWidth() - 4) / 2);
+        const int channelGap = 4;
+        const int startX = meterArea.getX()
+                         + (meterArea.getWidth() - trackWidth * 2 - channelGap) / 2;
+        g.setFont (theme::fontOptions (8.0f));
+        for (int tick = 0; tick >= -48; tick -= 6)
+        {
+            const float proportion = static_cast<float> (tick + 48) / 48.0f;
+            const float y = static_cast<float> (top + height)
+                          - proportion * static_cast<float> (height);
+            g.setColour (theme::textDim().withAlpha (0.8f));
+            g.drawText (juce::String (tick), scale.getX(), juce::roundToInt (y - 6.0f),
+                        scale.getWidth() - 2, 12, juce::Justification::centredRight, false);
+        }
         for (int channel = 0; channel < 2; ++channel)
         {
-            const float x = area.getX() + 5.0f + channel * 11.0f;
+            const int x = startX + channel * (trackWidth + channelGap);
             const float level = channel == 0 ? left : right;
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
-            g.fillRect (x, top, 7.0f, height);
-            const float db = level > 0.000001f
-                ? juce::Decibels::gainToDecibels (level) : -48.0f;
-            const float fill = juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f) * height;
-            g.setColour (db > -6.0f ? theme::warning() : theme::accent());
-            g.fillRect (x, top + height - fill, 7.0f, fill);
+            const juce::Rectangle<float> meter (static_cast<float> (x), static_cast<float> (top),
+                                                static_cast<float> (trackWidth),
+                                                static_cast<float> (height));
+            theme::drawSegmentedMeter (g, meter, theme::meterAmount (level), true, 18);
             if (peakHold > 0.000001f)
             {
                 const float heldDb = juce::Decibels::gainToDecibels (peakHold);
-                const float heldY = top + height
-                    - juce::jlimit (0.0f, 1.0f, (heldDb + 48.0f) / 48.0f) * height;
+                const float heldY = static_cast<float> (top + height)
+                    - juce::jlimit (0.0f, 1.0f, (heldDb + 48.0f) / 48.0f)
+                        * static_cast<float> (height);
                 g.setColour (heldDb >= 0.0f ? theme::recording() : theme::text());
-                g.drawHorizontalLine (juce::roundToInt (heldY), x - 1.0f, x + 8.0f);
+                g.drawHorizontalLine (juce::roundToInt (heldY), static_cast<float> (x - 1),
+                                      static_cast<float> (x + trackWidth + 1));
             }
         }
     }
 
-    juce::Rectangle<int> scopeBounds() const
+    static void drawReductionMeter (juce::Graphics& g, juce::Rectangle<int> area, float reductionDb)
     {
-        auto area = getLocalBounds().reduced (16);
-        area.removeFromTop (38 + 32);
-        return area.removeFromTop (200);
+        g.setColour (theme::textDim());
+        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+        g.drawText ("GR", area.removeFromTop (18).toFloat(), juce::Justification::centred);
+
+        auto meterArea = area.reduced (12, 2);
+        const int top = meterArea.getY();
+        const int height = meterArea.getHeight();
+        const int width = 18;
+        const int x = meterArea.getCentreX() - width / 2;
+        g.setColour (theme::control());
+        g.fillRoundedRectangle (static_cast<float> (x), static_cast<float> (top),
+                                static_cast<float> (width), static_cast<float> (height), 2.0f);
+        const float fill = juce::jlimit (0.0f, 1.0f, reductionDb / 24.0f)
+                         * static_cast<float> (height);
+        if (fill > 0.0f)
+        {
+            g.setColour (theme::recording());
+            g.fillRoundedRectangle (static_cast<float> (x),
+                                    static_cast<float> (top + height) - fill,
+                                    static_cast<float> (width), fill, 2.0f);
+        }
+    }
+
+    void drawCompressionCurve (juce::Graphics& g)
+    {
+        auto title = curveBounds.reduced (12, 0).removeFromTop (30);
+        g.setColour (theme::text());
+        g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
+        g.drawText ("TRANSFER CURVE", title, juce::Justification::centredLeft, true);
+
+        auto graph = curveBounds.reduced (30, 34);
+        graph.setY (curveBounds.getY() + 38);
+        graph.setHeight (curveBounds.getHeight() - 56);
+        if (graph.getWidth() < 20 || graph.getHeight() < 20)
+            return;
+
+        const float threshold = compressor.getParameters()[0]->getValue() * 60.0f - 60.0f;
+        const float ratio = 1.0f + compressor.getParameters()[1]->getValue() * 19.0f;
+        const float knee = compressor.getParameters()[4]->getValue() * 24.0f;
+        auto mapPoint = [&graph] (float inputDb, float outputDb)
+        {
+            const float x = graph.getX() + (inputDb + 60.0f) / 60.0f * graph.getWidth();
+            const float y = graph.getBottom() - (outputDb + 60.0f) / 60.0f * graph.getHeight();
+            return juce::Point<float> (x, y);
+        };
+        auto outputFor = [threshold, ratio, knee] (float inputDb)
+        {
+            if (knee <= 0.01f)
+                return inputDb <= threshold ? inputDb : threshold + (inputDb - threshold) / ratio;
+
+            const float lower = threshold - knee * 0.5f;
+            const float upper = threshold + knee * 0.5f;
+            if (inputDb <= lower)
+                return inputDb;
+            if (inputDb >= upper)
+                return threshold + (inputDb - threshold) / ratio;
+
+            const float offset = inputDb - lower;
+            return inputDb + (1.0f / ratio - 1.0f) * offset * offset / (2.0f * knee);
+        };
+
+        for (const int db : { -60, -40, -20, 0 })
+        {
+            const auto point = mapPoint (static_cast<float> (db), static_cast<float> (db));
+            g.setColour (theme::border().withAlpha (0.65f));
+            g.drawVerticalLine (juce::roundToInt (point.x), static_cast<float> (graph.getY()),
+                                static_cast<float> (graph.getBottom()));
+            g.drawHorizontalLine (juce::roundToInt (point.y), static_cast<float> (graph.getX()),
+                                  static_cast<float> (graph.getRight()));
+            g.setColour (theme::textDim());
+            g.setFont (theme::fontOptions (8.0f));
+            g.drawText (juce::String (db), juce::roundToInt (point.x) - 13,
+                        graph.getBottom() + 2, 26, 12, juce::Justification::centred, false);
+        }
+
+        g.setColour (theme::textDim().withAlpha (0.55f));
+        g.drawLine (mapPoint (-60.0f, -60.0f).x, mapPoint (-60.0f, -60.0f).y,
+                    mapPoint (0.0f, 0.0f).x, mapPoint (0.0f, 0.0f).y, 1.0f);
+
+        juce::Path curve;
+        constexpr int points = 100;
+        for (int index = 0; index <= points; ++index)
+        {
+            const float inputDb = -60.0f + 60.0f * static_cast<float> (index)
+                                               / static_cast<float> (points);
+            const auto point = mapPoint (inputDb, outputFor (inputDb));
+            if (index == 0)
+                curve.startNewSubPath (point);
+            else
+                curve.lineTo (point);
+        }
+        g.setColour (theme::accent().withAlpha (0.25f));
+        g.drawRoundedRectangle (graph.toFloat(), 3.0f, 1.0f);
+        g.setColour (theme::accent());
+        g.strokePath (curve, juce::PathStrokeType (2.5f));
+
+        const auto thresholdPoint = mapPoint (threshold, outputFor (threshold));
+        g.setColour (theme::warning());
+        g.drawVerticalLine (juce::roundToInt (thresholdPoint.x),
+                            static_cast<float> (graph.getY()),
+                            static_cast<float> (graph.getBottom()));
+        g.fillEllipse (thresholdPoint.x - 4.0f, thresholdPoint.y - 4.0f, 8.0f, 8.0f);
     }
 
     void timerCallback() override
@@ -1510,24 +1520,17 @@ private:
             control->refresh();
         for (auto& control : sidechainControls)
             control->refresh();
-        bypass.setVisible (false);
-        ab.setVisible (false);
         sourceBox.setSelectedId (selectedSourceItem(), juce::dontSendNotification);
-        waveform.resize (static_cast<std::size_t> (CompMasterProcessor::scopeBufferSize));
-        const int count = compressor.copyScopeSnapshot (
-            waveform.data(), static_cast<int> (waveform.size()));
-        waveform.resize (static_cast<std::size_t> (count));
         repaint();
     }
 
     CompMasterProcessor& compressor;
     std::vector<std::unique_ptr<ParameterKnob>> controls;
     std::vector<std::unique_ptr<ParameterKnob>> sidechainControls;
-    std::vector<CompMasterProcessor::ScopeColumn> waveform;
     std::vector<CompMasterProcessor::SidechainSource> sourceOptionsCache;
     juce::ComboBox sourceBox;
-    juce::TextButton zoomIn, zoomOut, bypass, ab, resetButton;
-    double zoomFactor = 6.0;
+    juce::TextButton resetButton;
+    juce::Rectangle<int> sidechainBounds, meterBounds, curveBounds, controlsBounds;
 };
 
 class EqMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -2365,7 +2368,7 @@ CompMasterProcessor::CompMasterProcessor()
 {
     addParameter (new EffectParameter ("threshold", "Threshold", 1.0f, 1.0f,
                                        EffectParameter::Kind::Threshold));
-    addParameter (new EffectParameter ("ratio", "Ratio", 1.0f / 19.0f, 1.0f / 19.0f,
+    addParameter (new EffectParameter ("ratio", "Ratio", 3.0f / 19.0f, 3.0f / 19.0f,
                                        EffectParameter::Kind::Ratio));
     addParameter (new EffectParameter ("attack", "Attack",
         std::log (10.0f / 0.1f) / std::log (2000.0f),
@@ -2407,6 +2410,8 @@ void CompMasterProcessor::prepareToPlay (double newSampleRate, int)
     scopeMinimum = std::numeric_limits<float>::max();
     scopeMaximum = std::numeric_limits<float>::lowest();
     scopeGainReduction = 0.0f;
+    scopeResetCompleted.store (scopeResetRequested.load (std::memory_order_relaxed),
+                               std::memory_order_release);
     gainReduction.store (0.0f, std::memory_order_relaxed);
     outputPeakHoldValue.store (0.0f, std::memory_order_relaxed);
     sidechainFilterStates = {};
@@ -2424,6 +2429,18 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     auto output = getBusBuffer (buffer, false, 0);
     if (input.getNumChannels() == 0 || output.getNumChannels() == 0)
         return;
+
+    const auto resetGeneration = scopeResetRequested.load (std::memory_order_acquire);
+    if (resetGeneration != scopeResetCompleted.load (std::memory_order_relaxed))
+    {
+        scopeCounter = 0;
+        scopeMinimum = std::numeric_limits<float>::max();
+        scopeMaximum = std::numeric_limits<float>::lowest();
+        scopeGainReduction = 0.0f;
+        scopeWritePosition.store (0, std::memory_order_relaxed);
+        scopeAvailable.store (0, std::memory_order_relaxed);
+        scopeResetCompleted.store (resetGeneration, std::memory_order_release);
+    }
 
     const auto parameters = getParameters();
     const float thresholdDb = parameters[0]->getValue() * 60.0f - 60.0f;
@@ -2570,14 +2587,16 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void CompMasterProcessor::resetVisualization()
 {
-    scopeAvailable.store (0, std::memory_order_relaxed);
-    scopeWritePosition.store (0, std::memory_order_release);
+    scopeResetRequested.fetch_add (1, std::memory_order_acq_rel);
     outputPeakHoldValue.store (0.0f, std::memory_order_relaxed);
 }
 
 int CompMasterProcessor::copyScopeSnapshot (ScopeColumn* destination, int capacity) const
 {
     if (destination == nullptr || capacity <= 0)
+        return 0;
+    const auto resetGeneration = scopeResetRequested.load (std::memory_order_acquire);
+    if (resetGeneration != scopeResetCompleted.load (std::memory_order_acquire))
         return 0;
     const int count = std::min (capacity, scopeAvailable.load (std::memory_order_acquire));
     const int writePosition = scopeWritePosition.load (std::memory_order_acquire);
@@ -2591,7 +2610,9 @@ int CompMasterProcessor::copyScopeSnapshot (ScopeColumn* destination, int capaci
             scopeGainReductions[static_cast<std::size_t> (position)].load (std::memory_order_relaxed)
         };
     }
-    return count;
+    return resetGeneration == scopeResetRequested.load (std::memory_order_acquire)
+        && resetGeneration == scopeResetCompleted.load (std::memory_order_acquire)
+        ? count : 0;
 }
 
 float CompMasterProcessor::inputPeak (int channel) const

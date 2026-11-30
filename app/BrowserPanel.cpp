@@ -274,7 +274,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                     "plugin:" + juce::String (DrumRackProcessor::pluginIdentifier)),
       utilityCard ("Volume Master", theme::ui ("Volume, stereo, mono, phase, and modulation"),
                    "plugin:" + juce::String ("MaXXXtudio.Utility")),
-      compMasterCard ("Comp Master", "Compressor, oscilloscope, and stereo meters",
+      compMasterCard ("Comp Master", "Compressor, gain reduction, and stereo meters",
                       "plugin:MaXXXtudio.CompMaster"),
       eqMasterCard ("EQ Master", "Eight-band parametric equalizer",
                     "plugin:MaXXXtudio.EqMaster"),

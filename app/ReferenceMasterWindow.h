@@ -22,7 +22,6 @@ public:
     void setAnalysisStatus (const juce::String&);
     void setAnalysis (const juce::File&, std::shared_ptr<const AudioFileData>);
     void closeButtonPressed() override;
-    void activeWindowStatusChanged() override;
 
 private:
     class Content;

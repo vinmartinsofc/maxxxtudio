@@ -1,7 +1,7 @@
 #include "ReferenceMasterWindow.h"
 #include "AudioEngine.h"
+#include "WaveformDisplay.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -24,25 +24,6 @@ juce::String formatTime (double seconds)
     const auto totalSeconds = static_cast<std::int64_t> (seconds);
     return juce::String (totalSeconds / 60).paddedLeft ('0', 2) + ":"
          + juce::String (totalSeconds % 60).paddedLeft ('0', 2);
-}
-
-float waveformHue (float frequency)
-{
-    constexpr std::array<float, 7> frequencies { 40.0f, 100.0f, 220.0f, 600.0f,
-                                                  1500.0f, 5000.0f, 16000.0f };
-    constexpr std::array<float, 7> hues { 275.0f, 265.0f, 250.0f, 240.0f,
-                                          225.0f, 205.0f, 185.0f };
-    frequency = juce::jlimit (frequencies.front(), frequencies.back(), frequency);
-    for (std::size_t i = 1; i < frequencies.size(); ++i)
-    {
-        if (frequency <= frequencies[i])
-        {
-            const float proportion = std::log (frequency / frequencies[i - 1])
-                / std::log (frequencies[i] / frequencies[i - 1]);
-            return (hues[i - 1] + proportion * (hues[i] - hues[i - 1])) / 360.0f;
-        }
-    }
-    return hues.back() / 360.0f;
 }
 
 juce::Colour spectrumColour (float frequencyRatio, float intensity)
@@ -181,12 +162,6 @@ public:
         timeReadout.setJustificationType (juce::Justification::centred);
         addAndMakeVisible (timeReadout);
 
-        zoomOutButton.setButtonText ("-");
-        zoomOutButton.onClick = [this] { deck.zoomBy (0.75); };
-        addAndMakeVisible (zoomOutButton);
-        zoomInButton.setButtonText ("+");
-        zoomInButton.onClick = [this] { deck.zoomBy (1.5); };
-        addAndMakeVisible (zoomInButton);
         fitButton.setButtonText ("Fit");
         fitButton.onClick = [this] { deck.fitToTrack(); };
         addAndMakeVisible (fitButton);
@@ -196,12 +171,10 @@ public:
         stopButton.setEnabled (false);
         halveBpmButton.setEnabled (false);
         doubleBpmButton.setEnabled (false);
-        zoomOutButton.setEnabled (false);
-        zoomInButton.setEnabled (false);
         fitButton.setEnabled (false);
         for (auto* button : { &openButton, &removeButton, &halveBpmButton, &doubleBpmButton,
                               &rescanButton, &playButton, &pauseButton, &stopButton,
-                              &zoomOutButton, &zoomInButton, &fitButton })
+                              &fitButton })
             button->setWantsKeyboardFocus (false);
         seekSlider.setWantsKeyboardFocus (false);
         deck.setWantsKeyboardFocus (false);
@@ -264,8 +237,6 @@ public:
         doubleBpmButton.setEnabled (bpmValue > 0.0);
         removeButton.setEnabled (true);
         rescanButton.setEnabled (true);
-        zoomOutButton.setEnabled (true);
-        zoomInButton.setEnabled (true);
         fitButton.setEnabled (true);
         startTimerHz (60);
         setAnalysisStatus ("Analysis ready. BPM x2 and /2 adjust the display; audio remains at its normal speed.");
@@ -342,10 +313,6 @@ public:
         timeReadout.setBounds (transport.removeFromLeft (100));
         transport.removeFromLeft (6);
         fitButton.setBounds (transport.removeFromRight (62));
-        transport.removeFromRight (4);
-        zoomInButton.setBounds (transport.removeFromRight (34));
-        transport.removeFromRight (3);
-        zoomOutButton.setBounds (transport.removeFromRight (34));
         transport.removeFromRight (8);
         seekSlider.setBounds (transport);
         area.removeFromTop (5);
@@ -420,19 +387,6 @@ private:
                     viewStartSeconds = std::clamp (positionSeconds - range * 0.8, 0.0,
                         std::max (0.0, analysis->durationSeconds - range));
             }
-            repaint();
-        }
-
-        void zoomBy (double factor)
-        {
-            if (analysis == nullptr || analysis->durationSeconds <= 0.0)
-                return;
-            const double range = visibleDuration();
-            const double anchor = viewStartSeconds + range * 0.5;
-            const double maxZoom = std::max (1.0, analysis->durationSeconds / 0.35);
-            zoom = std::clamp (zoom * factor, 1.0, maxZoom);
-            viewStartSeconds = std::clamp (anchor - visibleDuration() * 0.5, 0.0,
-                std::max (0.0, analysis->durationSeconds - visibleDuration()));
             repaint();
         }
 
@@ -583,7 +537,7 @@ private:
         {
             g.setColour (theme::control());
             g.fillRect (area);
-            if (analysis == nullptr || analysis->waveformColumns.empty() || area.isEmpty())
+            if (analysis == nullptr || analysis->waveform.empty() || area.isEmpty())
             {
                 g.setColour (theme::textDim());
                 g.setFont (theme::fontOptions (14.0f));
@@ -596,110 +550,71 @@ private:
             if (range <= 0.0 || analysis->durationSeconds <= 0.0)
                 return;
 
-            const auto& columns = analysis->waveformColumns;
-            const float centreY = static_cast<float> (area.getCentreY());
-            const float amplitudeScale = static_cast<float> (area.getHeight()) * 0.46f;
-            g.setColour (theme::border());
-            g.drawHorizontalLine (juce::roundToInt (centreY), static_cast<float> (area.getX()),
-                                  static_cast<float> (area.getRight()));
-
-            constexpr int columnStep = 2;
-            constexpr float barWidth = 1.5f;
-            const int displayColumns = (area.getWidth() + columnStep - 1) / columnStep;
-            for (int displayColumn = 0; displayColumn < displayColumns; ++displayColumn)
+            const auto& sourceWaveform = analysis->waveform;
+            const int displayColumns = std::max (1, area.getWidth());
+            const auto* sourceSamples = analysis->samples.get();
+            const int sampleCount = sourceSamples != nullptr
+                ? sourceSamples->getNumSamples() : 0;
+            const bool useRawSamples = sampleCount > 0 && analysis->sampleRate > 0.0
+                && sourceSamples->getNumChannels() > 0
+                && sourceWaveform.size() * range / analysis->durationSeconds < displayColumns;
+            std::vector<roll::WaveformRange> visibleWaveform;
+            visibleWaveform.reserve (static_cast<std::size_t> (displayColumns));
+            for (int column = 0; column < displayColumns; ++column)
             {
-                const int xOffset = displayColumn * columnStep;
-                const int remainingWidth = area.getWidth() - xOffset;
-                const float x = static_cast<float> (area.getX() + xOffset);
-                const float width = std::min (barWidth, static_cast<float> (remainingWidth));
-                const double startRatio = static_cast<double> (xOffset) / area.getWidth();
+                const double startRatio = static_cast<double> (column) / displayColumns;
                 const double endRatio = static_cast<double> (
-                    std::min (xOffset + columnStep, area.getWidth())) / area.getWidth();
+                    column + 1) / displayColumns;
                 const double startSeconds = viewStartSeconds + startRatio * range;
                 const double endSeconds = viewStartSeconds + endRatio * range;
-                const double sourceStart = startSeconds / analysis->durationSeconds
-                    * columns.size();
-                const double sourceEnd = endSeconds / analysis->durationSeconds
-                    * columns.size();
-                const auto first = std::min (columns.size() - 1, static_cast<std::size_t> (
-                    sourceStart));
-                const auto last = std::max (first + 1, std::min (columns.size(),
-                    static_cast<std::size_t> (std::ceil (sourceEnd))));
-
-                float peak = 0.0f;
-                double weightedCentroid = 0.0;
-                double weightedFlatness = 0.0;
-                double totalWeight = 0.0;
-                for (auto index = first; index < last; ++index)
+                float minimum = 1.0f;
+                float maximum = -1.0f;
+                if (useRawSamples)
                 {
-                    const auto& column = columns[index];
-                    peak = std::max (peak, column.peak);
-                    weightedCentroid += column.centroid * column.peak;
-                    weightedFlatness += column.flatness * column.peak;
-                    totalWeight += column.peak;
+                    const int firstSample = std::clamp (static_cast<int> (
+                        std::floor (startSeconds * analysis->sampleRate)), 0, sampleCount - 1);
+                    const int lastSample = std::clamp (static_cast<int> (
+                        std::ceil (endSeconds * analysis->sampleRate)), firstSample + 1, sampleCount);
+                    for (int sample = firstSample; sample < lastSample; ++sample)
+                        for (int channel = 0; channel < sourceSamples->getNumChannels(); ++channel)
+                        {
+                            const float value = sourceSamples->getSample (channel, sample);
+                            minimum = std::min (minimum, value);
+                            maximum = std::max (maximum, value);
+                        }
                 }
-                float centroid = totalWeight > 0.0
-                    ? static_cast<float> (weightedCentroid / totalWeight) : 0.0f;
-                float flatness = totalWeight > 0.0
-                    ? juce::jlimit (0.0f, 1.0f,
-                        static_cast<float> (weightedFlatness / totalWeight)) : 0.0f;
-
-                const double sourceSpan = sourceEnd - sourceStart;
-                if (sourceSpan < 2.0)
+                else
                 {
-                    const double samplePosition = std::clamp (
-                        (sourceStart + sourceEnd) * 0.5 - 0.5, 0.0,
-                        static_cast<double> (columns.size() - 1));
-                    const auto sampleBefore = static_cast<std::size_t> (samplePosition);
-                    const auto sampleAfter = std::min (sampleBefore + 1, columns.size() - 1);
-                    const float interpolation = static_cast<float> (
-                        samplePosition - static_cast<double> (sampleBefore));
-                    const auto interpolate = [interpolation] (float a, float b)
+                    const auto sourceStart = startSeconds / analysis->durationSeconds
+                        * sourceWaveform.size();
+                    const auto sourceEnd = endSeconds / analysis->durationSeconds
+                        * sourceWaveform.size();
+                    const auto first = std::min (sourceWaveform.size() - 1,
+                        static_cast<std::size_t> (sourceStart));
+                    const auto last = std::max (first + 1, std::min (sourceWaveform.size(),
+                        static_cast<std::size_t> (std::ceil (sourceEnd))));
+                    for (auto index = first; index < last; ++index)
                     {
-                        return a + (b - a) * interpolation;
-                    };
-                    const float blend = static_cast<float> ((2.0 - sourceSpan) / 2.0);
-                    peak += (interpolate (columns[sampleBefore].peak,
-                                          columns[sampleAfter].peak) - peak) * blend;
-                    const float sampledCentroid = interpolate (
-                        columns[sampleBefore].centroid, columns[sampleAfter].centroid);
-                    const float sampledFlatness = interpolate (
-                        columns[sampleBefore].flatness, columns[sampleAfter].flatness);
-                    const float blendedCentroid = centroid
-                        + (sampledCentroid - centroid) * blend;
-                    const float blendedFlatness = flatness
-                        + (sampledFlatness - flatness) * blend;
-                    centroid = blendedCentroid;
-                    flatness = juce::jlimit (0.0f, 1.0f, blendedFlatness);
+                        minimum = std::min (minimum, sourceWaveform[index].minimum);
+                        maximum = std::max (maximum, sourceWaveform[index].maximum);
+                    }
                 }
-
-                if (peak < 0.001f || centroid < 40.0f)
-                {
-                    g.setColour (juce::Colour (0xffa45bff));
-                    g.fillRect (x, centreY - 0.5f, width, 1.0f);
-                    continue;
-                }
-
-                const float frequency = juce::jlimit (40.0f, 16000.0f, centroid);
-                const float noiseAmount = juce::jlimit (0.0f, 1.0f,
-                    (flatness - 0.55f) / 0.30f);
-                const float peakLevel = juce::jlimit (0.0f, 1.0f, peak);
-                const float transientLevel = peakLevel * peakLevel * peakLevel;
-                const float saturation = juce::jmap (noiseAmount, 0.9f, 0.04f);
-                const float amplitudeLightness = juce::jmap (
-                    transientLevel, 0.28f, 0.68f);
-                const float lightness = juce::jmap (noiseAmount, amplitudeLightness, 0.88f);
-                g.setColour (juce::Colour::fromHSL (
-                    waveformHue (frequency), saturation, lightness, 1.0f));
-                const float halfHeight = std::max (0.75f, transientLevel * amplitudeScale);
-                g.fillRect (x, centreY - halfHeight, width, halfHeight * 2.0f);
+                visibleWaveform.push_back ({ minimum, maximum });
             }
+
+            const auto waveformArea = area.toFloat();
+            const float playedProportion = static_cast<float> (
+                std::clamp ((positionSeconds - viewStartSeconds) / range, 0.0, 1.0));
+            const juce::Colour playedColour (0xff7dd3fc);
+            drawStandardWaveform (g, waveformArea, visibleWaveform, playedColour,
+                                  juce::Colour (0xff7d8088),
+                                  waveformArea.getHeight() * 0.46f, playedProportion);
 
             const float playheadX = static_cast<float> (area.getX()
                 + (positionSeconds - viewStartSeconds) / range * area.getWidth());
             if (playheadX >= area.getX() && playheadX <= area.getRight())
             {
-                g.setColour (juce::Colour (0xffe33a45));
+                g.setColour (playedColour);
                 g.drawVerticalLine (juce::roundToInt (playheadX),
                                     static_cast<float> (area.getY()),
                                     static_cast<float> (area.getBottom()));
@@ -1078,8 +993,6 @@ private:
         doubleBpmButton.setEnabled (false);
         rescanButton.setEnabled (false);
         removeButton.setEnabled (false);
-        zoomOutButton.setEnabled (false);
-        zoomInButton.setEnabled (false);
         fitButton.setEnabled (false);
         stopTimer();
         setAnalysisStatus ("Deck is empty.");
@@ -1205,7 +1118,7 @@ private:
     DeckDisplay deck;
     juce::Label title, instructions, fileName, status, bpm, key, duration, timeReadout;
     juce::TextButton openButton, removeButton, rescanButton, halveBpmButton, doubleBpmButton;
-    juce::TextButton playButton, pauseButton, stopButton, zoomOutButton, zoomInButton, fitButton;
+    juce::TextButton playButton, pauseButton, stopButton, fitButton;
     juce::Slider seekSlider;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::shared_ptr<const AudioFileData> analysis;
@@ -1228,13 +1141,6 @@ ReferenceMasterWindow::ReferenceMasterWindow()
 }
 
 ReferenceMasterWindow::~ReferenceMasterWindow() = default;
-
-void ReferenceMasterWindow::activeWindowStatusChanged()
-{
-    juce::DocumentWindow::activeWindowStatusChanged();
-    if (isActiveWindow() && content != nullptr)
-        content->grabKeyboardFocus();
-}
 
 void ReferenceMasterWindow::setAnalysisStatus (const juce::String& text)
 {
