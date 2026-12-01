@@ -3602,25 +3602,19 @@ void MainComponent::paint (juce::Graphics& g)
         g.setColour (accent.withAlpha (hovered ? 0.18f : 0.10f));
         g.fillRoundedRectangle (bounds.reduced (0.5f), 2.0f);
 
-        const auto drawNeonLine = [&g, &accent, hovered] (
+        const auto drawLine = [&g, &accent, hovered] (
             float startX, float startY, float endX, float endY)
         {
-            g.setColour (accent.withAlpha (hovered ? 0.30f : 0.14f));
-            g.drawLine (startX, startY, endX, endY, 4.0f);
-            g.setColour (accent.withAlpha (hovered ? 0.52f : 0.32f));
-            g.drawLine (startX, startY, endX, endY, 2.0f);
-            g.setColour (accent.withAlpha (hovered ? 1.0f : 0.90f));
+            g.setColour (accent.withAlpha (hovered ? 0.90f : 0.55f));
             g.drawLine (startX, startY, endX, endY, 1.0f);
         };
         if (horizontal)
         {
-            drawNeonLine (bounds.getX(), bounds.getY() + 0.5f, bounds.getRight(), bounds.getY() + 0.5f);
-            drawNeonLine (bounds.getX(), bounds.getBottom() - 0.5f, bounds.getRight(), bounds.getBottom() - 0.5f);
+            drawLine (bounds.getX(), bounds.getY() + 0.5f, bounds.getRight(), bounds.getY() + 0.5f);
+            drawLine (bounds.getX(), bounds.getBottom() - 0.5f, bounds.getRight(), bounds.getBottom() - 0.5f);
         }
         else
         {
-            drawNeonLine (bounds.getX() + 0.5f, bounds.getY(), bounds.getX() + 0.5f, bounds.getBottom());
-            drawNeonLine (bounds.getRight() - 0.5f, bounds.getY(), bounds.getRight() - 0.5f, bounds.getBottom());
         }
 
         const auto grip = horizontal

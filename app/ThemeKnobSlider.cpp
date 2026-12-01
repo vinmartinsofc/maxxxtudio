@@ -120,15 +120,6 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
         valueArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
                                 std::min (toPathAngle (activeStart), toPathAngle (topAngle)),
                                 std::max (toPathAngle (activeStart), toPathAngle (topAngle)), true);
-        if (highlighted && enabled)
-        {
-            g.setColour (activeColour.withAlpha (0.05f));
-            g.strokePath (valueArc, juce::PathStrokeType (activeThickness + 5.0f));
-            g.setColour (activeColour.withAlpha (0.10f));
-            g.strokePath (valueArc, juce::PathStrokeType (activeThickness + 3.0f));
-            g.setColour (activeColour.withAlpha (0.20f));
-            g.strokePath (valueArc, juce::PathStrokeType (activeThickness + 1.5f));
-        }
         g.setColour (activeColour);
         g.strokePath (valueArc, juce::PathStrokeType (
             activeThickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));

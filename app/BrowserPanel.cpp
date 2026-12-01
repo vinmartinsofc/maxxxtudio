@@ -244,8 +244,8 @@ void BrowserPanel::NativeToolCard::paintButton (juce::Graphics& graphics,
     ribbon.cubicTo (bounds.getRight() * 0.78f, bounds.getY() + 8.0f,
                     bounds.getRight() * 0.58f, bounds.getBottom() - 8.0f,
                     bounds.getRight() * 0.78f, bounds.getBottom());
-    graphics.setColour (theme::accent().withAlpha (isButtonDown ? 0.95f : 0.75f));
-    graphics.strokePath (ribbon, juce::PathStrokeType (5.0f));
+    graphics.setColour (theme::accent().withAlpha (isButtonDown ? 0.80f : 0.55f));
+    graphics.strokePath (ribbon, juce::PathStrokeType (2.0f));
     graphics.setColour (theme::textDim().withAlpha (0.7f));
     graphics.drawLine (bounds.getRight() * 0.81f, bounds.getY() + 5.0f,
                        bounds.getRight() * 0.98f, bounds.getBottom() - 5.0f, 2.0f);

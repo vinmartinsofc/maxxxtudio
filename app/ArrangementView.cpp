@@ -52,12 +52,12 @@ bool parseDeviceDragDescription (const juce::String& description, int& sourceTra
 }
 
 constexpr std::array<std::uint32_t, 9> trackColours {
-    0xffffd52a, 0xffffec75, 0xffffa23b, 0xffc35cff, 0xffe58aff,
-    0xff863bff, 0xffb77a19, 0xff788b9e, 0xffa7b3bd
+    0xffc1a35f, 0xffb97d52, 0xffc58a4b, 0xff69afc8, 0xff508fa8,
+    0xff667e99, 0xff7d7898, 0xff788b9e, 0xffa7b3bd
 };
 constexpr std::array<const char*, trackColours.size()> trackColourNames {
-    "Neon Yellow", "Light Yellow", "Amber", "Neon Purple", "Light Purple",
-    "Deep Violet", "Dark Amber", "Slate", "Gray"
+    "Muted Gold", "Terracotta", "Amber", "Steel Blue", "Ocean Blue",
+    "Deep Blue", "Muted Violet", "Slate", "Gray"
 };
 
 juce::Colour spectrumWaveformColour (float frequency, float flatness)

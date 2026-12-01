@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-// NEONWAVE's black interface with selectable neon accents.
+// Single professional studio theme.
 namespace theme
 {
 // Convert interface text from UTF-8 consistently across compilers.
@@ -42,8 +42,8 @@ struct PaletteOption
 };
 
 inline constexpr std::array<PaletteOption, 2> paletteOptions {{
-    { Palette::BlackTexturedBlue, "neonwave-dark", "Neonwave Dark" },
-    { Palette::BlackTexturedBlueLight, "neonwave-light", "Neonwave Light" }
+    { Palette::BlackTexturedBlue, "studio-dark", "Studio Dark" },
+    { Palette::BlackTexturedBlue, "studio-dark", "Studio Dark" }
 }};
 
 enum class WaveformStyle
@@ -123,14 +123,14 @@ inline const char* paletteKey (Palette palette)
 {
     const auto option = std::find_if (paletteOptions.begin(), paletteOptions.end(),
         [palette] (const PaletteOption& candidate) { return candidate.palette == palette; });
-    return option != paletteOptions.end() ? option->key : "neonwave-dark";
+    return option != paletteOptions.end() ? option->key : "studio-dark";
 }
 
 inline juce::String paletteName (Palette palette)
 {
     const auto option = std::find_if (paletteOptions.begin(), paletteOptions.end(),
         [palette] (const PaletteOption& candidate) { return candidate.palette == palette; });
-    return option != paletteOptions.end() ? juce::String (option->name) : juce::String ("Neonwave Dark");
+    return option != paletteOptions.end() ? juce::String (option->name) : juce::String ("Studio Dark");
 }
 
 inline juce::String accentName (AccentStyle style)
@@ -233,8 +233,8 @@ inline juce::Colour background()
         if (isAmberBlue()) return juce::Colour (0xffedf3fa);
         return isHighTech() ? juce::Colour (0xffeaf1f8) : juce::Colour (0xfff1f3f6);
     }
-    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff07182b);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff08090a); // Blue-black gradient base.
+    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff0e1013);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff0e1013);
     if (isHighTech()) return juce::Colour (0xff060a10);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xfff2f2f2);
     if (current() == Palette::BlackOrange) return juce::Colour (0xff101112);
@@ -247,8 +247,8 @@ inline juce::Colour panel()
 {
     if (isLight()) return isAmberBlue() ? juce::Colour (0xfff8fbff)
                                         : juce::Colour (0xfffbfcfe);
-    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff0c2036);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff111315); // Main panel surface.
+    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff171a1f);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff171a1f);
     if (isHighTech()) return juce::Colour (0xff0a111b);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xffffffff);
     if (current() == Palette::BlackOrange) return juce::Colour (0xff191b1d);
@@ -261,8 +261,8 @@ inline juce::Colour panelLight()
 {
     if (isLight()) return isAmberBlue() ? juce::Colour (0xffe8f0fa)
                                         : juce::Colour (0xfff1f4f8);
-    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff122a45);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff191c20); // Raised panel surface.
+    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff1d2229);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff1d2229);
     if (isHighTech()) return juce::Colour (0xff101a27);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xfffafafa);
     if (current() == Palette::BlackOrange) return juce::Colour (0xff202224);
@@ -275,8 +275,8 @@ inline juce::Colour control()
 {
     if (isLight()) return isAmberBlue() ? juce::Colour (0xffdce8f5)
                                         : juce::Colour (0xffe5eaf0);
-    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff081629);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff0c0e11); // Recessed controls.
+    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff11151a);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff11151a);
     if (isHighTech()) return juce::Colour (0xff070c13);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xffebebeb);
     if (current() == Palette::BlackOrange) return juce::Colour (0xff090a0b);
@@ -320,8 +320,8 @@ inline juce::Colour border()
         if (isAmberBlue()) return juce::Colour (0xffabc2dc);
         return isHighTech() ? juce::Colour (0xff9db7cf) : juce::Colour (0xffc4ccd6);
     }
-    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff234b70);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff1d2023); // Subtle panel outline.
+    if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xff2a3038);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff2a3038);
     if (isHighTech()) return juce::Colour (0xff1b4c73);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xffb8b8b8);
     if (current() == Palette::BlackOrange) return juce::Colour (0xff34373a);
@@ -341,7 +341,7 @@ inline juce::Colour controlBorder() { return border(); }
 inline juce::Colour text()
 {
     if (isLight()) return juce::Colour (0xff1e2935);
-    if (isBlackTexturedBlue()) return juce::Colour (0xffeef3f7);
+    if (isBlackTexturedBlue()) return juce::Colour (0xffedf1f5);
     if (isHighTech()) return juce::Colour (0xffedf4fb);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xff202124);
     return juce::Colour (0xfff1f1f1);
@@ -351,7 +351,7 @@ inline juce::Colour textDim()
     if (isAmberBlue() && isLight()) return juce::Colour (0xff526a82);
     if (isBlackTexturedBlue() && isAmberBlue()) return juce::Colour (0xffa4bad2);
     if (isLight()) return juce::Colour (0xff586574);
-    if (isBlackTexturedBlue()) return juce::Colour (0xff9a9ca8);
+    if (isBlackTexturedBlue()) return juce::Colour (0xff929ba6);
     if (isHighTech()) return juce::Colour (0xff9aacc0);
     if (current() == Palette::WhiteOrange) return juce::Colour (0xff56585b);
     if (current() == Palette::BlackOrange) return juce::Colour (0xffb8bbbe);
@@ -387,17 +387,7 @@ inline juce::Colour accent()
     }
     if (isBlackTexturedBlue())
     {
-        switch (accentStyle())
-        {
-            case AccentStyle::CyberpunkYellow: return juce::Colour (0xffffd52a); // Legacy neon yellow.
-            case AccentStyle::SynthwavePurple: return juce::Colour (0xffc35cff); // Legacy synthwave purple.
-            case AccentStyle::NeonCyan:        return juce::Colour (0xff00e5ff); // Neon cyan accent.
-            case AccentStyle::NeonMagenta:     return juce::Colour (0xffff2bd6); // Neon magenta accent.
-            case AccentStyle::NeonGreen:       return juce::Colour (0xff39ff88); // Neon green accent.
-            case AccentStyle::NeonRed:         return juce::Colour (0xffff3b4f); // Neon red accent.
-            case AccentStyle::NeonBlue:        return juce::Colour (0xff398bff); // Neon blue accent.
-            case AccentStyle::AmberBlue:       return juce::Colour (0xffffb52e);
-        }
+        return juce::Colour (0xff69afc8);
     }
     if (isHighTechAmber()) return juce::Colour (0xffff8500);
     if (isHighTech()) return juce::Colour (0xff25c2e6);
@@ -415,19 +405,7 @@ inline juce::Colour accentHover()
         return accentStyle() == AccentStyle::AmberBlue
             ? juce::Colour (0xffc17a10) : accent().brighter (0.18f);
     if (isBlackTexturedBlue())
-    {
-        switch (accentStyle())
-        {
-            case AccentStyle::CyberpunkYellow: return juce::Colour (0xffffec75);
-            case AccentStyle::SynthwavePurple: return juce::Colour (0xffe58aff);
-            case AccentStyle::NeonCyan:        return juce::Colour (0xff75f4ff); // Cyan hover.
-            case AccentStyle::NeonMagenta:     return juce::Colour (0xffff7de7); // Magenta hover.
-            case AccentStyle::NeonGreen:       return juce::Colour (0xff82ffb6); // Green hover.
-            case AccentStyle::NeonRed:         return juce::Colour (0xffff7b89); // Red hover.
-            case AccentStyle::NeonBlue:        return juce::Colour (0xff79b2ff); // Blue hover.
-            case AccentStyle::AmberBlue:       return juce::Colour (0xffffd36a);
-        }
-    }
+        return juce::Colour (0xff8bc2d5);
     if (isHighTechAmber()) return juce::Colour (0xffffab32);
     if (isHighTech()) return juce::Colour (0xff398dff);
     if (current() == Palette::GraphiteBlue || current() == Palette::BlackBlue)
@@ -518,7 +496,7 @@ inline float meterAmount (float gain)
 inline juce::Colour meterColour (float amount)
 {
     static constexpr std::array<std::uint32_t, 6> colours {{
-        0xff2878ff, 0xff12c8e8, 0xff20c982, 0xffd5ec55, 0xffff9838, 0xffff4058
+        0xff2878ff, 0xff348fd1, 0xff4cae91, 0xffc1bd62, 0xffc58a4b, 0xffd66a66
     }};
     const float scaled = juce::jlimit (0.0f, 1.0f, amount) * static_cast<float> (colours.size() - 1);
     const auto index = std::min (static_cast<std::size_t> (scaled), colours.size() - 2);
