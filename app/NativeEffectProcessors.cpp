@@ -1314,7 +1314,7 @@ private:
             const juce::Rectangle<float> meter (static_cast<float> (x), static_cast<float> (top),
                                                 static_cast<float> (trackWidth),
                                                 static_cast<float> (height));
-            theme::drawSegmentedMeter (g, meter, theme::meterAmount (level), true, 18);
+            theme::drawMeter (g, meter, theme::meterAmount (level), true);
             if (peakHold > 0.000001f)
             {
                 const float heldDb = juce::Decibels::gainToDecibels (peakHold);
@@ -2199,9 +2199,9 @@ private:
             ? std::clamp (static_cast<int> (std::round (mode->getValue() * 2.0f)), 0, 2)
             : 0;
         const juce::Colour analyzerColour = modeIndex == 1
-            ? juce::Colour (0xff45d7ff)
+            ? theme::cyan()
             : modeIndex == 2
-                ? juce::Colour (0xffff63c7)
+                ? theme::magenta()
                 : theme::accent();
         juce::Path path;
         juce::Path peakPath;

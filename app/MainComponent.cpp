@@ -686,11 +686,17 @@ class MainComponent::MixerView final : public juce::Component
                 addAndMakeVisible (*button);
             }
             mute.setButtonText ("M");
+            mute.setComponentID ("track-mute");
             mute.setTooltip ("Mute channel");
             mute.onClick = [this] { updateMute(); };
             solo.setButtonText ("S");
+            solo.setComponentID ("track-solo");
             solo.setTooltip ("Solo channel");
             solo.setEnabled (! master);
+            mute.setColour (juce::TextButton::buttonOnColourId, juce::Colours::white);
+            mute.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+            solo.setColour (juce::TextButton::buttonOnColourId, theme::soloActive());
+            solo.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
             solo.onClick = [this] { updateSolo(); };
 
             volumeDb.setColour (juce::Label::textColourId, theme::text());
@@ -751,10 +757,10 @@ class MainComponent::MixerView final : public juce::Component
             const float meterY = 100.0f;
             const float meterHeight = std::max (1.0f, static_cast<float> (getHeight()) - meterY - 24.0f);
             const float meterX = static_cast<float> (getWidth()) - 17.0f;
-            theme::drawSegmentedMeter (g, { meterX, meterY, 5.0f, meterHeight },
-                                       theme::meterAmount (leftLevel), true, 16);
-            theme::drawSegmentedMeter (g, { meterX + 7.0f, meterY, 5.0f, meterHeight },
-                                       theme::meterAmount (rightLevel), true, 16);
+            theme::drawMeter (g, { meterX, meterY, 5.0f, meterHeight },
+                              theme::meterAmount (leftLevel), true);
+            theme::drawMeter (g, { meterX + 7.0f, meterY, 5.0f, meterHeight },
+                              theme::meterAmount (rightLevel), true);
             g.setColour (theme::textDim());
             g.setFont (theme::fontOptions (7.5f));
             g.drawText ("L", static_cast<int> (meterX), getHeight() - 17, 5, 12,
@@ -1581,14 +1587,14 @@ MainComponent::MainComponent()
     {
         b->setClickingTogglesState (true);
         b->setColour (juce::TextButton::buttonOnColourId, theme::accent());
-        b->setColour (juce::TextButton::textColourOnId, theme::text());
+        b->setColour (juce::TextButton::textColourOnId, theme::accent());
     }
     for (auto* b : { &clipTab, &deviceTab, &mixerTab })
     {
         b->setClickingTogglesState (true);
         b->setRadioGroupId (4801);
         b->setColour (juce::TextButton::buttonOnColourId, theme::accent());
-        b->setColour (juce::TextButton::textColourOnId, theme::text());
+        b->setColour (juce::TextButton::textColourOnId, theme::accent());
     }
     clipTab.setToggleState (true, juce::dontSendNotification);
     clipTab.onClick = [this] { audioClipEditorOpen = false; showDetail (false); };
@@ -1946,10 +1952,10 @@ MainComponent::MainComponent()
     arrangement.liveInputProvider = [this] (int trackId)
     {
         const auto* track = project.track (trackId);
-        const auto* device = engine.audioDeviceManager().getCurrentAudioDevice();
+        const auto* session = activeRecordingSession.load (std::memory_order_acquire);
         if (track == nullptr || track->type != roll::TrackType::Audio
-            || project.selectedTrackId != trackId || device == nullptr
-            || device->getActiveInputChannels().countNumberOfSetBits() == 0)
+            || project.selectedTrackId != trackId || session == nullptr
+            || session->trackId != trackId || session->kind != RecordingSession::Kind::Audio)
             return ArrangementView::LiveInputValues {};
 
         return ArrangementView::LiveInputValues {
@@ -1979,7 +1985,10 @@ MainComponent::MainComponent()
     {
         return computerMidiKeyboardEnabled;
     };
-    arrangement.onMasterPeakReset = [this] { engine.resetPeak (AudioEngine::masterTrackId); };
+    arrangement.onMasterPeakReset = [this]
+    {
+        engine.resetPeak (AudioEngine::masterTrackId);
+    };
     arrangement.deviceSummary = [this] (int id) { return deviceSummary (id); };
     arrangement.automationParametersProvider = [this] (int trackId)
     {
@@ -3465,6 +3474,14 @@ void MainComponent::updatePluginWindowZOrder()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (theme::background());
+    if (clipTab.getWidth() > 0 && deviceTab.getWidth() > 0 && mixerTab.getWidth() > 0)
+    {
+        const auto tabBounds = clipTab.getBounds().getUnion (deviceTab.getBounds())
+            .getUnion (mixerTab.getBounds()).toFloat();
+        g.setColour (theme::control());
+        g.fillRoundedRectangle (tabBounds, 7.0f);
+    }
+
     const auto drawResizeHandle = [&g] (juce::Rectangle<int> handle, bool horizontal, bool hovered)
     {
         if (handle.isEmpty())
@@ -3474,13 +3491,14 @@ void MainComponent::paint (juce::Graphics& g)
         const auto accent = theme::accent();
         g.setColour (theme::panel());
         g.fillRoundedRectangle (bounds, 2.0f);
-        g.setColour (accent.withAlpha (hovered ? 0.18f : 0.10f));
+        g.setColour (theme::border().withAlpha (hovered ? 0.20f : 0.08f));
         g.fillRoundedRectangle (bounds.reduced (0.5f), 2.0f);
 
         const auto drawLine = [&g, &accent, hovered] (
             float startX, float startY, float endX, float endY)
         {
-            g.setColour (accent.withAlpha (hovered ? 0.90f : 0.55f));
+            g.setColour (hovered ? accent.withAlpha (0.85f)
+                                 : theme::border().withAlpha (0.65f));
             g.drawLine (startX, startY, endX, endY, 1.0f);
         };
         if (horizontal)
@@ -3500,12 +3518,17 @@ void MainComponent::paint (juce::Graphics& g)
             g.setColour (accent.withAlpha (0.20f));
             g.fillRoundedRectangle (grip.expanded (2.0f), 2.0f);
         }
-        g.setColour (accent.withAlpha (hovered ? 1.0f : 0.78f));
+        g.setColour (hovered ? accent : theme::border());
         g.fillRoundedRectangle (grip, 1.0f);
     };
 
     drawResizeHandle (splitterRect, true, hoveringSplitter);
     drawResizeHandle (browserSplitterRect, false, hoveringBrowserSplitter);
+}
+
+void MainComponent::paintOverChildren (juce::Graphics& g)
+{
+    juce::ignoreUnused (g);
 }
 
 void MainComponent::resized()

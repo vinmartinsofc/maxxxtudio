@@ -850,10 +850,7 @@ void KeyColumn::mouseUp (const juce::MouseEvent& e)
 
 void RulerBar::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panelLight());
-    else
-        g.fillAll (theme::panelLight());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panelLight());
 
     const auto clipBox = g.getClipBounds();
     const double ppb = model.pixelsPerBeat;
@@ -1156,10 +1153,7 @@ juce::Rectangle<float> PianoRollOverview::visibleRangeBounds() const
 void PianoRollOverview::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, bounds, 0.0f, theme::panel().darker (0.55f));
-    else
-        g.fillAll (theme::panel().darker (0.55f));
+    theme::drawChromeSurface (g, bounds, 0.0f, theme::panel().darker (0.55f));
     if (model.hasClip() && bounds.getWidth() > 0.0f)
     {
         const double length = std::max (0.001, model.clip().length());
@@ -1324,10 +1318,7 @@ int VelocityLane::velocityAt (float y) const
 
 void VelocityLane::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
     const auto clipBox = g.getClipBounds();
 
     g.setColour (theme::border());
@@ -1515,17 +1506,16 @@ PianoRollEditor::~PianoRollEditor()
 
 void PianoRollEditor::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    g.fillAll (theme::panel());
+}
+
+void PianoRollEditor::paintOverChildren (juce::Graphics& g)
+{
     if (grid.hasKeyboardFocus (false))               // Focus ring (keyboard navigation).
     {
-        g.setColour (theme::accent());
-        if (theme::isHighTech())
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f, 2.0f);
-        else
-            g.drawRect (getLocalBounds(), 2);
+        g.setColour (theme::textTertiary().withAlpha (0.65f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f),
+                                theme::cardRadius, 1.0f);
     }
 }
 

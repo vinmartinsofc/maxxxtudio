@@ -68,7 +68,6 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
-        theme::load();
         static MaxxLookAndFeel maxxLookAndFeel;
         juce::LookAndFeel::setDefaultLookAndFeel (&maxxLookAndFeel);
 #if defined(_WIN32)

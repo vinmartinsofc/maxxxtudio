@@ -40,18 +40,24 @@ public:
         g.drawText (status, 10, 22, std::max (0, getWidth() - 230), 16,
                     juce::Justification::centredLeft, true);
 
-        auto meterArea = getLocalBounds().toFloat().reduced (0.0f, 11.0f).removeFromRight (190.0f);
-        meterArea.removeFromLeft (8.0f);
-        const float rowHeight = 7.0f;
-        theme::drawSegmentedMeter (g, meterArea.removeFromTop (rowHeight),
-                                   theme::meterAmount (leftPeak), false, 24);
-        meterArea.removeFromTop (5.0f);
-        theme::drawSegmentedMeter (g, meterArea.removeFromTop (rowHeight),
-                                   theme::meterAmount (rightPeak), false, 24);
+        const auto meterArea = getLocalBounds().toFloat().reduced (0.0f, 7.0f)
+                                  .removeFromRight (190.0f);
+        const float meterWidth = 9.0f;
+        const float meterHeight = std::max (1.0f, meterArea.getHeight() - 10.0f);
+        const float leftX = meterArea.getRight() - 34.0f;
+        const float rightX = leftX + 16.0f;
+        theme::drawMeter (g, { leftX, meterArea.getY(), meterWidth, meterHeight },
+                          theme::meterAmount (leftPeak), true);
+        theme::drawMeter (g, { rightX, meterArea.getY(), meterWidth, meterHeight },
+                          theme::meterAmount (rightPeak), true);
         g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (8.0f, juce::Font::bold));
-        g.drawText ("L", getWidth() - 202, 9, 10, 10, juce::Justification::centred);
-        g.drawText ("R", getWidth() - 202, 21, 10, 10, juce::Justification::centred);
+        g.drawText ("L", juce::roundToInt (leftX - 1.0f),
+                    juce::roundToInt (meterArea.getBottom() - 9.0f), 11, 9,
+                    juce::Justification::centred);
+        g.drawText ("R", juce::roundToInt (rightX - 1.0f),
+                    juce::roundToInt (meterArea.getBottom() - 9.0f), 11, 9,
+                    juce::Justification::centred);
     }
 
 private:

@@ -33,10 +33,7 @@ TaskStatusBar::~TaskStatusBar()
 
 void TaskStatusBar::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
     g.setColour (theme::border());
     g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 

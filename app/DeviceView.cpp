@@ -18,32 +18,16 @@ class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
         {
             const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
             const auto active = invertActiveState ? ! getToggleState() : getToggleState();
-            if (theme::isHighTech())
-            {
-                const auto fill = isButtonDown ? theme::pressed()
-                                : active ? theme::panelLight()
-                                : isMouseOver ? theme::hover() : theme::control();
-                theme::drawChromeSurface (g, bounds, 5.0f, fill);
-                g.setColour (active || isButtonDown ? theme::accent()
-                            : isMouseOver ? theme::accentHover() : theme::controlBorder());
-                g.drawRoundedRectangle (bounds, 5.0f, 1.0f);
-                if (const auto* drawable = icons::get (
-                        icon, isMouseOver || isButtonDown ? theme::text()
-                            : active ? theme::accent() : theme::textDim(), 18))
-                    drawable->drawWithin (g, getLocalBounds().reduced (5).toFloat(),
-                                          juce::RectanglePlacement::centred, 1.0f);
-                return;
-            }
-
-            g.setColour (isButtonDown ? theme::accent()
-                                      : isMouseOver ? theme::accentHover()
-                                                    : theme::panel());
+            const auto fill = isButtonDown ? theme::pressed()
+                            : active ? theme::panel().interpolatedWith (theme::accent(), 0.12f)
+                            : isMouseOver ? theme::hover() : theme::control();
+            g.setColour (fill);
             g.fillRoundedRectangle (bounds, 5.0f);
-            g.setColour (isMouseOver || isButtonDown
-                ? theme::accent()
-                : active ? theme::accent()
-                         : theme::textDim());
-            g.drawRoundedRectangle (bounds, 5.0f, 1.0f);
+            if (hasKeyboardFocus (true))
+            {
+                g.setColour (theme::textTertiary().withAlpha (0.65f));
+                g.drawRoundedRectangle (bounds.expanded (1.0f), 5.5f, 1.0f);
+            }
             if (const auto* drawable = icons::get (
                     icon, isMouseOver || isButtonDown ? theme::text() :
                     active ? theme::accent() : theme::textDim(), 18))
@@ -238,9 +222,18 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (2.0f);
+        const bool selected = owner.isDeviceSelected (info.id);
+        const bool hovered = isMouseOver (true);
         g.setColour (theme::panelLight());
         g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (info.isInstrument ? theme::accent() : theme::accentHover());
+        if (selected)
+        {
+            g.setColour (theme::accent().withAlpha (0.06f));
+            g.fillRoundedRectangle (r, 6.0f);
+        }
+        g.setColour (selected ? theme::accent().withAlpha (0.55f)
+                    : hovered ? theme::border().brighter (0.3f)
+                              : theme::border().brighter (0.2f));
         g.fillRoundedRectangle (r.withHeight (5.0f), 3.0f);
         if (rackCollapsed)
         {
@@ -267,10 +260,11 @@ public:
                         10, 46, getWidth() - 20, 16, juce::Justification::centredLeft);
         }
 
-        if (owner.isDeviceSelected (info.id))
+        if (selected)
         {
-            g.setColour (theme::accent());
-            g.drawRoundedRectangle (r, 6.0f, 2.0f);
+            g.setColour (hovered ? theme::border().brighter (0.45f)
+                                 : theme::border().brighter (0.25f));
+            g.drawRoundedRectangle (r, 6.0f, 1.0f);
         }
         else
         {
@@ -731,10 +725,8 @@ void DeviceView::positionLoadingIndicators()
 
 void DeviceView::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    g.fillAll (theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
 
     for (std::size_t i = 0; i < boxes.size();)
     {
@@ -753,12 +745,12 @@ void DeviceView::paint (juce::Graphics& g)
         const float right = static_cast<float> (boxes[last]->getRight() + 4);
         const auto frame = juce::Rectangle<float> (left, 2.0f, right - left,
                                                    static_cast<float> (std::max (1, getHeight() - 4)));
-        g.setColour (theme::accent().withAlpha (0.8f));
-        g.drawRoundedRectangle (frame, 8.0f, 1.5f);
+        g.setColour (theme::border().brighter (0.25f));
+        g.drawRoundedRectangle (frame, 8.0f, 1.0f);
         const auto label = juce::Rectangle<float> (left + 8.0f, 2.0f, 38.0f, 14.0f);
         g.setColour (theme::panel());
         g.fillRect (label);
-        g.setColour (theme::accent());
+        g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
         g.drawText ("Rack", label.toNearestInt(), juce::Justification::centred, true);
         i = last + 1;

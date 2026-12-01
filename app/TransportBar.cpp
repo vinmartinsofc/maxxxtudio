@@ -19,47 +19,22 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     const bool active = icon == icons::Icon::Pause;
-    if (theme::isHighTech())
-    {
-        const auto fill = down ? theme::pressed()
-                        : active ? theme::panelLight()
-                        : over ? theme::hover() : theme::control();
-        theme::drawChromeSurface (g, r, 5.0f, fill);
-        g.setColour (active || down ? theme::accent()
-                    : over ? theme::accentHover() : theme::controlBorder());
-        g.drawRoundedRectangle (r, 5.0f, 1.0f);
-        if (active)
-        {
-            g.setColour (theme::accent());
-            g.fillRoundedRectangle (r.withHeight (2.0f), 1.0f);
-        }
-
-        const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
-                                  : active ? theme::accent() : theme::text();
-        if (const auto* drawable = icons::get (icon, iconColour, 20))
-            drawable->drawWithin (g, r.reduced (9.0f, 7.0f),
-                                  juce::RectanglePlacement::centred, 1.0f);
-        return;
-    }
-
-    const auto fill = active ? (over ? theme::accentHover() : theme::accent())
-                             : down ? theme::pressed() : over ? theme::hover() : theme::control();
+    const auto fill = down ? theme::pressed()
+                    : active ? theme::panel().interpolatedWith (theme::accent(), 0.12f)
+                    : over ? theme::hover() : theme::control();
     g.setColour (fill);
-    g.fillRoundedRectangle (r, 4.0f);
-    g.setColour (active ? theme::accentHover() : theme::controlBorder());
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.fillRoundedRectangle (r, 5.0f);
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (theme::textTertiary().withAlpha (0.65f));
+        g.drawRoundedRectangle (r.expanded (1.0f), 5.5f, 1.0f);
+    }
 
     const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
-                                         : active ? theme::text()
-                                                  : over ? juce::Colours::white : theme::text();
+                              : active ? theme::accent() : theme::text();
     if (const auto* drawable = icons::get (icon, iconColour, 20))
-        drawable->drawWithin (g, r.reduced (9.0f, 7.0f), juce::RectanglePlacement::centred, 1.0f);
-    else
-    {
-        g.setColour (iconColour);
-        g.setFont (theme::fontOptions (20.0f, juce::Font::bold));
-        g.drawText ("?", r, juce::Justification::centred);
-    }
+        drawable->drawWithin (g, r.reduced (9.0f, 7.0f),
+                              juce::RectanglePlacement::centred, 1.0f);
 }
 
 void IconToggleButton::paintButton (juce::Graphics& g, bool over, bool down)
@@ -67,39 +42,17 @@ void IconToggleButton::paintButton (juce::Graphics& g, bool over, bool down)
     const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     const bool active = getToggleState();
     const bool isRecordControl = icon == icons::Icon::Record;
-    if (theme::isHighTech())
-    {
-        const auto fill = active && isRecordControl ? theme::recording().withAlpha (0.18f)
-                        : down ? theme::pressed()
-                        : active ? theme::panelLight()
-                        : over ? theme::hover() : theme::control();
-        theme::drawChromeSurface (g, bounds, 5.0f, fill);
-        g.setColour (active && isRecordControl ? theme::recording()
-                    : active || down ? theme::accent()
-                    : over ? theme::accentHover() : theme::controlBorder());
-        g.drawRoundedRectangle (bounds, 5.0f, 1.0f);
-        if (active)
-        {
-            g.setColour (isRecordControl ? theme::recording() : theme::accent());
-            g.fillRoundedRectangle (bounds.withHeight (2.0f), 1.0f);
-        }
-
-        const auto iconColour = isEnabled() ? (active ? (isRecordControl ? theme::recording() : theme::accent())
-                                                     : theme::textDim())
-                                            : theme::textDim().withAlpha (0.4f);
-        if (const auto* drawable = icons::get (icon, iconColour, 18))
-            drawable->drawWithin (g, bounds.reduced (8.0f, 7.0f),
-                                  juce::RectanglePlacement::centred, 1.0f);
-        return;
-    }
-
-    const auto fill = active && isRecordControl ? theme::recording().withAlpha (0.15f)
-                    : down ? theme::pressed() : over ? theme::hover() : theme::control();
+    const auto fill = active && isRecordControl ? theme::recording().withAlpha (0.18f)
+                    : down ? theme::pressed()
+                    : active ? theme::panel().interpolatedWith (theme::accent(), 0.12f)
+                    : over ? theme::hover() : theme::control();
     g.setColour (fill);
-    g.fillRoundedRectangle (bounds, 4.0f);
-    g.setColour (active && isRecordControl ? theme::recording()
-                : active ? theme::accent().withAlpha (0.7f) : theme::controlBorder());
-    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+    g.fillRoundedRectangle (bounds, 5.0f);
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (theme::textTertiary().withAlpha (0.65f));
+        g.drawRoundedRectangle (bounds.expanded (1.0f), 5.5f, 1.0f);
+    }
 
     const auto iconColour = isEnabled() ? (active ? (isRecordControl ? theme::recording() : theme::accent())
                                                  : theme::textDim())
@@ -294,8 +247,10 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
 
     bpmLabel.setEditable (false, true, false);
     bpmLabel.setJustificationType (juce::Justification::centred);
-    bpmLabel.setColour (juce::Label::backgroundColourId, theme::control());
+    bpmLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    bpmLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     bpmLabel.setColour (juce::Label::textColourId, theme::text());
+    bpmLabel.setFont (theme::monoFontOptions (13.0f, juce::Font::bold));
     bpmLabel.onEditorShow = [this]
     {
         if (auto* editor = bpmLabel.getCurrentTextEditor())
@@ -318,14 +273,15 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     };
 
     bpmCaption.setColour (juce::Label::textColourId, theme::textDim());
-    bpmCaption.setFont (theme::fontOptions (12.5f));
+    bpmCaption.setFont (theme::fontOptions (9.5f, juce::Font::bold));
 
     positionLabel.setName ("Current Project Time");
     positionLabel.setTooltip ("Current position in project time (hours:minutes:seconds:frames)");
     positionLabel.setJustificationType (juce::Justification::centred);
-    positionLabel.setColour (juce::Label::backgroundColourId, theme::control());
+    positionLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
+    positionLabel.setColour (juce::Label::outlineColourId, theme::token::divider);
     positionLabel.setColour (juce::Label::textColourId, theme::text());
-    positionLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 18.0f, juce::Font::bold));
+    positionLabel.setFont (theme::monoFontOptions (18.0f, juce::Font::bold));
 
     startTimerHz (30);
     timerCallback();
@@ -600,10 +556,16 @@ void TransportBar::timerCallback()
 
 void TransportBar::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
+    if (! bpmDisplayBounds.isEmpty())
+    {
+        const auto display = bpmDisplayBounds.toFloat();
+        g.setColour (theme::token::lcd);
+        g.fillRoundedRectangle (display, 4.0f);
+        g.setColour (theme::border());
+        g.drawRoundedRectangle (display.reduced (0.5f), 4.0f, 1.0f);
+    }
+
     if (! cpuMeterBounds.isEmpty())
     {
         const auto meter = cpuMeterBounds.toFloat().reduced (1.0f);
@@ -634,6 +596,22 @@ void TransportBar::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * static_cast<float> (std::min (displayedCpuAverage, 1.0))),
                                 1.5f);
     }
+
+    const auto drawSeparator = [&g, this] (int x)
+    {
+        if (x > 0 && x < getWidth())
+        {
+            g.setColour (theme::token::trackDivider);
+            g.drawVerticalLine (x, 7.0f, static_cast<float> (getHeight() - 7));
+        }
+    };
+    drawSeparator (bpmDisplayBounds.getRight() + 8);
+    drawSeparator (endButton.getRight() + 8);
+    drawSeparator (metronomeVolumeSlider.getRight() + 8);
+    if (! cpuMeterBounds.isEmpty())
+        drawSeparator (cpuMeterBounds.getRight() + 6);
+    drawSeparator (followButton.getX() - 4);
+
     g.setColour (theme::border());
     g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
 }
@@ -642,9 +620,12 @@ void TransportBar::resized()
 {
     auto area = getLocalBounds().reduced (8, 4);
     const bool compact = getWidth() < 1120;
-    bpmCaption.setBounds (area.removeFromLeft (34));
-    bpmLabel.setBounds (area.removeFromLeft (76));
-    area.removeFromLeft (16);
+    bpmDisplayBounds = area.removeFromLeft (84);
+    bpmCaption.setBounds (bpmDisplayBounds.withTrimmedLeft (7).withTrimmedTop (2)
+                              .withHeight (11));
+    bpmLabel.setBounds (bpmDisplayBounds.withTrimmedLeft (3).withTrimmedRight (3)
+                            .withTrimmedTop (11).withTrimmedBottom (2));
+    area.removeFromLeft (12);
     startButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (6);
     playButton.setBounds (area.removeFromLeft (44));

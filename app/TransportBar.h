@@ -111,6 +111,7 @@ private:
                      computerKeyboardButton { icons::Icon::ComputerKeyboard, "Computer MIDI Keyboard" };
     IconToggleButton followButton { icons::Icon::Follow, "Follow Arrangement" };
     juce::Label bpmLabel, positionLabel, bpmCaption { {}, "BPM" };
+    juce::Rectangle<int> bpmDisplayBounds;
     juce::Rectangle<int> cpuMeterBounds;
     juce::Rectangle<int> midiStatusBounds;
     CpuTooltipButton cpuTooltipArea;

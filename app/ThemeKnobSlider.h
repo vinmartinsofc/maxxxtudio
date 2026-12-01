@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <functional>
 #include <limits>
 
 class ThemeKnobSlider : public juce::Slider
@@ -8,6 +9,32 @@ class ThemeKnobSlider : public juce::Slider
 public:
     bool bipolar = false;
     double centreValue = std::numeric_limits<double>::quiet_NaN();
+
+    void setAccentColour (juce::Colour colour)
+    {
+        setColour (juce::Slider::rotarySliderFillColourId, colour);
+    }
+};
+
+class KnobWithLabel : public ThemeKnobSlider, private juce::Slider::Listener
+{
+public:
+    KnobWithLabel();
+    ~KnobWithLabel() override;
+
+    void setLabelText (juce::String);
+    void setValueFormatter (std::function<juce::String (double)>);
+    bool hasCaption() const noexcept { return caption.isVisible(); }
+    bool hasValueDisplay() const noexcept { return valueLabel.isVisible(); }
+    bool hasVisibleLabels() const noexcept { return hasCaption() || hasValueDisplay(); }
+    void resized() override;
+
+private:
+    void sliderValueChanged (juce::Slider*) override;
+    void updateValueLabel();
+
+    juce::Label caption, valueLabel;
+    std::function<juce::String (double)> valueFormatter;
 };
 
 class MixerFaderSlider final : public juce::Slider

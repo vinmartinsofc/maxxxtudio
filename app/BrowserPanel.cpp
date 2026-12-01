@@ -252,9 +252,7 @@ void BrowserPanel::NativeToolCard::paintButton (juce::Graphics& graphics,
 
     if (isMouseOverButton)
     {
-        graphics.setColour (theme::isLight()
-                                ? juce::Colours::black.withAlpha (0.055f)
-                                : juce::Colours::white.withAlpha (0.08f));
+        graphics.setColour (juce::Colours::white.withAlpha (0.08f));
         graphics.fillRoundedRectangle (bounds, 4.0f);
     }
 
@@ -952,10 +950,7 @@ void BrowserPanel::savePluginFavorites()
 
 void BrowserPanel::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
     g.setColour (theme::border());
     g.drawVerticalLine (0, 0.0f, static_cast<float> (getHeight()));
 }

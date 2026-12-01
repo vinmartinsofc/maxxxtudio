@@ -51,25 +51,24 @@ public:
     void paintButton (juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-        const auto fill = isButtonDown ? theme::accent()
-            : isMouseOver ? theme::accentHover()
+        const auto fill = isButtonDown ? theme::pressed()
+            : isMouseOver ? theme::hover()
+            : style == ButtonStyle::Primary
+                ? theme::panel().interpolatedWith (theme::accent(), 0.14f)
             : style == ButtonStyle::Tertiary ? juce::Colours::transparentBlack : theme::panel();
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 6.0f);
 
-        if (style != ButtonStyle::Tertiary)
+        const auto textColour = style == ButtonStyle::Primary
+            ? theme::accent()
+            : style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
+                ? theme::textDim() : theme::text();
+        if (hasKeyboardFocus (true))
         {
-            g.setColour (isMouseOver || isButtonDown ? theme::accentHover() : theme::border());
-            g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
-        }
-        else
-        {
-            g.setColour (isMouseOver || isButtonDown ? theme::accentHover() : theme::border());
-            g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+            g.setColour (theme::accent().withAlpha (0.85f));
+            g.drawRoundedRectangle (bounds.expanded (1.0f), 7.0f, 1.0f);
         }
 
-        const auto textColour = style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
-            ? theme::textDim() : theme::text();
         g.setColour (textColour);
         g.setFont (theme::fontOptions (14.0f, style == ButtonStyle::Primary
                                                  ? juce::Font::bold : juce::Font::plain));

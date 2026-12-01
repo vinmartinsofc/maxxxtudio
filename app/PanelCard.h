@@ -5,7 +5,29 @@
 
 class PanelCard : public juce::Component
 {
+    class BackgroundTimer final : private juce::Timer
+    {
+    public:
+        explicit BackgroundTimer (PanelCard& ownerIn) : owner (ownerIn) {}
+
+        void start() { startTimer (120); }
+        void stop() { stopTimer(); }
+
+    private:
+        void timerCallback() override
+        {
+            stopTimer();
+            owner.rebuildBackground();
+            owner.repaint();
+        }
+
+        PanelCard& owner;
+    };
+
 public:
+    PanelCard() : backgroundTimer (*this) {}
+    ~PanelCard() override { backgroundTimer.stop(); }
+
     void setHeader (juce::String title, juce::String subtitle = {},
                     juce::Component* trailingComponent = nullptr)
     {
@@ -36,19 +58,21 @@ public:
 
     void resized() override
     {
-        rebuildBackground();
+        backgroundValid = false;
+        backgroundTimer.start();
         layoutHeaderSlot();
     }
 
     void parentHierarchyChanged() override
     {
-        rebuildBackground();
+        backgroundValid = false;
+        backgroundTimer.start();
     }
 
 protected:
     void paintCardSurface (juce::Graphics& g) const
     {
-        if (background.isNull())
+        if (! backgroundValid || background.isNull())
         {
             drawBackground (g, getLocalBounds().toFloat());
         }
@@ -70,6 +94,9 @@ private:
         if (bounds.isEmpty())
             return;
 
+        g.setColour (theme::panel());
+        g.fillRect (bounds);
+
         juce::Path surface;
         surface.addRoundedRectangle (bounds.reduced (0.5f), theme::cardRadius);
         juce::ColourGradient gradient (theme::token::cardTop, bounds.getX(), bounds.getY(),
@@ -77,10 +104,10 @@ private:
                                        bounds.getBottom(), false);
         g.setGradientFill (gradient);
         g.fillPath (surface);
-        g.setColour (juce::Colours::white.withAlpha (0.035f));
+        g.setColour (juce::Colours::white.withAlpha (0.025f));
         g.drawLine (bounds.getX() + theme::cardRadius, bounds.getY() + 0.5f,
                     bounds.getRight() - theme::cardRadius, bounds.getY() + 0.5f, 0.7f);
-        g.setColour (theme::border());
+        g.setColour (theme::border().withAlpha (0.78f));
         g.drawRoundedRectangle (bounds.reduced (0.5f), theme::cardRadius, 1.0f);
     }
 
@@ -90,12 +117,14 @@ private:
         if (bounds.isEmpty())
         {
             background = {};
+            backgroundValid = false;
             return;
         }
 
         background = juce::Image (juce::Image::RGB, bounds.getWidth(), bounds.getHeight(), true);
         juce::Graphics imageGraphics (background);
         drawBackground (imageGraphics, bounds.toFloat());
+        backgroundValid = true;
     }
 
     void paintHeader (juce::Graphics& g) const
@@ -127,7 +156,9 @@ private:
         headerSlot->setBounds (std::max (0, getWidth() - 28), 4, 20, 18);
     }
 
+    BackgroundTimer backgroundTimer;
     juce::Image background;
+    bool backgroundValid = false;
     juce::String headerTitle, headerSubtitle;
     juce::Component::SafePointer<juce::Component> headerSlot;
     juce::Colour accentLineColour;

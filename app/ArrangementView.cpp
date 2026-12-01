@@ -17,14 +17,12 @@ juce::Colour ArrangementView::colourFor (int trackId)
     if (trackId == 0)
         return theme::accent();
 
-    auto hash = static_cast<juce::uint32> (trackId) ^ 0x9e3779b9u;
-    hash ^= hash >> 16;
-    hash *= 0x7feb352du;
-    hash ^= hash >> 15;
-    hash *= 0x846ca68bu;
-    hash ^= hash >> 16;
-    const float hue = static_cast<float> (hash % 360u) / 360.0f;
-    return juce::Colour::fromHSV (hue, 0.82f, 0.96f, 1.0f);
+    static const std::array<juce::Colour, 8> trackColours {{
+        theme::midiTrack(), theme::violet(), theme::magenta(), theme::token::orange,
+        theme::amber(), theme::audioTrack(), theme::emerald(), theme::cyan()
+    }};
+    const auto index = static_cast<std::size_t> (trackId - 1) % trackColours.size();
+    return trackColours[index];
 }
 
 namespace
@@ -52,41 +50,13 @@ bool parseDeviceDragDescription (const juce::String& description, int& sourceTra
 }
 
 constexpr std::array<std::uint32_t, 9> trackColours {
-    0xffc1a35f, 0xffb97d52, 0xffc58a4b, 0xff69afc8, 0xff508fa8,
-    0xff667e99, 0xff7d7898, 0xff788b9e, 0xffa7b3bd
+    0xffffad40, 0xffff8738, 0xffffd747, 0xff40d98a, 0xff29c58e,
+    0xff4d9dff, 0xffaa78ff, 0xffff639e, 0xffff5757
 };
 constexpr std::array<const char*, trackColours.size()> trackColourNames {
-    "Muted Gold", "Terracotta", "Amber", "Steel Blue", "Ocean Blue",
-    "Deep Blue", "Muted Violet", "Slate", "Gray"
+    "Amber", "Orange", "Yellow", "Green", "Teal",
+    "Blue", "Violet", "Magenta", "Red"
 };
-
-juce::Colour spectrumWaveformColour (float frequency, float flatness)
-{
-    constexpr std::array<float, 7> frequencies {
-        40.0f, 100.0f, 220.0f, 600.0f, 1500.0f, 5000.0f, 16000.0f
-    };
-    constexpr std::array<std::uint32_t, 7> colours {
-        0xffff3030, 0xffff8618, 0xfff4e900, 0xff16d34b,
-        0xff00d9e8, 0xff416dff, 0xffb23cff
-    };
-    if (frequency <= 0.0f)
-        return juce::Colour (0xffff3030);
-
-    frequency = juce::jlimit (frequencies.front(), frequencies.back(), frequency);
-    juce::Colour colour (colours.back());
-    for (std::size_t i = 1; i < frequencies.size(); ++i)
-        if (frequency <= frequencies[i])
-        {
-            const float proportion = std::log (frequency / frequencies[i - 1])
-                / std::log (frequencies[i] / frequencies[i - 1]);
-            colour = juce::Colour (colours[i - 1]).interpolatedWith (
-                juce::Colour (colours[i]), proportion);
-            break;
-        }
-
-    const auto noiseTint = juce::Colour (0xffddd4ed);
-    return colour.interpolatedWith (noiseTint, juce::jlimit (0.0f, 0.9f, flatness * 0.9f));
-}
 
 std::vector<roll::WaveformRange> makeAudioClipWaveform (
     const roll::AudioPlacement& clip, const std::vector<roll::WaveformRange>& sourceWaveform,
@@ -109,55 +79,6 @@ std::vector<roll::WaveformRange> makeAudioClipWaveform (
         visible.push_back (sourceWaveform[index]);
     }
     return visible;
-}
-
-void drawSpectrumWaveform (juce::Graphics& g, juce::Rectangle<float> area,
-                           const roll::AudioPlacement& clip,
-                           const std::vector<roll::WaveformRange>& waveform,
-                           const std::vector<WaveformColumn>& spectrum,
-                           double sourceDurationSeconds, double projectBpm, float halfHeight)
-{
-    if (waveform.empty() || spectrum.empty() || sourceDurationSeconds <= 0.0
-        || area.getWidth() < 1.0f || area.getHeight() < 1.0f)
-        return;
-
-    constexpr int columnStep = 2;
-    constexpr float barWidth = 1.5f;
-    const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth() / columnStep)));
-    const float centre = area.getCentreY();
-
-    for (int column = 0; column < columns; ++column)
-    {
-        const double proportion = (static_cast<double> (column) + 0.5) / columns;
-        const double beat = proportion * clip.lengthBeats;
-        const double sourceSeconds = roll::audioSourcePositionAtBeat (
-            clip, beat, projectBpm, sourceDurationSeconds);
-        const auto spectrumIndex = static_cast<std::size_t> (std::clamp (
-            sourceSeconds / sourceDurationSeconds * spectrum.size(), 0.0,
-            static_cast<double> (spectrum.size() - 1)));
-        const auto& analysis = spectrum[spectrumIndex];
-
-        const double firstProportion = static_cast<double> (column) / columns;
-        const auto first = std::min (waveform.size() - 1,
-            static_cast<std::size_t> (firstProportion * waveform.size()));
-        const auto last = std::max (first + 1, std::min (waveform.size(),
-            static_cast<std::size_t> ((static_cast<double> (column + 1) / columns)
-                                      * waveform.size())));
-        float peak = 0.0f;
-        for (auto bin = first; bin < last; ++bin)
-            peak = std::max (peak, std::max (std::abs (waveform[bin].minimum),
-                                             std::abs (waveform[bin].maximum)));
-
-        const float amplitude = std::pow (std::clamp (peak, 0.0f, 1.0f), 0.72f);
-        const float x = area.getX() + static_cast<float> (column * columnStep);
-        const float width = std::min (barWidth, area.getRight() - x);
-        const float height = std::max (0.75f, amplitude * halfHeight);
-        const auto colour = amplitude < 0.004f || analysis.centroid < 40.0f
-            ? juce::Colour (0xffff3030)
-            : spectrumWaveformColour (analysis.centroid, analysis.flatness);
-        g.setColour (colour);
-        g.fillRect (x, centre - height, width, height * 2.0f);
-    }
 }
 
 juce::String formatTimelineTime (double seconds)
@@ -533,7 +454,7 @@ public:
                 g.setColour (theme::accent().withAlpha (0.10f));
                 g.fillRect (cb.getX(), y, cb.getWidth(), height);
             }
-            g.setColour (theme::gridLine());
+            g.setColour (theme::token::trackDivider);
             g.drawHorizontalLine (y + height - 1, static_cast<float> (cb.getX()), static_cast<float> (cb.getRight()));
         }
 
@@ -551,7 +472,7 @@ public:
             const bool bar = (b % 4 == 0);
             if (! bar && ppb < 14.0) continue;
             if (bar && (b / 4) % barsPerMajorLine != 0) continue;
-            g.setColour (bar ? theme::gridLine().brighter (0.5f) : theme::gridLine().withAlpha (0.5f));
+            g.setColour (bar ? theme::gridLine() : theme::gridLine().withAlpha (0.5f));
             g.drawVerticalLine (static_cast<int> (b * ppb), static_cast<float> (cb.getY()), static_cast<float> (cb.getBottom()));
         }
         const double grid = owner.gridBeats();
@@ -583,7 +504,8 @@ public:
                 if (t.frozenAudioClip == nullptr)
                     continue;
                 const auto& clip = *t.frozenAudioClip;
-                const auto clipColour = clip.colour != 0 ? juce::Colour (clip.colour) : base;
+                const auto clipColour = clip.colour != 0
+                    ? juce::Colour (static_cast<juce::uint32> (clip.colour)) : base;
                 const int rowTop = owner.rowTop (static_cast<int> (i));
                 const int rowHeight = owner.rowHeight (static_cast<int> (i));
                 const juce::Rectangle<float> r (
@@ -594,16 +516,18 @@ public:
                 if (r.toNearestInt().intersects (cb))
                 {
                     const bool selected = selectedFrozenTrackId == t.id;
-                    g.setColour (selected ? clipColour.brighter (0.25f) : clipColour.darker (0.25f));
+                    g.setColour (theme::work().interpolatedWith (
+                        clipColour, selected ? 0.3f : 0.2f));
                     g.fillRoundedRectangle (r, 4.0f);
-                    g.setColour (selected ? juce::Colours::white : theme::accent().withAlpha (0.9f));
-                    g.drawRoundedRectangle (r, 4.0f, selected ? 1.6f : 1.5f);
+                    g.setColour (selected ? juce::Colours::white : clipColour.withAlpha (0.72f));
+                    g.drawRoundedRectangle (r, 4.0f, selected ? 1.6f : 0.8f);
                     if (r.getWidth() > 10.0f)
                     {
                         const auto waveformArea = r.reduced (3.0f, 4.0f);
-                        g.setColour (clipColour.brighter (0.7f));
+                        g.setColour (clipColour.brighter (0.25f));
                         drawWaveformEnvelope (g, waveformArea, clip.waveform,
-                                              clipColour.brighter (0.7f), r.getHeight() * 0.4f);
+                                              clipColour.brighter (0.25f),
+                                              std::min (12.0f, r.getHeight() * 0.28f));
                         g.setColour (theme::text());
                         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
                         g.drawText (clip.name, r.toNearestInt().reduced (5, 1),
@@ -615,7 +539,8 @@ public:
             {
                 for (const auto& clip : t.audioClips)
                 {
-                    const auto clipColour = clip->colour != 0 ? juce::Colour (clip->colour) : base;
+                    const auto clipColour = clip->colour != 0
+                        ? juce::Colour (static_cast<juce::uint32> (clip->colour)) : base;
                     const int rowTop = owner.rowTop (static_cast<int> (i));
                     const int rowHeight = owner.rowHeight (static_cast<int> (i));
                     juce::Rectangle<float> r (static_cast<float> (clip->start * ppb),
@@ -625,11 +550,12 @@ public:
                     if (! r.toNearestInt().intersects (cb)) continue;
 
                     const bool selected = isClipSelected (t.id, clip->id, true);
-                    g.setColour (selected ? clipColour.brighter (0.25f) : clipColour);
+                    g.setColour (theme::work().interpolatedWith (
+                        clipColour, selected ? 0.32f : 0.22f));
                     g.fillRoundedRectangle (r, 4.0f);
                     if (t.collapsed)
                     {
-                        g.setColour (juce::Colours::black.withAlpha (0.8f));
+                        g.setColour (theme::text());
                         g.drawText (juce::String::fromUTF8 (clip->name.c_str()), r.toNearestInt().reduced (5),
                                     juce::Justification::centredLeft, true);
                         if (! clip->enabled)
@@ -645,19 +571,21 @@ public:
                         continue;
                     }
                     g.saveState();
-                    g.reduceClipRegion (r.toNearestInt());
-                    g.setColour (juce::Colours::black.withAlpha (0.28f));
+                    juce::Path clipShape;
+                    clipShape.addRoundedRectangle (r, 4.0f);
+                    g.reduceClipRegion (clipShape);
+                    g.setColour (clipColour.darker (0.12f));
                     g.fillRect (r.withHeight (14.0f));
-                    g.setColour (juce::Colours::black.withAlpha (0.8f));
+                    g.setColour (theme::text());
                     g.setFont (theme::fontOptions (12.5f));
                     g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (5).withHeight (14),
                                 juce::Justification::centredLeft, true);
 
                     const auto waveformArea = r.withY (r.getY() + 15.0f).withHeight (r.getHeight() - 15.0f);
-                    g.setColour (juce::Colours::black.withAlpha (0.8f));
+                    g.setColour (theme::workAlternate());
                     g.fillRect (waveformArea);
-                    const float halfHeight = 24.0f;
-                    g.setColour (juce::Colours::white.withAlpha (0.24f));
+                    const float halfHeight = std::min (14.0f, waveformArea.getHeight() * 0.3f);
+                    g.setColour (theme::textTertiary().withAlpha (0.65f));
                     g.drawHorizontalLine (static_cast<int> (waveformArea.getCentreY()),
                                           waveformArea.getX(), waveformArea.getRight());
                     const auto* audioData = owner.audioDataProvider
@@ -672,26 +600,11 @@ public:
                     const auto visibleWaveform = makeAudioClipWaveform (
                         *clip, sourceWaveform, sourceDuration, owner.bpm,
                         std::max (1, juce::roundToInt (waveformArea.getWidth())));
-                    const auto style = theme::waveformStyle();
-                    if (style == theme::WaveformStyle::Ultraviolet)
-                        drawReferenceWaveform (g, waveformArea, visibleWaveform, halfHeight);
-                    else if (style == theme::WaveformStyle::Spectrum && audioData != nullptr)
-                    {
-                        if (! audioData->waveformColumns.empty())
-                            drawSpectrumWaveform (g, waveformArea, *clip,
-                                                  visibleWaveform,
-                                                  audioData->waveformColumns,
-                                                  audioData->durationSeconds, owner.bpm, halfHeight);
-                        else
-                            drawWaveformEnvelope (g, waveformArea, visibleWaveform,
-                                                  clipColour.brighter (0.7f), halfHeight);
-                    }
-                    else
-                        drawWaveformEnvelope (g, waveformArea, visibleWaveform,
-                                              clipColour.brighter (0.7f), halfHeight);
+                    drawWaveformEnvelope (g, waveformArea, visibleWaveform,
+                                          clipColour.brighter (0.25f), halfHeight);
                     if (clip->sourceOffsetSeconds > 1.0e-6)
                     {
-                        g.setColour (theme::accent().withAlpha (0.95f));
+                        g.setColour (theme::accent());
                         g.fillRect (juce::Rectangle<float> (
                             r.getX() + 1.0f, r.getY() + 15.0f, 3.0f,
                             std::max (4.0f, r.getHeight() - 15.0f)));
@@ -806,13 +719,19 @@ public:
                         g.setColour (juce::Colours::white);
                         g.drawRoundedRectangle (r, 4.0f, 1.6f);
                     }
+                    else
+                    {
+                        g.setColour (clipColour.withAlpha (0.8f));
+                        g.drawRoundedRectangle (r, 4.0f, 0.8f);
+                    }
                 }
                 continue;
             }
 
             for (const auto& p : t.clips)
             {
-                const auto clipColour = p->colour != 0 ? juce::Colour (p->colour) : base;
+                const auto clipColour = p->colour != 0
+                    ? juce::Colour (static_cast<juce::uint32> (p->colour)) : base;
                 const int rowTop = owner.rowTop (static_cast<int> (i));
                 const int rowHeight = owner.rowHeight (static_cast<int> (i));
                 juce::Rectangle<float> r (static_cast<float> (p->start * ppb),
@@ -822,11 +741,12 @@ public:
                 if (! r.toNearestInt().intersects (cb)) continue;
 
                 const bool sel = isClipSelected (t.id, p->id, false);
-                g.setColour (sel ? clipColour.brighter (0.25f) : clipColour);
+                g.setColour (theme::work().interpolatedWith (
+                    clipColour, sel ? 0.32f : 0.22f));
                 g.fillRoundedRectangle (r, 4.0f);
                 if (t.collapsed)
                 {
-                    g.setColour (juce::Colours::black.withAlpha (0.3f));
+                    g.setColour (theme::text());
                     const auto name = p->name.empty() ? juce::String ("Clip")
                                                        : juce::String::fromUTF8 (p->name.c_str());
                     g.drawText (name, r.toNearestInt().reduced (5), juce::Justification::centredLeft, true);
@@ -844,10 +764,12 @@ public:
                 }
 
                 g.saveState();
-                g.reduceClipRegion (r.toNearestInt());
-                g.setColour (juce::Colours::black.withAlpha (0.28f));
+                juce::Path clipShape;
+                clipShape.addRoundedRectangle (r, 4.0f);
+                g.reduceClipRegion (clipShape);
+                g.setColour (clipColour.darker (0.12f));
                 g.fillRect (r.withHeight (14.0f));
-                g.setColour (juce::Colours::black.withAlpha (0.8f));
+                g.setColour (theme::text());
                 g.setFont (theme::fontOptions (12.5f));
                 g.drawText (p->name.empty() ? juce::String ("Clip") : juce::String (p->name), r.toNearestInt().withTrimmedLeft (5).withHeight (14),
                             juce::Justification::centredLeft, true);
@@ -857,14 +779,23 @@ public:
                 {
                     int lo = 127, hi = 0;
                     for (const auto& n : notes) { lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
-                    const int range = std::max (hi - lo, 11) + 1;
+                    const int pitchSpan = std::max (hi - lo, 11);
                     const auto area = r.reduced (2.0f).withTrimmedTop (14.0f);
-                    g.setColour (juce::Colours::black.withAlpha (0.7f));
+                    const float previewHeight = area.getHeight() * 0.38f;
+                    const float previewTop = area.getCentreY() - previewHeight * 0.5f;
+                    const float noteHeight = std::clamp (
+                        previewHeight / static_cast<float> (pitchSpan + 1) * 0.7f,
+                        1.5f, 2.4f);
+                    g.setColour (clipColour.brighter (0.25f).withAlpha (0.84f));
                     for (const auto& n : notes)
                     {
-                        const float y = area.getBottom() - (static_cast<float> (n.pitch - lo) + 1.0f) / static_cast<float> (range) * area.getHeight();
+                        const float pitchPosition = hi == lo ? 0.5f
+                            : static_cast<float> (n.pitch - lo) / static_cast<float> (pitchSpan);
+                        const float y = previewTop + (1.0f - pitchPosition) * previewHeight
+                                      - noteHeight * 0.5f;
                         g.fillRect (r.getX() + static_cast<float> (n.startBeats * ppb), y,
-                                    std::max (1.5f, static_cast<float> (n.lengthBeats * ppb)), std::max (1.5f, area.getHeight() / static_cast<float> (range)));
+                                    std::max (1.5f, static_cast<float> (n.lengthBeats * ppb)),
+                                    noteHeight);
                     }
                 }
                 if (! p->enabled)
@@ -882,6 +813,11 @@ public:
                 {
                     g.setColour (juce::Colours::white);
                     g.drawRoundedRectangle (r, 4.0f, 1.6f);
+                }
+                else
+                {
+                    g.setColour (clipColour.withAlpha (0.8f));
+                    g.drawRoundedRectangle (r, 4.0f, 0.8f);
                 }
             }
         }
@@ -1526,6 +1462,7 @@ public:
 
     void showContextMenu (const Hit& h, int trackId)
     {
+        juce::Component::SafePointer<Lanes> safeThis (this);
         juce::PopupMenu menu, gridMenu;
         const bool isAudio = h.audioClip != nullptr;
         const int clipId = isAudio ? h.audioClip->id : (h.clip != nullptr ? h.clip->id : -1);
@@ -1544,10 +1481,34 @@ public:
                 ? (audioClip != nullptr ? audioClip->colour : 0u)
                 : (midiClip != nullptr ? midiClip->colour : 0u);
             juce::PopupMenu clipColourMenu;
-            clipColourMenu.addItem (20, theme::ui ("Automatic"), true, currentColour == 0);
+            clipColourMenu.addItem (
+                juce::PopupMenu::Item (theme::ui ("Automatic"))
+                    .setID (20)
+                    .setTicked (currentColour == 0)
+                    .setAction ([safeThis, trackId, clipId, isAudio]
+                    {
+                        if (safeThis != nullptr)
+                        {
+                            safeThis->project.setClipColour (trackId, clipId, isAudio, 0);
+                            safeThis->repaint();
+                        }
+                    }));
             for (std::size_t i = 0; i < trackColourNames.size(); ++i)
-                clipColourMenu.addItem (21 + static_cast<int> (i),
-                    theme::ui (trackColourNames[i]), true, currentColour == trackColours[i]);
+            {
+                const auto colour = trackColours[i];
+                clipColourMenu.addItem (
+                    juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+                        .setID (21 + static_cast<int> (i))
+                        .setTicked (currentColour == colour)
+                        .setAction ([safeThis, trackId, clipId, isAudio, colour]
+                        {
+                            if (safeThis != nullptr)
+                            {
+                                safeThis->project.setClipColour (trackId, clipId, isAudio, colour);
+                                safeThis->repaint();
+                            }
+                        }));
+            }
             menu.addSubMenu (theme::ui ("Clip Color"), clipColourMenu,
                              audioClip != nullptr || midiClip != nullptr);
             const bool enabled = isAudio ? (audioClip != nullptr && audioClip->enabled)
@@ -1595,7 +1556,6 @@ public:
         gridMenu.addItem (110, theme::ui ("No Grid"), true, owner.gridBeats() <= 0.0);
         menu.addSubMenu (theme::ui ("Editing Grid"), gridMenu);
 
-        juce::Component::SafePointer<Lanes> safeThis (this);
         const double splitBeat = owner.playhead;
         const auto* selectedTrack = project.track (trackId);
         const auto* currentAudioClip = isAudio && selectedTrack != nullptr
@@ -1626,18 +1586,6 @@ public:
             if (result == 6)
             {
                 safeThis->selectAll();
-                return;
-            }
-            if (result == 20)
-            {
-                safeThis->project.setClipColour (trackId, clipId, isAudio, 0);
-                return;
-            }
-            if (result >= 21 && result < 21 + static_cast<int> (trackColours.size()))
-            {
-                safeThis->project.setClipColour (
-                    trackId, clipId, isAudio,
-                    trackColours[static_cast<std::size_t> (result - 21)]);
                 return;
             }
             if (result == 7 && safeThis->owner.onFreezeTrackRequested)
@@ -4258,30 +4206,8 @@ public:
             if (x < cb.getX() - 70.0f || x > cb.getRight() + 8.0f)
                 continue;
 
-            const bool isSongStart = marker.id == project.songStartLocatorId;
             const bool emphasized = marker.id == project.selectedLocatorId || marker.id == hoveredLocatorId;
-            const auto markerName = juce::String (marker.name).toLowerCase();
-            const auto sectionColour = markerName.contains ("intro") ? theme::violet()
-                                     : markerName.contains ("drop") ? theme::magenta()
-                                     : markerName.contains ("breakdown") ? theme::amber()
-                                     : markerName.contains ("outro") ? juce::Colour (0xff7897b5)
-                                                                     : theme::cyan();
-            const auto markerColour = marker.id == project.selectedLocatorId ? sectionColour.brighter (0.3f)
-                                    : isSongStart ? sectionColour.brighter (0.15f) : sectionColour;
-
-            if (markerName.contains ("intro") || markerName.contains ("drop")
-                || markerName.contains ("breakdown") || markerName.contains ("outro"))
-            {
-                const float nextX = i + 1 < project.locators.size()
-                    ? static_cast<float> (project.locators[i + 1].beat * ppb) : cb.getRight();
-                const float bandStart = std::max (x, static_cast<float> (cb.getX()));
-                const float bandEnd = std::min (nextX, static_cast<float> (cb.getRight()));
-                if (bandEnd > bandStart)
-                {
-                    g.setColour (sectionColour.withAlpha (0.12f));
-                    g.fillRect (bandStart, 14.0f, bandEnd - bandStart, 12.0f);
-                }
-            }
+            const auto markerColour = emphasized ? theme::accent() : theme::textTertiary();
 
             juce::Path pole;
             pole.startNewSubPath (x, 0.0f);
@@ -4842,11 +4768,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        if (theme::isHighTech())
-            theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f,
-                                      theme::panelLight().darker (0.12f));
-        else
-            g.fillAll (theme::panelLight().darker (0.12f));
+        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f,
+                                  theme::panelLight().darker (0.12f));
         g.setColour (theme::border());
         g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 
@@ -4971,10 +4894,12 @@ public:
         configureMidiControl (mute, MidiMappingTarget::TrackMute);
         configureMidiControl (solo, MidiMappingTarget::TrackSolo);
 
-        solo.setColour (juce::TextButton::buttonOnColourId, theme::accent());
-        mute.setColour (juce::TextButton::buttonOnColourId, theme::accent());
-        mute.setColour (juce::TextButton::textColourOnId, theme::text());
-        solo.setColour (juce::TextButton::textColourOnId, theme::text());
+        mute.setComponentID ("track-mute");
+        solo.setComponentID ("track-solo");
+        solo.setColour (juce::TextButton::buttonOnColourId, theme::soloActive());
+        mute.setColour (juce::TextButton::buttonOnColourId, juce::Colours::white);
+        mute.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        solo.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
         mute.setTooltip (theme::ui ("Track enable: disables MIDI/audio output."));
         solo.setTooltip (theme::ui ("Click for exclusive solo; Ctrl-click to add or remove solo. "
                                     "With multiple tracks selected, click to apply to all."));
@@ -5208,7 +5133,7 @@ public:
                          : isGroup ? theme::panelLight().darker (0.12f) : theme::panel());
         g.fillRect (getLocalBounds());
         g.setColour (track != nullptr ? colourFor (*track) : colourFor (trackId));
-        g.fillRect (0, 0, 6, getHeight());
+        g.fillRect (0, 0, 3, getHeight());
         if (track != nullptr && track->parentGroupId != 0)
         {
             const int index = project.trackIndex (trackId);
@@ -5228,7 +5153,7 @@ public:
             g.drawLine (connectorX, middleY, connectorX + 6.0f, middleY, 2.0f);
             g.fillEllipse (connectorX + 4.0f, middleY - 2.0f, 4.0f, 4.0f);
         }
-        g.setColour (theme::border());
+        g.setColour (theme::token::trackDivider);
         g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
 
         if (recordingIndicatorState != ArrangementView::RecordingIndicatorState::None)
@@ -5266,33 +5191,45 @@ public:
                         juce::Justification::centredLeft, true);
         }
 
-        if (getHeight() >= 40)
+        if (getHeight() >= 40 && track != nullptr && track->type == roll::TrackType::Audio)
         {
-            if (inputMeterActive)
-            {
-                g.setColour (theme::textDim());
-                g.setFont (theme::fontOptions (8.0f, juce::Font::bold));
-                g.drawText ("IN", getWidth() - 28, 26, 24, 8, juce::Justification::centred);
-                const float inputMeterTop = 36.0f;
-                const float inputMeterBottom = std::max (
-                    inputMeterTop + 4.0f, static_cast<float> (getHeight() - 20));
-                theme::drawSegmentedMeter (g,
-                    juce::Rectangle<float> (static_cast<float> (getWidth() - 20), inputMeterTop,
-                                            4.0f, inputMeterBottom - inputMeterTop),
-                    theme::meterAmount (inputLeftPeak), true, 18);
-                theme::drawSegmentedMeter (g,
-                    juce::Rectangle<float> (static_cast<float> (getWidth() - 12), inputMeterTop,
-                                            4.0f, inputMeterBottom - inputMeterTop),
-                    theme::meterAmount (inputRightPeak), true, 18);
-            }
-            theme::drawSegmentedMeter (g,
-                juce::Rectangle<float> (10.0f, static_cast<float> (getHeight() - 13),
-                                        static_cast<float> (getWidth() - 20), 4.0f),
-                theme::meterAmount (leftPeak), false, 24);
-            theme::drawSegmentedMeter (g,
-                juce::Rectangle<float> (10.0f, static_cast<float> (getHeight() - 7),
-                                        static_cast<float> (getWidth() - 20), 4.0f),
-                theme::meterAmount (rightPeak), false, 24);
+            const float meterTop = 36.0f;
+            const float meterBottom = std::max (
+                meterTop + 4.0f, static_cast<float> (getHeight() - 30));
+            const float leftX = static_cast<float> (getWidth()) - 19.0f;
+            const float rightX = leftX + 7.0f;
+
+            g.setColour (theme::textDim());
+            g.setFont (theme::fontOptions (7.5f, juce::Font::bold));
+            g.drawText ("IN", juce::roundToInt (leftX - 1.0f), 26, 15, 8,
+                        juce::Justification::centred);
+            theme::drawMeter (g, { leftX, meterTop, 4.5f, meterBottom - meterTop },
+                              theme::meterAmount (inputMeterActive ? inputLeftPeak : 0.0f), true);
+            theme::drawMeter (g, { rightX, meterTop, 4.5f, meterBottom - meterTop },
+                              theme::meterAmount (inputMeterActive ? inputRightPeak : 0.0f), true);
+            g.drawText ("L", juce::roundToInt (leftX - 1.0f),
+                        juce::roundToInt (meterBottom + 2.0f), 7, 8,
+                        juce::Justification::centred);
+            g.drawText ("R", juce::roundToInt (rightX - 1.0f),
+                        juce::roundToInt (meterBottom + 2.0f), 7, 8,
+                        juce::Justification::centred);
+        }
+
+        if (getHeight() >= 24)
+        {
+            const float meterY = static_cast<float> (getHeight() - 13);
+            const float meterX = 12.0f;
+            const float meterWidth = std::max (1.0f, static_cast<float> (getWidth()) - 22.0f);
+            g.setColour (theme::textDim());
+            g.setFont (theme::fontOptions (7.0f, juce::Font::bold));
+            g.drawText ("L", 1, juce::roundToInt (meterY - 2.0f), 9, 6,
+                        juce::Justification::centred);
+            g.drawText ("R", 1, juce::roundToInt (meterY + 2.0f), 9, 6,
+                        juce::Justification::centred);
+            theme::drawMeter (g, { meterX, meterY, meterWidth, 3.0f },
+                              theme::meterAmount (leftPeak));
+            theme::drawMeter (g, { meterX, meterY + 4.0f, meterWidth, 3.0f },
+                              theme::meterAmount (rightPeak));
         }
 
         if (owner.trackReorderSourceId >= 0 && owner.trackReorderDropIndex >= 0)
@@ -5461,11 +5398,37 @@ public:
         juce::PopupMenu m;
         juce::PopupMenu colourMenu;
         const auto* selected = project.track (trackId);
-        colourMenu.addItem (10, theme::ui ("Automatic"), true,
-                            selected != nullptr && selected->colour == 0);
+        juce::Component::SafePointer<Header> safeThis (this);
+        colourMenu.addItem (
+            juce::PopupMenu::Item (theme::ui ("Automatic"))
+                .setID (10)
+                .setTicked (selected != nullptr && selected->colour == 0)
+                .setAction ([safeThis, trackId = trackId]
+                {
+                    if (safeThis != nullptr)
+                    {
+                        safeThis->project.setTrackColour (trackId, 0);
+                        safeThis->repaint();
+                        safeThis->owner.lanes->repaint();
+                    }
+                }));
         for (std::size_t i = 0; i < trackColourNames.size(); ++i)
-            colourMenu.addItem (11 + static_cast<int> (i), theme::ui (trackColourNames[i]), true,
-                selected != nullptr && selected->colour == trackColours[i]);
+        {
+            const auto colour = trackColours[i];
+            colourMenu.addItem (
+                juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+                    .setID (11 + static_cast<int> (i))
+                    .setTicked (selected != nullptr && selected->colour == colour)
+                    .setAction ([safeThis, trackId = trackId, colour]
+                    {
+                        if (safeThis != nullptr)
+                        {
+                            safeThis->project.setTrackColour (trackId, colour);
+                            safeThis->repaint();
+                            safeThis->owner.lanes->repaint();
+                        }
+                    }));
+        }
         m.addSubMenu (theme::ui ("Track Color"), colourMenu, selected != nullptr);
         m.addItem (1, theme::ui ("New MIDI Track"));
         m.addItem (3, theme::ui ("New Audio Track"));
@@ -5500,10 +5463,6 @@ public:
         auto* arrangement = &owner;
         m.showMenuAsync ({}, [proj, arrangement, tid] (int r)
         {
-            if (r == 10)
-                proj->setTrackColour (tid, 0);
-            else if (r >= 11 && r < 11 + static_cast<int> (trackColours.size()))
-                proj->setTrackColour (tid, trackColours[static_cast<std::size_t> (r - 11)]);
             if (r == 1) proj->addTrack();
             if (r == 2) proj->removeTrack (tid);
             if (r == 3) proj->addTrack (roll::TrackType::Audio);
@@ -5842,21 +5801,15 @@ public:
     {
         const bool sel = project.isTrackSelected (0);
         const auto fill = sel ? theme::panelLight().brighter (0.15f) : theme::panel();
-        if (theme::isHighTech())
-            theme::drawChromeSurface (g, getLocalBounds().toFloat().reduced (0.5f), 5.0f, fill);
-        else
-        {
-            g.setColour (fill);
-            g.fillRect (getLocalBounds());
-        }
+        theme::drawChromeSurface (g, getLocalBounds().toFloat().reduced (0.5f), 5.0f, fill);
 
         // Master track color band.
         g.setColour (project.masterTrack != nullptr && project.masterTrack->colour != 0
                          ? ArrangementView::colourFor (*project.masterTrack)
                          : theme::accent());
-        g.fillRect (0, 0, 6, getHeight());
+        g.fillRect (0, 0, 3, getHeight());
 
-        g.setColour (theme::border());
+        g.setColour (theme::token::trackDivider);
         g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
 
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
@@ -5875,15 +5828,6 @@ public:
 
         if (getHeight() < 40)
             return;
-
-        const auto horizontalMeter = juce::Rectangle<float> (
-            14.0f, 45.0f, static_cast<float> (getWidth() - 96), 10.0f);
-        theme::drawSegmentedMeter (g, horizontalMeter, theme::meterAmount (peak), false, 24);
-        const float peakX = horizontalMeter.getX()
-            + horizontalMeter.getWidth() * theme::meterAmount (peakHold);
-        g.setColour (juce::Colours::white.withAlpha (0.9f));
-        g.drawVerticalLine (juce::roundToInt (peakX), horizontalMeter.getY() - 2.0f,
-                            horizontalMeter.getBottom() + 2.0f);
 
         const int clipX = getWidth() - 50;
         g.setColour (clipHeld ? theme::recording() : juce::Colours::black.withAlpha (0.45f));
@@ -5911,8 +5855,8 @@ public:
             g.drawText (db == 0 ? "0" : juce::String (db),
                         scaleX, y, 26, 10, juce::Justification::centredRight, true);
         }
-        theme::drawSegmentedMeter (g, leftMeter, theme::meterAmount (leftPeak), true, 18);
-        theme::drawSegmentedMeter (g, rightMeter, theme::meterAmount (rightPeak), true, 18);
+        theme::drawMeter (g, leftMeter, theme::meterAmount (leftPeak), true);
+        theme::drawMeter (g, rightMeter, theme::meterAmount (rightPeak), true);
 
         g.setColour (juce::Colours::white.withAlpha (0.9f));
         const float leftHoldY = leftMeter.getBottom()
@@ -5973,8 +5917,8 @@ public:
         if (e.mods.isPopupMenu())
         {
             project.selectTrack (0);
-            showTrackMenu();
             owner.grabFocus();
+            showTrackMenu();
             return;
         }
 
@@ -5997,33 +5941,50 @@ public:
     }
 
 private:
+    void showTrackMenu()
+    {
+        juce::PopupMenu colourMenu;
+        const auto* selected = project.masterTrack.get();
+        juce::Component::SafePointer<MasterHeader> safeThis (this);
+        colourMenu.addItem (
+            juce::PopupMenu::Item (theme::ui ("Automatic"))
+                .setID (10)
+                .setTicked (selected != nullptr && selected->colour == 0)
+                .setAction ([safeThis]
+                {
+                    if (safeThis != nullptr)
+                    {
+                        safeThis->project.setTrackColour (0, 0);
+                        safeThis->repaint();
+                    }
+                }));
+        for (std::size_t i = 0; i < trackColourNames.size(); ++i)
+        {
+            const auto colour = trackColours[i];
+            colourMenu.addItem (
+                juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+                    .setID (11 + static_cast<int> (i))
+                    .setTicked (selected != nullptr && selected->colour == colour)
+                    .setAction ([safeThis, colour]
+                    {
+                        if (safeThis != nullptr)
+                        {
+                            safeThis->project.setTrackColour (0, colour);
+                            safeThis->repaint();
+                        }
+                    }));
+        }
+
+        juce::PopupMenu menu;
+        menu.addSubMenu (theme::ui ("Track Color"), colourMenu, selected != nullptr);
+        menu.showMenuAsync ({}, [] (int) {});
+    }
+
     void updateFoldButton()
     {
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
         foldButton.setButtonText (collapsed ? ">" : "v");
         foldButton.setTooltip (theme::ui (collapsed ?         "Expand Master" : "Collapse Master"));
-    }
-
-    void showTrackMenu()
-    {
-        juce::PopupMenu colourMenu;
-        const auto* selected = project.masterTrack.get();
-        colourMenu.addItem (10, theme::ui ("Automatic"), true,
-                            selected != nullptr && selected->colour == 0);
-        for (std::size_t i = 0; i < trackColourNames.size(); ++i)
-            colourMenu.addItem (11 + static_cast<int> (i), theme::ui (trackColourNames[i]), true,
-                selected != nullptr && selected->colour == trackColours[i]);
-
-        juce::PopupMenu menu;
-        menu.addSubMenu (theme::ui ("Track Color"), colourMenu, selected != nullptr);
-        auto* proj = &project;
-        menu.showMenuAsync ({}, [proj] (int result)
-        {
-            if (result == 10)
-                proj->setTrackColour (0, 0);
-            else if (result >= 11 && result < 11 + static_cast<int> (trackColours.size()))
-                proj->setTrackColour (0, trackColours[static_cast<std::size_t> (result - 11)]);
-        });
     }
 
     ProjectModel& project;
@@ -6063,9 +6024,9 @@ public:
             const float y = 2.0f + static_cast<float> (i) * rowHeight;
             const float clipHeight = std::max (2.0f, std::min (rowHeight - 1.0f, 5.0f));
             const float clipY = y + std::max (0.0f, (rowHeight - clipHeight) * 0.5f);
-            const auto clipColour = ArrangementView::colourFor (track);
+            const auto trackColour = ArrangementView::colourFor (track);
 
-            const auto drawClip = [&] (double start, double length)
+            const auto drawClip = [&] (double start, double length, juce::Colour clipColour)
             {
                 if (length <= 0.0 || start + length < 0.0 || start > totalBeats)
                     return;
@@ -6079,17 +6040,26 @@ public:
             if (track.frozen)
             {
                 if (track.frozenAudioClip != nullptr)
-                    drawClip (track.frozenAudioClip->start, track.frozenAudioClip->lengthBeats);
+                    drawClip (track.frozenAudioClip->start, track.frozenAudioClip->lengthBeats,
+                              track.frozenAudioClip->colour != 0
+                                  ? juce::Colour (static_cast<juce::uint32> (
+                                        track.frozenAudioClip->colour)) : trackColour);
             }
             else if (track.type == roll::TrackType::Audio)
             {
                 for (const auto& clip : track.audioClips)
-                    drawClip (clip->start, clip->lengthBeats);
+                    drawClip (clip->start, clip->lengthBeats,
+                              clip->colour != 0
+                                  ? juce::Colour (static_cast<juce::uint32> (clip->colour))
+                                  : trackColour);
             }
             else
             {
                 for (const auto& clip : track.clips)
-                    drawClip (clip->start, clip->clip.length());
+                    drawClip (clip->start, clip->clip.length(),
+                              clip->colour != 0
+                                  ? juce::Colour (static_cast<juce::uint32> (clip->colour))
+                                  : trackColour);
             }
         }
 
@@ -7163,18 +7133,15 @@ void ArrangementView::timerCallback()
 
 void ArrangementView::paint (juce::Graphics& g)
 {
-    if (! theme::isBlackTexturedBlue())
-    {
-        if (theme::isHighTech())
-            theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-        else
-            g.fillAll (theme::panel());
-    }
-    if (lanes->hasKeyboardFocus (false))
-    {
-        g.setColour (theme::accent());
-        g.drawRect (getLocalBounds(), 2);
-    }
+    juce::ignoreUnused (g);
+}
+
+void ArrangementView::paintOverChildren (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (theme::border());
+    g.drawRoundedRectangle (bounds, 8.0f, 1.0f);
+
 }
 
 void ArrangementView::resized()

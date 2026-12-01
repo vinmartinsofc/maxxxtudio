@@ -240,82 +240,23 @@ bool hasEditableKnobEntry (const juce::Component& component)
 }
 }
 
-TEST_CASE ("Red themes use red accents on their selected dark backgrounds")
+TEST_CASE ("MaXXXtudio uses a single dark palette")
 {
-    const auto previousPalette = theme::selectedPalette();
-
-    theme::selectedPalette() = theme::Palette::GraphiteRed;
-    CHECK (theme::accent() == juce::Colour (0xffe53935));
-    CHECK (theme::background() == juce::Colour (0xff343638));
-
-    theme::selectedPalette() = theme::Palette::BlackRed;
-    CHECK (theme::accent() == juce::Colour (0xffe53935));
-    CHECK (theme::background() == juce::Colour (0xff101112));
-    CHECK (theme::panel() == juce::Colour (0xff191b1d));
-
-    theme::selectedPalette() = previousPalette;
-}
-
-TEST_CASE ("Neon accent choices keep the layered blue-black interface palette")
-{
-    const auto previousPalette = theme::selectedPalette();
-    const auto previousAccent = theme::accentStyle();
-    theme::selectedPalette() = theme::Palette::BlackTexturedBlue;
-
-    CHECK (theme::background() == juce::Colour (0xff08090a));
-    CHECK (theme::panel() == juce::Colour (0xff111315));
-    CHECK (theme::border() == juce::Colour (0xff1d2023));
-
-    theme::selectedAccentStyle() = theme::AccentStyle::NeonCyan;
-    CHECK (theme::accent() == juce::Colour (0xff00e5ff));
-    theme::selectedAccentStyle() = theme::AccentStyle::NeonGreen;
-    CHECK (theme::accent() == juce::Colour (0xff39ff88));
-    theme::selectedAccentStyle() = theme::AccentStyle::NeonRed;
-    CHECK (theme::accent() == juce::Colour (0xffff3b4f));
-    theme::selectedAccentStyle() = theme::AccentStyle::NeonBlue;
-    CHECK (theme::accent() == juce::Colour (0xff398bff));
-    theme::selectedAccentStyle() = theme::AccentStyle::NeonMagenta;
-    CHECK (theme::accent() == juce::Colour (0xffff2bd6));
-
-    theme::selectedPalette() = previousPalette;
-    theme::selectedAccentStyle() = previousAccent;
-}
-
-TEST_CASE ("Neonwave exposes dark and light palettes with an amber-blue accent")
-{
-    const auto previousPalette = theme::selectedPalette();
-    const auto previousAccent = theme::accentStyle();
-
-    CHECK (theme::paletteOptions.size() == 2);
-    theme::selectedAccentStyle() = theme::AccentStyle::AmberBlue;
-    theme::selectedPalette() = theme::Palette::BlackTexturedBlue;
-    CHECK (theme::background() == juce::Colour (0xff07182b));
-    CHECK (theme::panel() == juce::Colour (0xff0c2036));
-    CHECK (theme::accent() == juce::Colour (0xffffb52e));
-    CHECK (theme::accentHover() == juce::Colour (0xffffd36a));
-
-    theme::selectedPalette() = theme::Palette::BlackTexturedBlueLight;
-    CHECK (theme::background() == juce::Colour (0xffedf3fa));
-    CHECK (theme::text() == juce::Colour (0xff1e2935));
-    CHECK (theme::accent() == juce::Colour (0xffa65e00));
-    CHECK (theme::accentHover() == juce::Colour (0xffc17a10));
-
-    theme::selectedPalette() = previousPalette;
-    theme::selectedAccentStyle() = previousAccent;
-}
-
-TEST_CASE ("Ultraviolet waveform colors transition from red to orange to green")
-{
-    const auto red = ultravioletWaveformColour (0.0f);
-    const auto orange = ultravioletWaveformColour (0.5f);
-    const auto green = ultravioletWaveformColour (1.0f);
-
-    CHECK (red.getRed() > red.getGreen());
-    CHECK (orange.getRed() > orange.getGreen());
-    CHECK (orange.getGreen() > orange.getBlue());
-    CHECK (green.getGreen() > green.getRed());
-    CHECK (ultravioletWaveformColour (-1.0f) == red);
-    CHECK (ultravioletWaveformColour (2.0f) == green);
+    CHECK (theme::background() == juce::Colour (0xff151721));
+    CHECK (theme::panel() == juce::Colour (0xff1d202a));
+    CHECK (theme::panelLight() == juce::Colour (0xff272a36));
+    CHECK (theme::work() == juce::Colour (0xff171923));
+    CHECK (theme::control() == juce::Colour (0xff11131c));
+    CHECK (theme::accent() == juce::Colour (0xffffad40));
+    CHECK (theme::midiTrack() == juce::Colour (0xff4d9dff));
+    CHECK (theme::audioTrack() == juce::Colour (0xff29c58e));
+    CHECK (theme::meterColour (0.0f) == theme::token::accentGreen);
+    CHECK (theme::meterColour (0.5f)
+           == theme::token::accentGreen.interpolatedWith (theme::token::accentYellow, 0.5f));
+    CHECK (theme::meterColour (1.0f) == theme::token::accentYellow);
+    CHECK (theme::meterColour (1.0f, true) == theme::token::red);
+    CHECK (theme::meterAmount (1.0f) == 1.0f);
+    CHECK (theme::meterAmount (juce::Decibels::decibelsToGain (1.0f)) > 1.0f);
 }
 
 TEST_CASE ("Track mixer keeps separate left and right peak levels")
@@ -488,7 +429,7 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
 TEST_CASE ("Slider value entry selects the current value for replacement")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    ThemeKnobLookAndFeel lookAndFeel;
+    MaxxLookAndFeel lookAndFeel;
     juce::Slider slider;
     std::unique_ptr<juce::Label> textBox (lookAndFeel.createSliderTextBox (slider));
     textBox->setText ("12.5", juce::dontSendNotification);
@@ -824,7 +765,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     const auto devices = engine.devices (1);
     REQUIRE (devices.size() == 2);
     REQUIRE (devices[0].name == "Comp Master");
-    REQUIRE (devices[0].automatableParameters.size() == 11);
+    REQUIRE (devices[0].automatableParameters.size() == 9);
     REQUIRE (devices[1].name == "EQ Master");
     REQUIRE (devices[1].automatableParameters.size() == EqMasterProcessor::bandCount * 6 + 3);
     bool stateCaptureSucceeded = false;
@@ -2176,6 +2117,41 @@ TEST_CASE ("Audio from a track passes through its group bus before the master")
     const auto settledLevel = std::abs (rendered.getSample (0, rendered.getNumSamples() - 1));
     REQUIRE (settledLevel > 0.12f);
     REQUIRE (settledLevel < 0.13f);
+}
+
+TEST_CASE ("MIDI instrument audio reaches the Master output")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Midi);
+
+    const auto rackDeviceId = engine.addDrumRack (1);
+    REQUIRE (rackDeviceId > 0);
+    auto editor = engine.createDeviceEditor (1, rackDeviceId);
+    REQUIRE (editor != nullptr);
+    auto* rack = dynamic_cast<DrumRackProcessor*> (editor->getAudioProcessor());
+    REQUIRE (rack != nullptr);
+
+    TemporarySampleFile sample;
+    juce::String error;
+    REQUIRE (rack->loadPadFromFile (0, sample.file, error));
+    engine.publishNotes (1, { { DrumRackProcessor::firstMidiNote, 0.0, 1.0, 100, false, 1 } });
+    engine.setTrackRouting (1, roll::TrackOutputRouting::ExtOut);
+    engine.setTrackRouting (1, roll::TrackOutputRouting::Master);
+
+    REQUIRE (engine.beginOfflineRender (error));
+    TemporaryWavFile output;
+    const auto result = engine.renderMasterToWav (output.file, 0.1, {}, {});
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+    REQUIRE (reader != nullptr);
+    juce::AudioBuffer<float> rendered (2, 1024);
+    REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+    CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) > 0.1f);
 }
 
 TEST_CASE ("Mixer automation changes the live audio level during playback")

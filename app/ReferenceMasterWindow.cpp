@@ -605,9 +605,9 @@ private:
             const auto waveformArea = area.toFloat();
             const float playedProportion = static_cast<float> (
                 std::clamp ((positionSeconds - viewStartSeconds) / range, 0.0, 1.0));
-            const juce::Colour playedColour (0xff7dd3fc);
+            const auto playedColour = theme::accent();
             drawStandardWaveform (g, waveformArea, visibleWaveform, playedColour,
-                                  juce::Colour (0xff7d8088),
+                                  theme::textTertiary(),
                                   waveformArea.getHeight() * 0.46f, playedProportion);
 
             const float playheadX = static_cast<float> (area.getX()
@@ -623,7 +623,7 @@ private:
 
         void drawSpectrum (juce::Graphics& g, juce::Rectangle<int> area) const
         {
-            g.setColour (juce::Colour (0xff07121d));
+            g.setColour (theme::work());
             g.fillRoundedRectangle (area.toFloat(), 4.0f);
             if (analysis == nullptr || spectrumImage.isNull()
                 || area.getWidth() <= 48 || area.getHeight() <= 0)
@@ -669,7 +669,7 @@ private:
                 + (positionSeconds - viewStartSeconds) / visibleDuration() * heatmap.getWidth());
             if (playheadX >= heatmap.getX() && playheadX <= heatmap.getRight())
             {
-                g.setColour (juce::Colour (0xffffbd59).withAlpha (0.9f));
+                g.setColour (theme::playhead().withAlpha (0.9f));
                 g.drawVerticalLine (juce::roundToInt (playheadX),
                                     static_cast<float> (heatmap.getY()),
                                     static_cast<float> (heatmap.getBottom()));
@@ -700,7 +700,7 @@ private:
                     const float intensity = juce::jlimit (0.0f, 1.0f,
                                                             analysis->spectrum[index]);
                     const auto colour = intensity < 0.035f
-                        ? juce::Colour (0xff07121d) : spectrumColour (frequency, intensity);
+                        ? theme::work() : spectrumColour (frequency, intensity);
                     spectrumImage.setPixelAt (column, rows - row - 1, colour);
                 }
             }
@@ -708,7 +708,7 @@ private:
 
         void drawLiveSpectrum (juce::Graphics& g, juce::Rectangle<int> area) const
                 {
-                    g.setColour (juce::Colour (0xff07121d));
+                    g.setColour (theme::work());
                     g.fillRoundedRectangle (area.toFloat(), 4.0f);
                     g.setColour (theme::border());
                     g.drawRoundedRectangle (area.toFloat(), 4.0f, 1.0f);
@@ -829,11 +829,11 @@ private:
                         else
                             currentOutline.lineTo (point);
                     }
-                    g.setColour (juce::Colour (0xffffbd59).withAlpha (0.9f));
+                    g.setColour (theme::playhead().withAlpha (0.9f));
                     g.strokePath (currentOutline, juce::PathStrokeType (1.4f));
                     g.restoreState();
 
-                    g.setColour (owner.isPlaying() ? juce::Colour (0xff36e3cf)
+                    g.setColour (owner.isPlaying() ? theme::audioTrack()
                                                     : theme::textDim().withAlpha (0.55f));
                     g.fillEllipse (static_cast<float> (area.getRight() - 12),
                                    static_cast<float> (area.getY() + 7), 5.0f, 5.0f);

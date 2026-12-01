@@ -117,6 +117,7 @@ public:
     juce::Label& automationStatusControl() noexcept { return automationStatusLabel; }
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     static constexpr int headerWidth = 210, collapsedHeaderWidth = 32, overviewHeight = 20,
