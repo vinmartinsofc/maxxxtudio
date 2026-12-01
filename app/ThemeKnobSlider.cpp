@@ -292,7 +292,43 @@ void MixerFaderSlider::updateScaleCache()
     cachedTextColour = textColour;
 }
 
-juce::Slider::SliderLayout ThemeKnobLookAndFeel::getSliderLayout (juce::Slider& slider)
+MaxxLookAndFeel::MaxxLookAndFeel()
+{
+    setDefaultSansSerifTypefaceName ("Inter");
+    setColourScheme ({ theme::background(), theme::panel(), theme::panel(),
+                       theme::border(), theme::text(), theme::control(),
+                       theme::text(), theme::accent(), theme::text() });
+    setColour (juce::ResizableWindow::backgroundColourId, theme::background());
+    setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
+    setColour (juce::BubbleComponent::outlineColourId, theme::border());
+    setColour (juce::TextButton::buttonColourId, theme::control());
+    setColour (juce::TextButton::buttonOnColourId, theme::accent());
+    setColour (juce::TextButton::textColourOffId, theme::text());
+    setColour (juce::TextButton::textColourOnId, theme::text());
+    setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
+    setColour (juce::TooltipWindow::textColourId, theme::text());
+    setColour (juce::TooltipWindow::outlineColourId, theme::border());
+    setColour (juce::AlertWindow::backgroundColourId, theme::panel());
+    setColour (juce::AlertWindow::textColourId, theme::text());
+    setColour (juce::AlertWindow::outlineColourId, theme::border());
+    setColour (juce::ComboBox::backgroundColourId, theme::control());
+    setColour (juce::ComboBox::textColourId, theme::text());
+    setColour (juce::ComboBox::outlineColourId, theme::controlBorder());
+    setColour (juce::TextEditor::backgroundColourId, theme::control());
+    setColour (juce::TextEditor::textColourId, theme::text());
+    setColour (juce::TextEditor::outlineColourId, theme::controlBorder());
+    setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+    setColour (juce::TextEditor::highlightColourId, theme::accent().withAlpha (0.35f));
+    setColour (juce::PopupMenu::backgroundColourId, theme::panel());
+    setColour (juce::PopupMenu::textColourId, theme::text());
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, theme::accent());
+    setColour (juce::PopupMenu::highlightedTextColourId, theme::text());
+    setColour (juce::Slider::thumbColourId, theme::text());
+    setColour (juce::Slider::trackColourId, theme::accent());
+    setColour (juce::Slider::rotarySliderOutlineColourId, theme::controlBorder());
+}
+
+juce::Slider::SliderLayout MaxxLookAndFeel::getSliderLayout (juce::Slider& slider)
 {
     auto layout = juce::LookAndFeel_V4::getSliderLayout (slider);
     if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider))
@@ -305,7 +341,7 @@ juce::Slider::SliderLayout ThemeKnobLookAndFeel::getSliderLayout (juce::Slider& 
     return layout;
 }
 
-juce::MouseCursor ThemeKnobLookAndFeel::getMouseCursorFor (juce::Component& component)
+juce::MouseCursor MaxxLookAndFeel::getMouseCursorFor (juce::Component& component)
 {
     if (dynamic_cast<juce::Button*> (&component) != nullptr
         || dynamic_cast<juce::ComboBox*> (&component) != nullptr)
@@ -340,7 +376,7 @@ juce::MouseCursor ThemeKnobLookAndFeel::getMouseCursorFor (juce::Component& comp
     return juce::LookAndFeel_V4::getMouseCursorFor (component);
 }
 
-void ThemeKnobLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
+void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
                                                 const juce::Colour& backgroundColour,
                                                 bool highlighted, bool down)
 {
@@ -384,7 +420,7 @@ void ThemeKnobLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button
     }
 }
 
-void ThemeKnobLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
+void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
                                             bool highlighted, bool down)
 {
     if (! theme::isHighTech())
@@ -408,7 +444,7 @@ void ThemeKnobLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButt
         juce::Justification::centredLeft, 1);
 }
 
-void ThemeKnobLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component,
+void MaxxLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component,
                                        float x, float y, float width, float height,
                                        bool ticked, bool enabled, bool highlighted, bool down)
 {
@@ -423,7 +459,7 @@ void ThemeKnobLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& comp
                          highlighted, down);
 }
 
-void ThemeKnobLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool down,
+void MaxxLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool down,
                                         int buttonX, int buttonY, int buttonWidth, int buttonHeight,
                                         juce::ComboBox& box)
 {
@@ -458,7 +494,7 @@ void ThemeKnobLookAndFeel::drawComboBox (juce::Graphics& g, int width, int heigh
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
-void ThemeKnobLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
+void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
                                             float sliderPosition, float minSliderPosition,
                                             float maxSliderPosition,
                                             juce::Slider::SliderStyle style, juce::Slider& slider)
@@ -612,7 +648,7 @@ void ThemeKnobLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, in
     }
 }
 
-void ThemeKnobLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height,
+void MaxxLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height,
                                                  juce::TextEditor& editor)
 {
     if (! theme::isHighTech())
@@ -628,7 +664,7 @@ void ThemeKnobLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, 
         static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f), 4.0f, 1.0f);
 }
 
-void ThemeKnobLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& scrollbar,
+void MaxxLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& scrollbar,
                                          int x, int y, int width, int height, bool vertical,
                                          int thumbStart, int thumbSize, bool isMouseOver, bool isMouseDown)
 {
@@ -652,7 +688,7 @@ void ThemeKnobLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& sc
     g.fillRoundedRectangle (thumb, thickness * 0.5f);
 }
 
-juce::Label* ThemeKnobLookAndFeel::createSliderTextBox (juce::Slider& slider)
+juce::Label* MaxxLookAndFeel::createSliderTextBox (juce::Slider& slider)
 {
     auto* label = new SelectAllSliderLabel();
     label->setJustificationType (juce::Justification::centred);
@@ -679,7 +715,7 @@ juce::Label* ThemeKnobLookAndFeel::createSliderTextBox (juce::Slider& slider)
     return label;
 }
 
-void ThemeKnobLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
+void MaxxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
                                              int width, int height, float,
                                              float, float, juce::Slider& slider)
 {

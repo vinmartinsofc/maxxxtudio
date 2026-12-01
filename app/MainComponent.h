@@ -16,7 +16,6 @@
 #include "TaskRegistry.h"
 #include "TaskStatusBar.h"
 #include "ThemeBackground.h"
-#include "ThemeTransitionOverlay.h"
 #include "TransportBar.h"
 #include <array>
 #include <map>
@@ -76,9 +75,6 @@ private:
     };
 
     void startSimulatedTask();
-    void applyThemeAppearanceChange (std::function<void()> apply);
-    void updateThemeLookAndFeel();
-    void beginThemeTransition();
     void loadDevice (const juce::PluginDescription&, int trackId = -1, int insertionIndex = -1);
     void addNativeDrumRackToTrack (int trackId);
     juce::String addNativeEffectToTrack (
@@ -197,7 +193,6 @@ private:
     RollModel model;
 
     ThemeBackground themeBackground;
-    ThemeTransitionOverlay themeTransitionOverlay;
     TransportBar transport { engine.graph() };
     TaskStatusBar taskStatusBar { taskRegistry };
     BrowserPanel browser { scanner };

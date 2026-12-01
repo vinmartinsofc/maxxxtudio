@@ -69,8 +69,8 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         theme::load();
-        static ThemeKnobLookAndFeel themeKnobLookAndFeel;
-        juce::LookAndFeel::setDefaultLookAndFeel (&themeKnobLookAndFeel);
+        static MaxxLookAndFeel maxxLookAndFeel;
+        juce::LookAndFeel::setDefaultLookAndFeel (&maxxLookAndFeel);
 #if defined(_WIN32)
         const auto executable = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
         const bool stdRegistered = registerProjectFileAssociation (
@@ -81,45 +81,6 @@ public:
             SHChangeNotify (SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 #endif
 
-        if (auto* laf = dynamic_cast<juce::LookAndFeel_V4*> (&juce::LookAndFeel::getDefaultLookAndFeel()))
-        {
-#if defined(_WIN32)
-            laf->setDefaultSansSerifTypefaceName ("Aptos");
-#else
-            laf->setDefaultSansSerifTypefaceName ("DejaVu Sans");
-#endif
-            laf->setColourScheme ({ theme::background(), theme::panel(), theme::panel(),
-                                    theme::border(), theme::text(), theme::control(),
-                                    theme::text(), theme::accent(), theme::text() });
-            laf->setColour (juce::ResizableWindow::backgroundColourId, theme::background());
-            laf->setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
-            laf->setColour (juce::BubbleComponent::outlineColourId, theme::border());
-            laf->setColour (juce::TextButton::buttonColourId, theme::control());
-            laf->setColour (juce::TextButton::buttonOnColourId, theme::accent());
-            laf->setColour (juce::TextButton::textColourOffId, theme::text());
-            laf->setColour (juce::TextButton::textColourOnId, theme::text());
-            laf->setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
-            laf->setColour (juce::TooltipWindow::textColourId, theme::text());
-            laf->setColour (juce::TooltipWindow::outlineColourId, theme::border());
-            laf->setColour (juce::AlertWindow::backgroundColourId, theme::panel());
-            laf->setColour (juce::AlertWindow::textColourId, theme::text());
-            laf->setColour (juce::AlertWindow::outlineColourId, theme::accent());
-            laf->setColour (juce::ComboBox::backgroundColourId, theme::control());
-            laf->setColour (juce::ComboBox::textColourId, theme::text());
-            laf->setColour (juce::ComboBox::outlineColourId, theme::controlBorder());
-            laf->setColour (juce::TextEditor::backgroundColourId, theme::control());
-            laf->setColour (juce::TextEditor::textColourId, theme::text());
-            laf->setColour (juce::TextEditor::outlineColourId, theme::controlBorder());
-            laf->setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
-            laf->setColour (juce::TextEditor::highlightColourId, theme::accent().withAlpha (0.35f));
-            laf->setColour (juce::PopupMenu::backgroundColourId, theme::panel());
-            laf->setColour (juce::PopupMenu::textColourId, theme::text());
-            laf->setColour (juce::PopupMenu::highlightedBackgroundColourId, theme::accent());
-            laf->setColour (juce::PopupMenu::highlightedTextColourId, theme::text());
-            laf->setColour (juce::Slider::thumbColourId, theme::text());
-            laf->setColour (juce::Slider::trackColourId, theme::accent());
-            laf->setColour (juce::Slider::rotarySliderOutlineColourId, theme::controlBorder());
-        }
         window = std::make_unique<MainWindow> (getApplicationName());
         window->offerRecoveryBeforeOpening ([this, commandLine]
         {

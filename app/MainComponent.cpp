@@ -41,126 +41,6 @@ bool isPianoRollToggleShortcut (const juce::KeyPress& key)
         || key.getKeyCode() == 96;
 }
 
-using ThemeColourSet = std::array<juce::Colour, 11>;
-using ThemeColourMap = std::array<std::pair<juce::Colour, juce::Colour>, 11>;
-
-ThemeColourSet currentThemeColours()
-{
-    return { theme::background(), theme::panel(), theme::panelLight(), theme::control(),
-             theme::hover(), theme::pressed(), theme::border(), theme::text(),
-             theme::textDim(), theme::accent(), theme::accentHover() };
-}
-
-void replaceThemeColour (juce::Component& component, int colourId,
-                         const ThemeColourMap& colours)
-{
-    if (! component.isColourSpecified (colourId))
-        return;
-
-    const auto current = component.findColour (colourId, false);
-    for (const auto& [previous, replacement] : colours)
-        {
-            const auto replaceIfMatch = [&] (juce::Colour oldColour, juce::Colour newColour)
-        {
-                if (current != oldColour)
-                    return false;
-                component.setColour (colourId, newColour);
-                return true;
-            };
-            if (replaceIfMatch (previous, replacement))
-                return;
-
-            constexpr std::array<float, 8> shadeAmounts {
-                0.08f, 0.10f, 0.12f, 0.15f, 0.18f, 0.20f, 0.30f, 0.50f
-            };
-            for (const float amount : shadeAmounts)
-                if (replaceIfMatch (previous.darker (amount), replacement.darker (amount))
-                    || replaceIfMatch (previous.brighter (amount), replacement.brighter (amount)))
-                    return;
-
-            constexpr std::array<float, 12> alphaAmounts {
-                0.03f, 0.05f, 0.07f, 0.10f, 0.12f, 0.15f,
-                0.18f, 0.20f, 0.24f, 0.30f, 0.70f, 0.90f
-            };
-            for (const float alpha : alphaAmounts)
-                if (replaceIfMatch (previous.withAlpha (alpha), replacement.withAlpha (alpha)))
-                    return;
-        }
-}
-
-void refreshThemeColours (juce::Component& component, const ThemeColourMap& colours)
-{
-    if (auto* window = dynamic_cast<juce::DocumentWindow*> (&component))
-        window->setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
-
-    if (auto* tabs = dynamic_cast<juce::TabbedComponent*> (&component))
-    {
-        tabs->setColour (juce::TabbedComponent::backgroundColourId, theme::panel());
-        tabs->setColour (juce::TabbedComponent::outlineColourId, theme::border());
-        for (int i = 0; i < tabs->getNumTabs(); ++i)
-            tabs->setTabBackgroundColour (i, theme::panel());
-
-        auto& tabBar = tabs->getTabbedButtonBar();
-        tabBar.setColour (juce::TabbedButtonBar::tabTextColourId, theme::textDim());
-        tabBar.setColour (juce::TabbedButtonBar::frontTextColourId, theme::text());
-        tabBar.setColour (juce::TabbedButtonBar::tabOutlineColourId, theme::border());
-        tabBar.setColour (juce::TabbedButtonBar::frontOutlineColourId, theme::accent());
-    }
-
-    if (dynamic_cast<juce::TextButton*> (&component) != nullptr)
-        for (const int id : { juce::TextButton::buttonColourId, juce::TextButton::buttonOnColourId,
-                              juce::TextButton::textColourOffId, juce::TextButton::textColourOnId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::Slider*> (&component) != nullptr)
-        for (const int id : { juce::Slider::backgroundColourId, juce::Slider::thumbColourId,
-                              juce::Slider::trackColourId, juce::Slider::rotarySliderFillColourId,
-                              juce::Slider::rotarySliderOutlineColourId,
-                              juce::Slider::textBoxTextColourId,
-                              juce::Slider::textBoxBackgroundColourId,
-                              juce::Slider::textBoxHighlightColourId,
-                              juce::Slider::textBoxOutlineColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::Label*> (&component) != nullptr)
-        for (const int id : { juce::Label::textColourId, juce::Label::backgroundColourId,
-                              juce::Label::outlineColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::ToggleButton*> (&component) != nullptr)
-        for (const int id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId,
-                              juce::ToggleButton::tickDisabledColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::ComboBox*> (&component) != nullptr)
-        for (const int id : { juce::ComboBox::backgroundColourId, juce::ComboBox::textColourId,
-                              juce::ComboBox::outlineColourId, juce::ComboBox::arrowColourId,
-                              juce::ComboBox::focusedOutlineColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::TextEditor*> (&component) != nullptr)
-        for (const int id : { juce::TextEditor::backgroundColourId, juce::TextEditor::textColourId,
-                              juce::TextEditor::highlightColourId,
-                              juce::TextEditor::highlightedTextColourId,
-                              juce::TextEditor::outlineColourId,
-                              juce::TextEditor::focusedOutlineColourId,
-                              juce::TextEditor::shadowColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::ListBox*> (&component) != nullptr)
-        for (const int id : { juce::ListBox::backgroundColourId, juce::ListBox::outlineColourId })
-            replaceThemeColour (component, id, colours);
-
-    if (dynamic_cast<juce::TreeView*> (&component) != nullptr)
-        replaceThemeColour (component, juce::TreeView::backgroundColourId, colours);
-
-    for (int i = 0; i < component.getNumChildComponents(); ++i)
-        if (auto* child = component.getChildComponent (i))
-            refreshThemeColours (*child, colours);
-
-    component.repaint();
-}
-
 juce::File userPreferencesFile()
 {
     auto directory = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
@@ -2783,7 +2663,6 @@ MainComponent::MainComponent()
     changeListenerCallback (&model);
     showDetail (false);
 
-    addAndMakeVisible (themeTransitionOverlay);
     setWantsKeyboardFocus (true);
     addKeyListenerRecursively (*this);
     setSize (1360, 800);
@@ -3636,7 +3515,6 @@ void MainComponent::paint (juce::Graphics& g)
 void MainComponent::resized()
 {
     auto area = getLocalBounds();
-    themeTransitionOverlay.setBounds (area);
     themeBackground.setBounds (area);
     themeBackground.toBack();
     transport.setBounds (area.removeFromTop (44));
@@ -5948,72 +5826,6 @@ void MainComponent::createNewProject()
         taskRegistry, "Creating new project", "global", 0.0);
     projectFileOperationInProgress = true;
     applyLoadedProject ({}, std::move (data), task, false);
-}
-
-void MainComponent::beginThemeTransition()
-{
-    themeTransitionOverlay.start (*this);
-}
-
-void MainComponent::updateThemeLookAndFeel()
-{
-    if (auto* laf = dynamic_cast<juce::LookAndFeel_V4*> (
-            &juce::LookAndFeel::getDefaultLookAndFeel()))
-    {
-        laf->setColourScheme ({ theme::background(), theme::panel(), theme::panel(),
-                                theme::border(), theme::text(), theme::control(),
-                                theme::text(), theme::accent(), theme::text() });
-        laf->setColour (juce::TextButton::buttonOnColourId, theme::accent());
-        laf->setColour (juce::Slider::thumbColourId, theme::accent());
-        laf->setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
-    }
-}
-
-void MainComponent::applyThemeAppearanceChange (std::function<void()> apply)
-{
-    if (! apply)
-        return;
-
-    const auto previousColours = currentThemeColours();
-    apply();
-    const auto updatedColours = currentThemeColours();
-    if (previousColours == updatedColours)
-        return;
-
-    ThemeColourMap colourMap;
-    for (std::size_t i = 0; i < colourMap.size(); ++i)
-        colourMap[i] = { previousColours[i], updatedColours[i] };
-
-    themeBackground.refresh();
-    updateThemeLookAndFeel();
-    refreshThemeColours (*this, colourMap);
-    if (optionsWindow != nullptr)
-    {
-        refreshThemeColours (*optionsWindow, colourMap);
-        optionsWindow->startThemeTransition();
-    }
-    if (tooltipWindow != nullptr)
-        refreshThemeColours (*tooltipWindow, colourMap);
-    if (grooveBrowserWindow != nullptr)
-        refreshThemeColours (*grooveBrowserWindow, colourMap);
-    if (referenceMasterWindow != nullptr)
-        refreshThemeColours (*referenceMasterWindow, colourMap);
-    for (auto& [deviceId, window] : windows)
-    {
-        juce::ignoreUnused (deviceId);
-        if (window != nullptr)
-        {
-            window->setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
-            refreshThemeColours (*window, colourMap);
-        }
-    }
-    if (auto* window = dynamic_cast<juce::DocumentWindow*> (mainWindow))
-    {
-        window->setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
-        window->setIcon (icons::appIcon());
-    }
-    beginThemeTransition();
-    repaint();
 }
 
 void MainComponent::showOptionsWindow()

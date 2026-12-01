@@ -13,5 +13,4 @@ public:
                    std::function<std::pair<float, float>()> audioInputLevelProvider);
 
     void closeButtonPressed() override;
-    void startThemeTransition();
 };

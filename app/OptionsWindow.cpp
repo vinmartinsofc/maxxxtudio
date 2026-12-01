@@ -1,6 +1,5 @@
 #include "OptionsWindow.h"
 #include "Theme.h"
-#include "ThemeTransitionOverlay.h"
 #include <algorithm>
 #include <utility>
 
@@ -295,22 +294,7 @@ class OptionsTabs final : public juce::TabbedComponent
 public:
     OptionsTabs() : juce::TabbedComponent (juce::TabbedButtonBar::TabsAtTop)
     {
-        addAndMakeVisible (transitionOverlay);
     }
-
-    void resized() override
-    {
-        juce::TabbedComponent::resized();
-        transitionOverlay.setBounds (getLocalBounds());
-    }
-
-    void startThemeTransition()
-    {
-        transitionOverlay.start (*this);
-    }
-
-private:
-    ThemeTransitionOverlay transitionOverlay;
 };
 }
 
@@ -340,10 +324,4 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
 void OptionsWindow::closeButtonPressed()
 {
     setVisible (false);
-}
-
-void OptionsWindow::startThemeTransition()
-{
-    if (auto* tabs = dynamic_cast<OptionsTabs*> (getContentComponent()))
-        tabs->startThemeTransition();
 }

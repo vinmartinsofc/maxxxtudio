@@ -41,9 +41,11 @@ private:
     juce::Colour trackColour;
 };
 
-class ThemeKnobLookAndFeel final : public juce::LookAndFeel_V4
+class MaxxLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
+    MaxxLookAndFeel();
+
     juce::Slider::SliderLayout getSliderLayout (juce::Slider&) override;
     juce::MouseCursor getMouseCursorFor (juce::Component&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,
