@@ -566,16 +566,12 @@ void AudioFileBrowser::stopPreview()
 
 void AudioFileBrowser::paint (juce::Graphics& g)
 {
-    if (theme::isHighTech())
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    else
-        g.fillAll (theme::panel());
-    g.setColour (theme::border());
-    g.drawVerticalLine (0, 0.0f, static_cast<float> (getHeight()));
+    PanelCard::paint (g);
 }
 
 void AudioFileBrowser::resized()
 {
+    PanelCard::resized();
     auto area = getLocalBounds().reduced (8);
     title.setBounds (area.removeFromTop (28));
     auto searchArea = area.removeFromTop (26);

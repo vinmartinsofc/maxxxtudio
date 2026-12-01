@@ -2,12 +2,13 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "AudioEngine.h"
 #include "Theme.h"
+#include "PanelCard.h"
 #include "ThemeKnobSlider.h"
 #include <functional>
 
 class AudioClipKnobSlider final : public ThemeKnobSlider {};
 
-class AudioClipEditor : public juce::Component
+class AudioClipEditor : public PanelCard
 {
 public:
     AudioClipEditor();

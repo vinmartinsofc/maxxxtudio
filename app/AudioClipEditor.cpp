@@ -634,7 +634,7 @@ void AudioClipEditor::mouseDoubleClick (const juce::MouseEvent& event)
 
 void AudioClipEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel());
+    PanelCard::paint (g);
     auto waveformArea = waveformBounds();
     if (waveformArea.isEmpty())
         return;
@@ -797,6 +797,7 @@ void AudioClipEditor::paint (juce::Graphics& g)
 
 void AudioClipEditor::resized()
 {
+    PanelCard::resized();
     auto header = getLocalBounds().reduced (8).removeFromTop (34);
     closeButton.setBounds (header.removeFromRight (110));
     header.removeFromRight (8);

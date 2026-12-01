@@ -2,6 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Theme.h"
+#include "PanelCard.h"
 #include <functional>
 #include <atomic>
 #include <cstdint>
@@ -9,7 +10,7 @@
 #include <set>
 #include <vector>
 
-class AudioFileBrowser : public juce::Component, private juce::Timer
+class AudioFileBrowser : public PanelCard, private juce::Timer
 {
 public:
     explicit AudioFileBrowser (const juce::AudioFormatManager&);

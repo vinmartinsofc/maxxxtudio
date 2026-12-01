@@ -15,6 +15,7 @@
 #include "NativeEffectProcessors.h"
 #include "RemotePluginProcessor.h"
 #include "ThemeKnobSlider.h"
+#include "PanelCard.h"
 #include "Recording.h"
 #include "MidiClipExporter.h"
 #include <juce_dsp/juce_dsp.h>
@@ -187,7 +188,7 @@ void setNativeWindowOwner (juce::Component& window, juce::TopLevelWindow* ownerW
 
 }
 
-class MainComponent::SpectrumAnalyzer final : public juce::Component
+class MainComponent::SpectrumAnalyzer final : public PanelCard
 {
 public:
     SpectrumAnalyzer()
@@ -196,6 +197,7 @@ public:
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
         foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
+        setHeader ("SPECTRUM", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Spectrum");
         foldButton.onClick = [this]
         {
@@ -260,13 +262,10 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        PanelCard::paint (g);
         auto bounds = getLocalBounds().toFloat();
-        theme::drawChromeSurface (g, bounds.reduced (0.5f), 6.0f, theme::panel());
         auto content = bounds.reduced (10, 8);
-        const auto heading = content.removeFromTop (18.0f);
-        g.setColour (theme::text());
-        g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
-        g.drawText ("SPECTRUM", heading, juce::Justification::centredLeft);
+        content.removeFromTop (18.0f);
         if (collapsed)
             return;
 
@@ -319,7 +318,7 @@ public:
 
     void resized() override
     {
-        foldButton.setBounds (getWidth() - 28, 4, 20, 18);
+        PanelCard::resized();
     }
 
 private:
@@ -329,7 +328,7 @@ private:
     bool collapsed = false;
 };
 
-class MainComponent::StereoImager final : public juce::Component
+class MainComponent::StereoImager final : public PanelCard
 {
 public:
     StereoImager()
@@ -338,6 +337,7 @@ public:
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
         foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
+        setHeader ("STEREO IMAGER", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Stereo Imager");
         foldButton.onClick = [this]
         {
@@ -363,13 +363,10 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        PanelCard::paint (g);
         const auto bounds = getLocalBounds().toFloat();
-        theme::drawChromeSurface (g, bounds.reduced (0.5f), 6.0f, theme::panel());
         auto content = bounds.reduced (10.0f, 8.0f);
-        const auto heading = content.removeFromTop (18.0f);
-        g.setColour (theme::text());
-        g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
-        g.drawText ("STEREO IMAGER", heading, juce::Justification::centredLeft);
+        content.removeFromTop (18.0f);
         if (collapsed)
             return;
 
@@ -395,7 +392,7 @@ public:
 
     void resized() override
     {
-        foldButton.setBounds (getWidth() - 28, 4, 20, 18);
+        PanelCard::resized();
     }
 
 private:
@@ -415,7 +412,7 @@ private:
     bool collapsed = false;
 };
 
-class MainComponent::LoudnessHistory final : public juce::Component,
+class MainComponent::LoudnessHistory final : public PanelCard,
                                              public juce::SettableTooltipClient
 {
 public:
@@ -425,6 +422,7 @@ public:
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
         foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
+        setHeader ("LOUDNESS HISTORY", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Loudness History");
         foldButton.onClick = [this]
         {
@@ -466,13 +464,10 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        PanelCard::paint (g);
         const auto bounds = getLocalBounds().toFloat();
-        theme::drawChromeSurface (g, bounds.reduced (0.5f), 6.0f, theme::panel());
         auto content = bounds.reduced (10.0f, 7.0f);
-        auto heading = content.removeFromTop (18.0f);
-        g.setColour (theme::text());
-        g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
-        g.drawText ("LOUDNESS HISTORY", heading, juce::Justification::centredLeft);
+        content.removeFromTop (18.0f);
         if (collapsed)
             return;
 
@@ -530,7 +525,7 @@ public:
 
     void resized() override
     {
-        foldButton.setBounds (getWidth() - 28, 4, 20, 18);
+        PanelCard::resized();
     }
 
 private:
@@ -551,7 +546,7 @@ private:
     bool collapsed = false;
 };
 
-class MainComponent::LocatorAutomationPanel final : public juce::Component,
+class MainComponent::LocatorAutomationPanel final : public PanelCard,
                                                      public juce::SettableTooltipClient
 {
 public:
@@ -595,12 +590,12 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        theme::drawChromeSurface (g, getLocalBounds().toFloat().reduced (0.5f),
-                                  6.0f, theme::panel());
+        PanelCard::paint (g);
     }
 
     void resized() override
     {
+        PanelCard::resized();
         auto bounds = getLocalBounds().reduced (8, 5);
         auto heading = bounds.removeFromTop (20);
         title.setBounds (heading);
@@ -652,7 +647,7 @@ private:
 
 class MainComponent::MixerView final : public juce::Component
 {
-    class ChannelStrip final : public juce::Component
+    class ChannelStrip final : public PanelCard
     {
     public:
         ChannelStrip (ProjectModel& model, int trackIdentifier,
@@ -747,8 +742,8 @@ class MainComponent::MixerView final : public juce::Component
 
         void paint (juce::Graphics& g) override
         {
+            PanelCard::paint (g);
             const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-            theme::drawChromeSurface (g, bounds, 5.0f, theme::panel());
             g.setColour (channelColour);
             g.fillRoundedRectangle (bounds.getX() + 3.0f, bounds.getY() + 3.0f,
                                     bounds.getWidth() - 6.0f, 3.0f, 1.0f);
@@ -770,6 +765,7 @@ class MainComponent::MixerView final : public juce::Component
 
         void resized() override
         {
+            PanelCard::resized();
             auto area = getLocalBounds().reduced (5);
             name.setBounds (area.removeFromTop (20));
             panLabel.setBounds (area.removeFromTop (13));
