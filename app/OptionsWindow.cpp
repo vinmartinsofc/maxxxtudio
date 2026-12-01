@@ -290,153 +290,6 @@ private:
     juce::ToggleButton edgeFades;
 };
 
-class AppearancePreferencesPage final : public juce::Component
-{
-public:
-    AppearancePreferencesPage (
-        std::function<void (theme::Palette)> onPaletteChanged,
-        std::function<void (theme::AccentStyle)> onAccentStyleChanged)
-        : paletteChanged (std::move (onPaletteChanged)),
-          accentChanged (std::move (onAccentStyleChanged))
-    {
-        title.setText ("Interface Appearance", juce::dontSendNotification);
-        title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
-        title.setColour (juce::Label::textColourId, theme::text());
-        addAndMakeVisible (title);
-
-        description.setText ("Choose a Neonwave theme and accent colours.",
-                             juce::dontSendNotification);
-        description.setColour (juce::Label::textColourId, theme::textDim());
-        description.setJustificationType (juce::Justification::topLeft);
-        addAndMakeVisible (description);
-
-        themeLabel.setColour (juce::Label::textColourId, theme::text());
-        addAndMakeVisible (themeLabel);
-        for (std::size_t i = 0; i < theme::paletteOptions.size(); ++i)
-            themeBox.addItem (theme::paletteOptions[i].name, static_cast<int> (i) + 1);
-        const auto selectedPalette = std::find_if (
-            theme::paletteOptions.begin(), theme::paletteOptions.end(),
-            [] (const theme::PaletteOption& option) { return option.palette == theme::current(); });
-        themeBox.setSelectedId (selectedPalette == theme::paletteOptions.end() ? 1
-            : static_cast<int> (std::distance (theme::paletteOptions.begin(), selectedPalette)) + 1,
-            juce::dontSendNotification);
-        themeBox.onChange = [this]
-        {
-            const auto index = themeBox.getSelectedId() - 1;
-            if (paletteChanged && index >= 0
-                && index < static_cast<int> (theme::paletteOptions.size()))
-                paletteChanged (theme::paletteOptions[static_cast<std::size_t> (index)].palette);
-        };
-        addAndMakeVisible (themeBox);
-
-        accentLabel.setColour (juce::Label::textColourId, theme::text());
-        addAndMakeVisible (accentLabel);
-        accentBox.addItem ("Neon Cyan", 1);
-        accentBox.addItem ("Neon Green", 2);
-        accentBox.addItem ("Neon Red", 3);
-        accentBox.addItem ("Neon Blue", 4);
-        accentBox.addItem ("Neon Magenta", 5);
-        accentBox.addItem ("Synthwave Purple", 6);
-        accentBox.addItem ("Cyberpunk Yellow", 7);
-        accentBox.addItem ("Amber & Blue", 8);
-        const auto selectedId = theme::accentStyle() == theme::AccentStyle::NeonGreen ? 2
-            : theme::accentStyle() == theme::AccentStyle::NeonRed ? 3
-            : theme::accentStyle() == theme::AccentStyle::NeonBlue ? 4
-            : theme::accentStyle() == theme::AccentStyle::NeonMagenta ? 5
-            : theme::accentStyle() == theme::AccentStyle::SynthwavePurple ? 6
-            : theme::accentStyle() == theme::AccentStyle::CyberpunkYellow ? 7
-            : theme::accentStyle() == theme::AccentStyle::AmberBlue ? 8 : 1;
-        accentBox.setSelectedId (selectedId, juce::dontSendNotification);
-        accentBox.onChange = [this]
-        {
-            if (accentChanged)
-            {
-                const auto style = accentBox.getSelectedId() == 2 ? theme::AccentStyle::NeonGreen
-                    : accentBox.getSelectedId() == 3 ? theme::AccentStyle::NeonRed
-                    : accentBox.getSelectedId() == 4 ? theme::AccentStyle::NeonBlue
-                    : accentBox.getSelectedId() == 5 ? theme::AccentStyle::NeonMagenta
-                    : accentBox.getSelectedId() == 6 ? theme::AccentStyle::SynthwavePurple
-                    : accentBox.getSelectedId() == 7 ? theme::AccentStyle::CyberpunkYellow
-                    : accentBox.getSelectedId() == 8 ? theme::AccentStyle::AmberBlue
-                                                     : theme::AccentStyle::NeonCyan;
-                accentChanged (style);
-            }
-        };
-        addAndMakeVisible (accentBox);
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (18);
-        title.setBounds (area.removeFromTop (28));
-        description.setBounds (area.removeFromTop (42));
-        area.removeFromTop (8);
-        themeLabel.setBounds (area.removeFromTop (20));
-        themeBox.setBounds (area.removeFromTop (34).withWidth (300));
-        area.removeFromTop (14);
-        accentLabel.setBounds (area.removeFromTop (20));
-        accentBox.setBounds (area.removeFromTop (34).withWidth (260));
-    }
-
-private:
-    std::function<void (theme::Palette)> paletteChanged;
-    std::function<void (theme::AccentStyle)> accentChanged;
-    juce::Label title, description, themeLabel { {}, "Theme" },
-                accentLabel { {}, "Accent" };
-    juce::ComboBox themeBox, accentBox;
-};
-
-class WaveformPreferencesPage final : public juce::Component
-{
-public:
-    WaveformPreferencesPage (theme::WaveformStyle currentStyle,
-                             std::function<void (theme::WaveformStyle)> onChanged)
-        : changed (std::move (onChanged))
-    {
-        title.setText ("Waveform Style", juce::dontSendNotification);
-        title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
-        title.setColour (juce::Label::textColourId, theme::text());
-        addAndMakeVisible (title);
-
-        description.setText (
-            "Choose how clip waveforms appear in the Arrangement.",
-            juce::dontSendNotification);
-        description.setColour (juce::Label::textColourId, theme::textDim());
-        description.setJustificationType (juce::Justification::topLeft);
-        addAndMakeVisible (description);
-
-        styleBox.addItem ("Classic (Default)", 1);
-        styleBox.addItem ("Ultraviolet", 2);
-        styleBox.addItem ("Spectrum", 3);
-        styleBox.setSelectedId (currentStyle == theme::WaveformStyle::Ultraviolet ? 2
-                               : currentStyle == theme::WaveformStyle::Spectrum ? 3 : 1,
-                               juce::dontSendNotification);
-        styleBox.onChange = [this]
-        {
-            const auto style = styleBox.getSelectedId() == 2 ? theme::WaveformStyle::Ultraviolet
-                              : styleBox.getSelectedId() == 3 ? theme::WaveformStyle::Spectrum
-                                                              : theme::WaveformStyle::Classic;
-            if (changed)
-                changed (style);
-        };
-        addAndMakeVisible (styleBox);
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (18);
-        title.setBounds (area.removeFromTop (28));
-        description.setBounds (area.removeFromTop (42));
-        area.removeFromTop (12);
-        styleBox.setBounds (area.removeFromTop (34).withWidth (260));
-    }
-
-private:
-    std::function<void (theme::WaveformStyle)> changed;
-    juce::Label title, description;
-    juce::ComboBox styleBox;
-};
-
 class OptionsTabs final : public juce::TabbedComponent
 {
 public:
@@ -465,10 +318,6 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               PluginScanner& scanner,
                               bool createEdgeFades,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
-                              std::function<void (theme::Palette)> onPaletteChanged,
-                              std::function<void (theme::AccentStyle)> onAccentStyleChanged,
-                              theme::WaveformStyle waveformStyle,
-                              std::function<void (theme::WaveformStyle)> onWaveformStyleChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
@@ -479,12 +328,6 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     tabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
     tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
-    tabs->addTab (theme::ui ("Interface"), theme::panel(),
-                  new AppearancePreferencesPage (std::move (onPaletteChanged),
-                                                 std::move (onAccentStyleChanged)), true);
-    tabs->addTab (theme::ui ("Waveform"), theme::panel(),
-                  new WaveformPreferencesPage (waveformStyle,
-                                               std::move (onWaveformStyleChanged)), true);
 
     setUsingNativeTitleBar (true);
     setResizable (true, true);

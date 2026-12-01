@@ -6033,20 +6033,6 @@ void MainComponent::showOptionsWindow()
                 createFadesOnClipEdges = enabled;
                 saveCreateFadesOnClipEdges (enabled);
             },
-            [this] (theme::Palette palette)
-            {
-                applyThemeAppearanceChange ([palette] { theme::setPalette (palette); });
-            },
-            [this] (theme::AccentStyle style)
-            {
-                applyThemeAppearanceChange ([style] { theme::setAccentStyle (style); });
-            },
-            theme::waveformStyle(),
-            [this] (theme::WaveformStyle style)
-            {
-                theme::setWaveformStyle (style);
-                arrangement.refreshWaveformAppearance();
-            },
             [this]
             {
                 return std::pair<float, float> {
@@ -7869,14 +7855,6 @@ void MainComponent::updateActionIndicator()
 
 void MainComponent::openDeviceEditor (int trackId, int deviceId)
 {
-    std::vector<std::pair<int, juce::String>> sidechainSources { { -1, "None" } };
-    if (trackId != 0 && engine.canUseCompMasterSidechainSource (trackId, 0))
-        sidechainSources.emplace_back (0, "Master");
-    for (const auto& track : project.tracks)
-        if (engine.canUseCompMasterSidechainSource (trackId, track->id))
-            sidechainSources.emplace_back (track->id, juce::String (track->name));
-    engine.setCompMasterSidechainSources (trackId, deviceId, std::move (sidechainSources));
-
     const auto editorPosition = nextPluginWindowPosition();
     const auto isolatedResult = engine.showIsolatedDeviceEditor (
         trackId, deviceId, editorPosition.x, editorPosition.y);

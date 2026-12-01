@@ -151,10 +151,8 @@ inline juce::String accentName (AccentStyle style)
 
 inline void setPalette (Palette palette)
 {
-    selectedPalette() = palette;
-    auto xml = readPreferences();
-    xml->setAttribute ("interfaceTheme", paletteKey (palette));
-    writePreferences (*xml);
+    juce::ignoreUnused (palette);
+    selectedPalette() = Palette::BlackTexturedBlue;
 }
 
 inline WaveformStyle waveformStyle()
@@ -164,12 +162,8 @@ inline WaveformStyle waveformStyle()
 
 inline void setWaveformStyle (WaveformStyle style)
 {
-    selectedWaveformStyle() = style;
-    auto xml = readPreferences();
-    const char* value = style == WaveformStyle::Ultraviolet ? "ultraviolet"
-                      : style == WaveformStyle::Spectrum ? "spectrum" : "classic";
-    xml->setAttribute ("arrangementWaveform", value);
-    writePreferences (*xml);
+    juce::ignoreUnused (style);
+    selectedWaveformStyle() = WaveformStyle::Classic;
 }
 
 inline AccentStyle accentStyle()
@@ -179,22 +173,8 @@ inline AccentStyle accentStyle()
 
 inline void setAccentStyle (AccentStyle style)
 {
-    selectedAccentStyle() = style;
-    auto xml = readPreferences();
-    const char* value = "neon-cyan";
-    switch (style)
-    {
-        case AccentStyle::CyberpunkYellow: value = "cyberpunk-yellow"; break;
-        case AccentStyle::SynthwavePurple: value = "synthwave-purple"; break;
-        case AccentStyle::NeonCyan:        value = "neon-cyan"; break;
-        case AccentStyle::NeonMagenta:     value = "neon-magenta"; break;
-        case AccentStyle::NeonGreen:       value = "neon-green"; break;
-        case AccentStyle::NeonRed:         value = "neon-red"; break;
-        case AccentStyle::NeonBlue:        value = "neon-blue"; break;
-        case AccentStyle::AmberBlue:       value = "amber-blue"; break;
-    }
-    xml->setAttribute ("interfaceAccent", value);
-    writePreferences (*xml);
+    juce::ignoreUnused (style);
+    selectedAccentStyle() = AccentStyle::NeonCyan;
 }
 
 inline bool isLight()
@@ -240,24 +220,10 @@ inline bool isAmberBlue()
 inline void load()
 {
     const auto xml = readPreferences();
-    const auto waveformStyle = xml->getStringAttribute ("arrangementWaveform", "classic");
-    selectedWaveformStyle() = waveformStyle == "ultraviolet" || waveformStyle == "reference"
-        ? WaveformStyle::Ultraviolet
-        : waveformStyle == "spectrum" ? WaveformStyle::Spectrum : WaveformStyle::Classic;
-    const auto accent = xml->getStringAttribute ("interfaceAccent", "synthwave-purple").toLowerCase();
-    selectedAccentStyle() = accent == "cyberpunk-yellow" ? AccentStyle::CyberpunkYellow
-        : accent == "synthwave-purple" ? AccentStyle::SynthwavePurple
-        : accent == "amber-blue" ? AccentStyle::AmberBlue
-        : accent == "neon-magenta" ? AccentStyle::NeonMagenta
-        : accent == "neon-green" ? AccentStyle::NeonGreen
-        : accent == "neon-red" ? AccentStyle::NeonRed
-        : accent == "neon-blue" ? AccentStyle::NeonBlue
-        : AccentStyle::NeonCyan;
-    const auto palette = xml->getStringAttribute ("interfaceTheme", "neonwave-dark").toLowerCase();
-    const auto option = std::find_if (paletteOptions.begin(), paletteOptions.end(),
-        [&palette] (const PaletteOption& candidate) { return palette == candidate.key; });
-    selectedPalette() = option != paletteOptions.end()
-        ? option->palette : Palette::BlackTexturedBlue;
+    juce::ignoreUnused (xml);
+    selectedWaveformStyle() = WaveformStyle::Classic;
+    selectedAccentStyle() = AccentStyle::NeonCyan;
+    selectedPalette() = Palette::BlackTexturedBlue;
 }
 
 inline juce::Colour background()

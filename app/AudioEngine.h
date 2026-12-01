@@ -422,9 +422,6 @@ public:
     bool groupDevices (int trackId, const std::vector<int>& deviceIds);
     bool ungroupDevices (int trackId, const std::vector<int>& deviceIds);
     void setDeviceBypassed (int trackId, int deviceId, bool bypassed);
-    bool canUseCompMasterSidechainSource (int trackId, int sourceTrackId) const;
-    void setCompMasterSidechainSources (int trackId, int deviceId,
-                                        std::vector<std::pair<int, juce::String>> sources);
     std::vector<DeviceInfo> devices (int trackId) const;
     juce::String pluginParameterValueText (int trackId, const roll::AutomationTarget&,
                                            double normalizedValue) const;
@@ -480,8 +477,6 @@ private:
     bool beginOfflineRenderInternal (juce::String& error, int captureTrackId);
     void rewire (TrackNodes&);
     void rewireMaster();
-    void rewireSidechains();
-    bool setCompMasterSidechainSource (int trackId, int deviceId, int sourceTrackId);
     void clearConnectionsOf (juce::AudioProcessorGraph::NodeID);
     void clearOutputConnectionsOf (juce::AudioProcessorGraph::NodeID);
 

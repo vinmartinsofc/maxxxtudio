@@ -1980,7 +1980,6 @@ void AudioEngine::removeTrack (int trackId)
     seqGraph.removeNode (t->automationNode->nodeID);
     seqGraph.removeNode (t->mixer->nodeID);
     tracks.erase (trackId);
-    rewireSidechains();
 }
 
 void AudioEngine::clearConnectionsOf (juce::AudioProcessorGraph::NodeID id)
@@ -2030,7 +2029,6 @@ void AudioEngine::rewireMaster()
             previous = device.node;
     }
     connectAudioChannels (seqGraph, previous, m->mixer);
-    rewireSidechains();
 }
 
 // Cadeia: MIDI -> instrumento -> efeitos ou audio -> efeitos -> mixer -> Master / Ext. Out
@@ -2077,7 +2075,6 @@ void AudioEngine::rewire (TrackNodes& t)
             return;
         for (int ch = 0; ch < 2; ++ch)
             seqGraph.addConnection ({ { t.freezeSource->nodeID, ch }, { t.mixer->nodeID, ch } });
-        rewireSidechains();
         return;
     }
 
@@ -2099,13 +2096,11 @@ void AudioEngine::rewire (TrackNodes& t)
                 previous = device.node;
         }
         connectAudioChannels (seqGraph, previous, t.mixer);
-        rewireSidechains();
         return;
     }
 
     if (t.devices.empty() || ! t.devices.front().instrument)
     {
-        rewireSidechains();
         return;
     }
 
@@ -2124,168 +2119,6 @@ void AudioEngine::rewire (TrackNodes& t)
             previous = t.devices[i].node;
     }
     connectAudioChannels (seqGraph, previous, t.mixer);
-    rewireSidechains();
-}
-
-bool AudioEngine::canUseCompMasterSidechainSource (int trackId, int sourceTrackId) const
-{
-    const auto* destination = find (trackId);
-    if (destination == nullptr)
-        return false;
-    if (sourceTrackId < 0)
-        return true;
-
-    const auto* source = find (sourceTrackId);
-    if (source == nullptr || sourceTrackId == trackId)
-        return false;
-
-    auto* ancestor = destination;
-    while (ancestor != nullptr && ancestor->parentGroupId != 0)
-    {
-        if (ancestor->parentGroupId == sourceTrackId)
-            return false;
-        ancestor = find (ancestor->parentGroupId);
-    }
-
-    return true;
-}
-
-bool AudioEngine::setCompMasterSidechainSource (int trackId, int deviceId, int sourceTrackId)
-{
-    auto* track = find (trackId);
-    if (track == nullptr || ! canUseCompMasterSidechainSource (trackId, sourceTrackId))
-        return false;
-
-    for (auto& device : track->devices)
-        if (device.id == deviceId)
-            if (auto* compressor = dynamic_cast<CompMasterProcessor*> (
-                    device.node->getProcessor()))
-            {
-                compressor->setSidechainSourceTrackId (sourceTrackId, false);
-                rewireSidechains();
-                return true;
-            }
-    return false;
-}
-
-void AudioEngine::setCompMasterSidechainSources (
-    int trackId, int deviceId, std::vector<std::pair<int, juce::String>> sources)
-{
-    auto* track = find (trackId);
-    if (track == nullptr)
-        return;
-    for (auto& device : track->devices)
-        if (device.id == deviceId)
-            if (auto* compressor = dynamic_cast<CompMasterProcessor*> (
-                    device.node->getProcessor()))
-            {
-                std::vector<CompMasterProcessor::SidechainSource> available;
-                available.reserve (sources.size());
-                for (auto& source : sources)
-                    if (source.first < 0 || canUseCompMasterSidechainSource (trackId, source.first))
-                        available.push_back ({ source.first, std::move (source.second) });
-                compressor->setSidechainSources (std::move (available));
-                return;
-            }
-}
-
-void AudioEngine::rewireSidechains()
-{
-    struct Route
-    {
-        CompMasterProcessor* processor = nullptr;
-        juce::AudioProcessorGraph::Node::Ptr node;
-        int trackId = -1;
-    };
-    std::vector<Route> routes;
-    for (auto& [trackId, track] : tracks)
-        for (auto& device : track.devices)
-            if (auto* compressor = dynamic_cast<CompMasterProcessor*> (
-                    device.node->getProcessor()))
-            {
-                routes.push_back ({ compressor, device.node, trackId });
-                for (const auto& connection : seqGraph.getConnections())
-                    if (connection.destination.nodeID == device.node->nodeID
-                        && connection.destination.channelIndex >= 2)
-                        seqGraph.removeConnection (connection);
-            }
-
-    for (auto& route : routes)
-    {
-        const int sourceTrackId = route.processor->sidechainSourceTrackId();
-        if (sourceTrackId < 0)
-            continue;
-        auto* source = find (sourceTrackId);
-        if (source == nullptr
-            || ! canUseCompMasterSidechainSource (route.trackId, sourceTrackId))
-        {
-            route.processor->setSidechainSourceTrackId (-1, false);
-            continue;
-        }
-
-        std::vector<TrackNodes*> sources;
-        if (source->isMaster)
-        {
-            const auto containsDestination = [this, &route] (int groupId)
-            {
-                if (groupId == route.trackId)
-                    return true;
-                auto* destination = find (route.trackId);
-                while (destination != nullptr && destination->parentGroupId != 0)
-                {
-                    if (destination->parentGroupId == groupId)
-                        return true;
-                    destination = find (destination->parentGroupId);
-                }
-                return false;
-            };
-            const auto collectGroupChildren = [this, &route, &sources, &containsDestination] (
-                auto&& self, int groupId) -> void
-            {
-                for (auto& [childId, child] : tracks)
-                {
-                    if (child.parentGroupId != groupId || childId == route.trackId
-                        || childId == child.parentGroupId
-                        || child.routing == roll::TrackOutputRouting::ExtOut)
-                        continue;
-                    if (child.isGroup && containsDestination (childId))
-                        self (self, childId);
-                    else
-                        sources.push_back (&child);
-                }
-            };
-            for (auto& [candidateId, candidate] : tracks)
-            {
-                if (candidate.isMaster || candidate.parentGroupId != 0
-                    || candidate.routing == roll::TrackOutputRouting::ExtOut
-                    || candidateId == route.trackId)
-                    continue;
-                if (candidate.isGroup && containsDestination (candidateId))
-                    collectGroupChildren (collectGroupChildren, candidateId);
-                else
-                    sources.push_back (&candidate);
-            }
-        }
-        else
-            sources.push_back (source);
-
-        bool connected = true;
-        for (const auto* sidechainSource : sources)
-        {
-            connected = seqGraph.addConnection (
-                { { sidechainSource->mixer->nodeID, 0 }, { route.node->nodeID, 2 } }) && connected;
-            connected = seqGraph.addConnection (
-                { { sidechainSource->mixer->nodeID, 1 }, { route.node->nodeID, 3 } }) && connected;
-        }
-        if (! connected)
-        {
-            for (const auto& connection : seqGraph.getConnections())
-                if (connection.destination.nodeID == route.node->nodeID
-                    && connection.destination.channelIndex >= 2)
-                    seqGraph.removeConnection (connection);
-            route.processor->setSidechainSourceTrackId (-1, false);
-        }
-    }
 }
 
 void AudioEngine::publishNotes (int trackId, const std::vector<roll::Note>& notes)
@@ -2985,12 +2818,6 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     }
     if (device.node == nullptr)
         return 0;
-    if (auto* compressor = dynamic_cast<CompMasterProcessor*> (device.node->getProcessor()))
-        compressor->onSidechainSourceChanged =
-            [this, trackId, deviceId = device.id] (int sourceTrackId)
-            {
-                return setCompMasterSidechainSource (trackId, deviceId, sourceTrackId);
-            };
     const int firstEffect = ! track->devices.empty() && track->devices.front().instrument ? 1 : 0;
     const int index = insertionIndex < 0
         ? static_cast<int> (track->devices.size())

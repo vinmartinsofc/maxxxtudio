@@ -99,8 +99,6 @@ public:
     {
         float minimum = 0.0f, maximum = 0.0f, gainReductionDb = 0.0f;
     };
-    struct SidechainSource { int trackId = -1; juce::String name; };
-
     CompMasterProcessor();
     const juce::String getName() const override { return "Comp Master"; }
     void prepareToPlay (double newSampleRate, int) override;
@@ -126,16 +124,10 @@ public:
     float outputPeakHold() const { return outputPeakHoldValue.load (std::memory_order_relaxed); }
     void resetVisualization();
     float gainReductionDb() const { return gainReduction.load (std::memory_order_relaxed); }
-    int sidechainSourceTrackId() const { return sidechainSource.load (std::memory_order_relaxed); }
-    void setSidechainSourceTrackId (int trackId, bool notify = true);
-    void setSidechainSources (std::vector<SidechainSource> sources);
-    const std::vector<SidechainSource>& getSidechainSources() const { return sidechainSources; }
     void selectABState (int slot);
     int activeABSlot() const { return activeAB; }
-    std::function<bool (int)> onSidechainSourceChanged;
 
 private:
-    struct BiquadState { double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0; };
     double sampleRate = 44100.0;
     int scopeDivider = 1;
     int scopeCounter = 0;
@@ -151,10 +143,6 @@ private:
     std::array<std::atomic<float>, 2> inputPeaks {}, outputPeaks {};
     std::atomic<float> outputPeakHoldValue { 0.0f };
     std::atomic<float> gainReduction { 0.0f };
-    std::atomic<int> sidechainSource { -1 };
-    int lastSidechainSourceId = -1;
-    std::vector<SidechainSource> sidechainSources;
-    std::array<std::array<BiquadState, 2>, 2> sidechainFilterStates {};
     std::array<std::array<float, 11>, 2> abState {};
     int activeAB = 0;
 };

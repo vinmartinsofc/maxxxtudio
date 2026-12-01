@@ -1154,33 +1154,12 @@ public:
             addAndMakeVisible (*control);
             controls.push_back (std::move (control));
         }
-        for (int index = 6; index < 8; ++index)
-        {
-            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index], 78);
-            addAndMakeVisible (*control);
-            sidechainControls.push_back (std::move (control));
-        }
-        auto mixControl = std::make_unique<ParameterKnob> (*processor.getParameters()[9], 78);
+        auto mixControl = std::make_unique<ParameterKnob> (*processor.getParameters()[7], 78);
         addAndMakeVisible (*mixControl);
         controls.push_back (std::move (mixControl));
-        auto outputGainControl = std::make_unique<ParameterKnob> (*processor.getParameters()[10], 78);
+        auto outputGainControl = std::make_unique<ParameterKnob> (*processor.getParameters()[8], 78);
         addAndMakeVisible (*outputGainControl);
         controls.push_back (std::move (outputGainControl));
-        refreshSourceItems();
-        sourceBox.setSelectedId (selectedSourceItem(), juce::dontSendNotification);
-        sourceBox.onChange = [this]
-        {
-            const int index = sourceBox.getSelectedId() - 1;
-            const auto& sources = compressor.getSidechainSources();
-            if (index >= 0 && index < static_cast<int> (sources.size()))
-                compressor.setSidechainSourceTrackId (
-                    sources[static_cast<std::size_t> (index)].trackId);
-            sourceBox.setSelectedId (selectedSourceItem(), juce::dontSendNotification);
-        };
-        sourceBox.setColour (juce::ComboBox::backgroundColourId, theme::control());
-        sourceBox.setColour (juce::ComboBox::textColourId, theme::text());
-        sourceBox.setColour (juce::ComboBox::outlineColourId, theme::border());
-        addAndMakeVisible (sourceBox);
 
         resetButton.setButtonText ("RESET");
         resetButton.setTooltip ("Reset the peak hold");
@@ -1205,10 +1184,8 @@ public:
         g.drawText ("COMP MASTER", getLocalBounds().removeFromTop (38).reduced (18, 0),
                     juce::Justification::centredLeft, true);
 
-        drawPanel (g, sidechainBounds);
         drawPanel (g, meterBounds);
         drawPanel (g, curveBounds);
-        drawSidechainPanel (g);
         drawMeters (g);
         drawCompressionCurve (g);
 
@@ -1223,27 +1200,11 @@ public:
         auto area = getLocalBounds().reduced (18);
         area.removeFromTop (38 + 10);
         auto topRow = area.removeFromTop (196);
-        sidechainBounds = topRow.removeFromLeft (230);
-        topRow.removeFromLeft (12);
         meterBounds = topRow.removeFromLeft (288);
         topRow.removeFromLeft (12);
         curveBounds = topRow;
         area.removeFromTop (12);
         controlsBounds = area;
-
-        auto sidechainContent = sidechainBounds.reduced (12, 10);
-        sidechainContent.removeFromTop (22);
-        sourceBox.setBounds (sidechainContent.removeFromTop (28));
-        sidechainContent.removeFromTop (4);
-        const int sidechainGap = 4;
-        const int sidechainWidth = (sidechainContent.getWidth() - sidechainGap) / 2;
-        for (auto& control : sidechainControls)
-        {
-            auto cell = sidechainContent.removeFromLeft (sidechainWidth);
-            control->setBounds (cell.withSizeKeepingCentre (sidechainWidth, 112));
-            if (control != sidechainControls.back())
-                sidechainContent.removeFromLeft (sidechainGap);
-        }
 
         resetButton.setBounds (meterBounds.getRight() - 82, meterBounds.getY() + 8, 70, 22);
 
@@ -1272,45 +1233,6 @@ private:
         g.fillRoundedRectangle (panel, 7.0f);
         g.setColour (theme::border());
         g.drawRoundedRectangle (panel, 7.0f, 1.0f);
-    }
-
-    void drawSidechainPanel (juce::Graphics& g)
-    {
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
-        g.drawText ("SIDECHAIN", sidechainBounds.reduced (12, 0).removeFromTop (30),
-                    juce::Justification::centredLeft, true);
-    }
-
-    void refreshSourceItems()
-    {
-        sourceBox.clear (juce::dontSendNotification);
-        const auto& sources = compressor.getSidechainSources();
-        for (std::size_t index = 0; index < sources.size(); ++index)
-            sourceBox.addItem (sources[index].name, static_cast<int> (index) + 1);
-        sourceOptionsCache = sources;
-        sourceBox.setSelectedId (selectedSourceItem(), juce::dontSendNotification);
-    }
-
-    bool sourceOptionsChanged() const
-    {
-        const auto& sources = compressor.getSidechainSources();
-        if (sources.size() != sourceOptionsCache.size())
-            return true;
-        for (std::size_t index = 0; index < sources.size(); ++index)
-            if (sources[index].trackId != sourceOptionsCache[index].trackId
-                || sources[index].name != sourceOptionsCache[index].name)
-                return true;
-        return false;
-    }
-
-    int selectedSourceItem() const
-    {
-        const auto& sources = compressor.getSidechainSources();
-        for (std::size_t index = 0; index < sources.size(); ++index)
-            if (sources[index].trackId == compressor.sidechainSourceTrackId())
-                return static_cast<int> (index) + 1;
-        return sources.empty() ? 0 : 1;
     }
 
     juce::String peakHoldText() const
@@ -1514,23 +1436,15 @@ private:
 
     void timerCallback() override
     {
-        if (sourceOptionsChanged())
-            refreshSourceItems();
         for (auto& control : controls)
             control->refresh();
-        for (auto& control : sidechainControls)
-            control->refresh();
-        sourceBox.setSelectedId (selectedSourceItem(), juce::dontSendNotification);
         repaint();
     }
 
     CompMasterProcessor& compressor;
     std::vector<std::unique_ptr<ParameterKnob>> controls;
-    std::vector<std::unique_ptr<ParameterKnob>> sidechainControls;
-    std::vector<CompMasterProcessor::SidechainSource> sourceOptionsCache;
-    juce::ComboBox sourceBox;
     juce::TextButton resetButton;
-    juce::Rectangle<int> sidechainBounds, meterBounds, curveBounds, controlsBounds;
+    juce::Rectangle<int> meterBounds, curveBounds, controlsBounds;
 };
 
 class EqMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -2360,7 +2274,6 @@ private:
 CompMasterProcessor::CompMasterProcessor()
     : juce::AudioProcessor (BusesProperties()
         .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-        .withInput ("Sidechain", juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
     , scopeMinimums (std::make_unique<std::atomic<float>[]> (scopeBufferSize))
     , scopeMaximums (std::make_unique<std::atomic<float>[]> (scopeBufferSize))
@@ -2380,10 +2293,6 @@ CompMasterProcessor::CompMasterProcessor()
                                        EffectParameter::Kind::Knee));
     addParameter (new EffectParameter ("makeup", "Makeup", 0.0f, 0.0f,
                                        EffectParameter::Kind::Makeup));
-    addParameter (new EffectParameter ("sidechain_low", "Sidechain Low Cut", 0.0f, 0.0f,
-                                       EffectParameter::Kind::Frequency));
-    addParameter (new EffectParameter ("sidechain_high", "Sidechain High Cut", 1.0f, 1.0f,
-                                       EffectParameter::Kind::Frequency));
     addParameter (new EffectParameter ("bypass", "Bypass", 0.0f, 0.0f,
                                        EffectParameter::Kind::Toggle));
     addParameter (new EffectParameter ("mix", "Mix", 0.5f, 0.5f,
@@ -2414,8 +2323,6 @@ void CompMasterProcessor::prepareToPlay (double newSampleRate, int)
                                std::memory_order_release);
     gainReduction.store (0.0f, std::memory_order_relaxed);
     outputPeakHoldValue.store (0.0f, std::memory_order_relaxed);
-    sidechainFilterStates = {};
-    lastSidechainSourceId = sidechainSource.load (std::memory_order_relaxed);
     for (auto& peak : outputPeaks)
         peak.store (0.0f, std::memory_order_relaxed);
     for (auto& peak : inputPeaks)
@@ -2425,7 +2332,6 @@ void CompMasterProcessor::prepareToPlay (double newSampleRate, int)
 void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     auto input = getBusBuffer (buffer, true, 0);
-    auto sidechain = getBusBuffer (buffer, true, 1);
     auto output = getBusBuffer (buffer, false, 0);
     if (input.getNumChannels() == 0 || output.getNumChannels() == 0)
         return;
@@ -2449,24 +2355,10 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float releaseMs = std::pow (1000.0f, parameters[3]->getValue());
     const float kneeDb = parameters[4]->getValue() * 24.0f;
     const float makeupDb = parameters[5]->getValue() * 24.0f;
-    const float lowCut = 20.0f * std::pow (1000.0f, parameters[6]->getValue());
-    const float highCut = 20.0f * std::pow (1000.0f, parameters[7]->getValue());
-    const bool bypass = parameters[8]->getValue() >= 0.5f;
-    const float mix = parameters[9]->getValue();
+    const bool bypass = parameters[6]->getValue() >= 0.5f;
+    const float mix = parameters[7]->getValue();
     const float outputGain = juce::Decibels::decibelsToGain (
-        parameters[10]->getValue() * 48.0f - 24.0f);
-    const int sourceTrackId = sidechainSource.load (std::memory_order_relaxed);
-    if (sourceTrackId != lastSidechainSourceId)
-    {
-        sidechainFilterStates = {};
-        lastSidechainSourceId = sourceTrackId;
-    }
-    const bool useSidechain = sourceTrackId >= 0;
-    const double safeHighCut = std::min (
-        std::max (static_cast<double> (highCut), static_cast<double> (lowCut) * 1.01),
-        sampleRate * 0.45);
-    const auto highPass = makeHighPassCoefficients (lowCut, 0.70710678, sampleRate);
-    const auto lowPass = makeLowPassCoefficients (safeHighCut, 0.70710678, sampleRate);
+        parameters[8]->getValue() * 48.0f - 24.0f);
     const float attackCoefficient = std::exp (-1.0f / (static_cast<float> (sampleRate)
                                                     * attackMs * 0.001f));
     const float releaseCoefficient = std::exp (-1.0f / (static_cast<float> (sampleRate)
@@ -2476,9 +2368,6 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const auto* inputRight = input.getNumChannels() > 1 ? input.getReadPointer (1) : inputLeft;
     auto* outputLeft = output.getWritePointer (0);
     auto* outputRight = output.getNumChannels() > 1 ? output.getWritePointer (1) : outputLeft;
-    const auto* sidechainLeft = sidechain.getNumChannels() > 0 ? sidechain.getReadPointer (0) : nullptr;
-    const auto* sidechainRight = sidechain.getNumChannels() > 1 ? sidechain.getReadPointer (1)
-                                                                 : sidechainLeft;
     const bool captureScope = std::max (input.getMagnitude (0, 0, input.getNumSamples()),
         input.getNumChannels() > 1 ? input.getMagnitude (1, 0, input.getNumSamples()) : 0.0f) > 1.0e-6f;
     float blockInputPeakLeft = 0.0f, blockInputPeakRight = 0.0f;
@@ -2491,30 +2380,6 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         blockInputPeakRight = std::max (blockInputPeakRight, std::abs (dryRight));
         float detectorLeft = dryLeft;
         float detectorRight = dryRight;
-        if (useSidechain)
-        {
-            detectorLeft = sidechainLeft != nullptr ? sidechainLeft[sample] : 0.0f;
-            detectorRight = sidechainRight != nullptr ? sidechainRight[sample] : detectorLeft;
-            const auto filterDetector = [&] (float value, int channel)
-            {
-                for (int filter = 0; filter < 2; ++filter)
-                {
-                    const auto& c = filter == 0 ? highPass : lowPass;
-                    auto& state = sidechainFilterStates[static_cast<std::size_t> (filter)]
-                                                       [static_cast<std::size_t> (channel)];
-                    const double filtered = c.b0 * value + c.b1 * state.x1 + c.b2 * state.x2
-                                          - c.a1 * state.y1 - c.a2 * state.y2;
-                    state.x2 = state.x1;
-                    state.x1 = value;
-                    state.y2 = state.y1;
-                    state.y1 = filtered;
-                    value = static_cast<float> (filtered);
-                }
-                return value;
-            };
-            detectorLeft = filterDetector (detectorLeft, 0);
-            detectorRight = filterDetector (detectorRight, 1);
-        }
         const float detector = std::max (std::abs (detectorLeft), std::abs (detectorRight));
         const float coefficient = detector > envelope ? attackCoefficient : releaseCoefficient;
         envelope = coefficient * envelope + (1.0f - coefficient) * detector;
@@ -2640,7 +2505,6 @@ void CompMasterProcessor::getStateInformation (juce::MemoryBlock& destination)
         static_cast<const char*> (destination.getData()), static_cast<int> (destination.getSize())));
     if (xml != nullptr)
     {
-        xml->setAttribute ("sidechainSourceTrackId", sidechainSourceTrackId());
         saveABState (*xml, abState, activeAB);
         juce::MemoryOutputStream stream;
         xml->writeTo (stream);
@@ -2658,8 +2522,6 @@ void CompMasterProcessor::setStateInformation (const void* data, int size)
         if (xml != nullptr)
         {
             restoreABState (*this, *xml, abState, activeAB);
-            if (xml->hasAttribute ("sidechainSourceTrackId"))
-                setSidechainSourceTrackId (xml->getIntAttribute ("sidechainSourceTrackId"));
         }
     }
 }
@@ -2669,18 +2531,6 @@ void CompMasterProcessor::selectABState (int slot)
     ::selectABState (*this, abState, activeAB, slot);
 }
 
-void CompMasterProcessor::setSidechainSourceTrackId (int trackId, bool notify)
-{
-    if (notify && onSidechainSourceChanged != nullptr
-        && ! onSidechainSourceChanged (trackId))
-        return;
-    sidechainSource.store (trackId, std::memory_order_relaxed);
-}
-
-void CompMasterProcessor::setSidechainSources (std::vector<SidechainSource> sources)
-{
-    sidechainSources = std::move (sources);
-}
 
 EqMasterProcessor::EqMasterProcessor()
     : juce::AudioProcessor (BusesProperties()

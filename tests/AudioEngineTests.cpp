@@ -535,11 +535,11 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     CompMasterProcessor processor;
     REQUIRE (processor.getName() == "Comp Master");
-    REQUIRE (processor.getParameters().size() == 11);
+    REQUIRE (processor.getParameters().size() == 9);
     REQUIRE (std::abs (processor.getParameters()[0]->getValue() - 1.0f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[1]->getValue() - 3.0f / 19.0f) < 0.00001f);
-    REQUIRE (std::abs (processor.getParameters()[9]->getValue() - 0.5f) < 0.00001f);
-    REQUIRE (std::abs (processor.getParameters()[10]->getValue() - 0.5f) < 0.00001f);
+    REQUIRE (std::abs (processor.getParameters()[7]->getValue() - 0.5f) < 0.00001f);
+    REQUIRE (std::abs (processor.getParameters()[8]->getValue() - 0.5f) < 0.00001f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     REQUIRE (editor->getWidth() == 960);
@@ -614,13 +614,11 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     REQUIRE (std::abs (getParameter ("ratio")->getValue()
                        - restored.getParameters()[1]->getValue()) < 0.00001f);
     REQUIRE (std::abs (getParameter ("mix")->getValue()
-                       - restored.getParameters()[9]->getValue()) < 0.00001f);
-    processor.setSidechainSourceTrackId (27, false);
+                       - restored.getParameters()[7]->getValue()) < 0.00001f);
     processor.selectABState (1);
     setParameter ("ratio", 0.0f);
     processor.getStateInformation (state);
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    REQUIRE (restored.sidechainSourceTrackId() == 27);
     REQUIRE (restored.activeABSlot() == 1);
     REQUIRE (restored.getParameters()[1]->getValue() == 0.0f);
     restored.selectABState (0);
@@ -635,7 +633,7 @@ TEST_CASE ("Comp Master mix blends dry audio to preserve transient weight")
     processor.getParameters()[2]->setValue (0.0f);
     processor.getParameters()[3]->setValue (0.0f);
     processor.getParameters()[4]->setValue (0.0f);
-    processor.getParameters()[9]->setValue (0.5f);
+    processor.getParameters()[7]->setValue (0.5f);
     processor.prepareToPlay (48000.0, 512);
 
     juce::AudioBuffer<float> buffer (4, 512);
@@ -657,7 +655,7 @@ TEST_CASE ("Comp Master output gain scales audio and is stored in A/B states")
 {
     CompMasterProcessor processor;
     processor.prepareToPlay (48000.0, 1);
-    auto* outputGain = processor.getParameters()[10];
+    auto* outputGain = processor.getParameters()[8];
     outputGain->setValue (0.625f);
 
     juce::AudioBuffer<float> buffer (4, 1);
@@ -677,15 +675,15 @@ TEST_CASE ("Comp Master output gain scales audio and is stored in A/B states")
 
     CompMasterProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    REQUIRE (std::abs (restored.getParameters()[10]->getValue() - 0.75f) < 0.00001f);
+    REQUIRE (std::abs (restored.getParameters()[8]->getValue() - 0.75f) < 0.00001f);
     restored.selectABState (0);
-    REQUIRE (std::abs (restored.getParameters()[10]->getValue() - 0.625f) < 0.00001f);
+    REQUIRE (std::abs (restored.getParameters()[8]->getValue() - 0.625f) < 0.00001f);
 }
 
 TEST_CASE ("Comp Master visualization keeps only the newest scope columns")
 {
     CompMasterProcessor processor;
-    processor.getParameters()[8]->setValue (1.0f);
+    processor.getParameters()[6]->setValue (1.0f);
     processor.prepareToPlay (120.0, 1);
 
     juce::AudioBuffer<float> buffer (4, 1);
@@ -930,61 +928,6 @@ TEST_CASE ("Preview notes ignore tracks without a MIDI source")
     engine.previewNote (1, 60, true);
     engine.previewNote (2, 60, true);
     engine.previewNote (999, 60, true);
-}
-
-TEST_CASE ("Comp Master sidechain routes reject feedback and restore valid sources")
-{
-    AudioEngine engine;
-    engine.addTrack (1, roll::TrackType::Audio);
-    engine.addTrack (2, roll::TrackType::Audio);
-    engine.addTrack (3, roll::TrackType::Audio);
-    const int compId = engine.addNativeEffect (1, AudioEngine::compMasterPluginIdentifier);
-    REQUIRE (compId > 0);
-    REQUIRE (engine.canUseCompMasterSidechainSource (1, 2));
-    REQUIRE_FALSE (engine.canUseCompMasterSidechainSource (1, 1));
-    REQUIRE (engine.canUseCompMasterSidechainSource (1, 0));
-
-    CompMasterProcessor stateSource;
-    stateSource.setSidechainSourceTrackId (2, false);
-    juce::MemoryBlock state;
-    stateSource.getStateInformation (state);
-    const auto connectionCount = engine.graph().getConnections().size();
-    REQUIRE (engine.restorePluginState (1, compId, state));
-    REQUIRE (engine.graph().getConnections().size() == connectionCount + 2);
-
-    stateSource.setSidechainSourceTrackId (0, false);
-    stateSource.getStateInformation (state);
-    const auto masterConnectionCount = engine.graph().getConnections().size();
-    REQUIRE (engine.restorePluginState (1, compId, state));
-    REQUIRE (engine.graph().getConnections().size() == masterConnectionCount + 2);
-    const auto savedStates = engine.getPluginStates();
-    REQUIRE (savedStates.size() == 1);
-    REQUIRE (juce::String::fromUTF8 (static_cast<const char*> (savedStates[0].state.getData()),
-                                    static_cast<int> (savedStates[0].state.getSize()))
-                 .contains ("sidechainSourceTrackId=\"0\""));
-
-    CompMasterProcessor sidechainCompressor;
-    sidechainCompressor.prepareToPlay (48000.0, 4096);
-    sidechainCompressor.setSidechainSourceTrackId (2, false);
-    auto* threshold = sidechainCompressor.getParameters()[0];
-    auto* ratio = sidechainCompressor.getParameters()[1];
-    threshold->setValue (0.7f);
-    ratio->setValue (1.0f);
-    sidechainCompressor.getParameters()[9]->setValue (1.0f);
-    juce::AudioBuffer<float> detectorSignal (4, 4096);
-    for (int sample = 0; sample < detectorSignal.getNumSamples(); ++sample)
-    {
-        detectorSignal.setSample (0, sample, 0.1f);
-        detectorSignal.setSample (1, sample, 0.1f);
-        const float detector = 0.8f * std::sin (juce::MathConstants<float>::twoPi
-            * 1000.0f * static_cast<float> (sample) / 48000.0f);
-        detectorSignal.setSample (2, sample, detector);
-        detectorSignal.setSample (3, sample, detector);
-    }
-    juce::MidiBuffer midi;
-    sidechainCompressor.processBlock (detectorSignal, midi);
-    REQUIRE (sidechainCompressor.gainReductionDb() > 5.0f);
-    REQUIRE (std::abs (detectorSignal.getSample (0, 4095)) < 0.05f);
 }
 
 TEST_CASE ("Volume Master applies stereo width, shared phase inversion, and pan modulation")
