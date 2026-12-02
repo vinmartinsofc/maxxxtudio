@@ -248,24 +248,24 @@ juce::Path getPath (IconId id)
             break;
 
         case IconId::Rewind:
-            path.startNewSubPath (3.5f, 12.0f);
-            path.lineTo (10.5f, 7.0f);
-            path.lineTo (10.5f, 17.0f);
+            path.startNewSubPath (2.5f, 12.0f);
+            path.lineTo (10.3f, 6.4f);
+            path.lineTo (10.3f, 17.6f);
             path.closeSubPath();
-            path.startNewSubPath (12.5f, 12.0f);
-            path.lineTo (19.5f, 7.0f);
-            path.lineTo (19.5f, 17.0f);
+            path.startNewSubPath (12.6f, 12.0f);
+            path.lineTo (20.4f, 6.4f);
+            path.lineTo (20.4f, 17.6f);
             path.closeSubPath();
             break;
 
         case IconId::Forward:
-            path.startNewSubPath (20.5f, 12.0f);
-            path.lineTo (13.5f, 7.0f);
-            path.lineTo (13.5f, 17.0f);
+            path.startNewSubPath (21.5f, 12.0f);
+            path.lineTo (13.7f, 6.4f);
+            path.lineTo (13.7f, 17.6f);
             path.closeSubPath();
-            path.startNewSubPath (11.5f, 12.0f);
-            path.lineTo (4.5f, 7.0f);
-            path.lineTo (4.5f, 17.0f);
+            path.startNewSubPath (11.4f, 12.0f);
+            path.lineTo (3.6f, 6.4f);
+            path.lineTo (3.6f, 17.6f);
             path.closeSubPath();
             break;
 
@@ -286,7 +286,7 @@ juce::Path getPath (IconId id)
             break;
 
         case IconId::Stop:
-            path.addRoundedRectangle (6.5f, 6.5f, 11.0f, 11.0f, 2.5f);
+            path.addRoundedRectangle (5.85f, 5.85f, 12.3f, 12.3f, 2.7f);
             break;
 
         case IconId::Loop:
@@ -315,27 +315,46 @@ juce::Path getPath (IconId id)
             break;
 
         case IconId::Cpu:
-            path.addRoundedRectangle (6.5f, 6.5f, 11.0f, 11.0f, 2.5f);
+            path.addRoundedRectangle (5.5f, 5.5f, 13.0f, 13.0f, 3.0f);
             for (const auto y : { 9.5f, 14.5f })
             {
-                path.startNewSubPath (3.0f, y);
-                path.lineTo (6.5f, y);
-                path.startNewSubPath (17.5f, y);
-                path.lineTo (21.0f, y);
+                path.startNewSubPath (2.5f, y);
+                path.lineTo (5.5f, y);
+                path.startNewSubPath (18.5f, y);
+                path.lineTo (21.5f, y);
             }
             for (const auto x : { 9.5f, 14.5f })
             {
-                path.startNewSubPath (x, 3.0f);
-                path.lineTo (x, 6.5f);
-                path.startNewSubPath (x, 17.5f);
-                path.lineTo (x, 21.0f);
+                path.startNewSubPath (x, 2.5f);
+                path.lineTo (x, 5.5f);
+                path.startNewSubPath (x, 18.5f);
+                path.lineTo (x, 21.5f);
             }
             break;
 
         case IconId::ChevronDown:
-            path.startNewSubPath (7.0f, 9.5f);
-            path.lineTo (12.0f, 14.5f);
-            path.lineTo (17.0f, 9.5f);
+            path.startNewSubPath (6.5f, 9.5f);
+            path.lineTo (12.0f, 15.0f);
+            path.lineTo (17.5f, 9.5f);
+            break;
+
+        case IconId::ChevronLeft:
+            path.startNewSubPath (14.5f, 6.5f);
+            path.lineTo (9.0f, 12.0f);
+            path.lineTo (14.5f, 17.5f);
+            break;
+
+        case IconId::ChevronRight:
+            path.startNewSubPath (9.5f, 6.5f);
+            path.lineTo (15.0f, 12.0f);
+            path.lineTo (9.5f, 17.5f);
+            break;
+
+        case IconId::Plus:
+            path.startNewSubPath (12.0f, 5.5f);
+            path.lineTo (12.0f, 18.5f);
+            path.startNewSubPath (5.5f, 12.0f);
+            path.lineTo (18.5f, 12.0f);
             break;
     }
 
@@ -357,7 +376,7 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
         return path;
     };
     const auto path = scaled (getPath (id), scale, bounds);
-    const auto lineWidth = 1.75f * scale;
+    const auto lineWidth = std::max ((id == IconId::Cpu ? 2.2f : 1.75f) * scale, 1.25f);
 
     switch (id)
     {
@@ -367,6 +386,9 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
         case IconId::VstPlugins:
         case IconId::Loop:
         case IconId::ChevronDown:
+        case IconId::ChevronLeft:
+        case IconId::ChevronRight:
+        case IconId::Plus:
             strokeIconPath (graphics, path, stroke, lineWidth);
             if (id == IconId::FileBrowser)
             {
@@ -395,7 +417,7 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
             triangle.lineTo (10.5f, 8.0f);
             triangle.closeSubPath();
             const auto followColour = active ? accent : stroke;
-            fillIconPath (graphics, scaled (triangle, scale, bounds), followColour, 0.35f * scale);
+            fillIconPath (graphics, scaled (triangle, scale, bounds), followColour, lineWidth);
 
             juce::Path chevron;
             chevron.startNewSubPath (13.5f, 9.5f);
@@ -458,7 +480,7 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
         case IconId::Play:
         case IconId::Pause:
         case IconId::Stop:
-            fillIconPath (graphics, path, stroke, 0.35f * scale);
+            fillIconPath (graphics, path, stroke, lineWidth);
             break;
 
         case IconId::Record:
@@ -467,7 +489,7 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
                 juce::Path ring;
                 ring.addEllipse (2.5f, 2.5f, 19.0f, 19.0f);
                 strokeIconPath (graphics, scaled (ring, scale, bounds),
-                                stroke.withAlpha (0.45f), 1.5f * scale);
+                                stroke.withAlpha (0.45f), lineWidth);
             }
             graphics.setColour (stroke);
             graphics.fillPath (path);
@@ -487,9 +509,8 @@ void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
         {
             strokeIconPath (graphics, path, stroke, lineWidth);
             juce::Path core;
-            core.addRoundedRectangle (10.0f, 10.0f, 4.0f, 4.0f, 0.7f);
-            graphics.setColour (stroke);
-            graphics.fillPath (scaled (core, scale, bounds));
+            core.addRoundedRectangle (9.5f, 9.5f, 5.0f, 5.0f, 1.0f);
+            strokeIconPath (graphics, scaled (core, scale, bounds), stroke, lineWidth);
             break;
         }
     }

@@ -71,7 +71,10 @@ enum class IconId
     Loop,
     Metronome,
     Cpu,
-    ChevronDown
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Plus
 };
 
 const juce::Drawable* get (Icon icon, juce::Colour colour, int size = 24);

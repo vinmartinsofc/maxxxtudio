@@ -57,6 +57,7 @@ endif()
 target_sources(MaXXXtudio PRIVATE
     Main.cpp
     Icons.cpp
+    IconActionButton.cpp
     AppModalDialog.cpp
     ProjectModel.cpp
     ArrangementView.cpp

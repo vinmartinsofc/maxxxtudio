@@ -1,4 +1,5 @@
 #include "DeviceView.h"
+#include "IconActionButton.h"
 #include "Icons.h"
 
 class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
@@ -273,13 +274,13 @@ public:
 
     void resized() override
     {
-        foldButton.setBounds (getWidth() - 28, 8, 20, 20);
+        foldButton.setBounds (getWidth() - 30, 6, 24, 24);
         auto a = getLocalBounds().reduced (10).removeFromBottom (34);
         removeButton.setBounds (a.removeFromRight (22));
         a.removeFromRight (3);
-        moveRightButton.setBounds (a.removeFromRight (18));
+        moveRightButton.setBounds (a.removeFromRight (24));
         a.removeFromRight (3);
-        moveLeftButton.setBounds (a.removeFromRight (18));
+        moveLeftButton.setBounds (a.removeFromRight (24));
         a.removeFromRight (3);
         bypassButton.setBounds (a.removeFromRight (34));
         a.removeFromRight (3);
@@ -305,7 +306,7 @@ public:
         rackCollapsed = isHeader && collapsed;
         rackSize = size;
         foldButton.setVisible (isHeader);
-        foldButton.setButtonText (collapsed ? "+" : "-");
+        foldButton.setCollapsed (collapsed);
         foldButton.setTooltip (collapsed ? theme::ui ("Expand Rack") : theme::ui ("Collapse Rack"));
         openButton.setVisible (! rackCollapsed);
         bypassButton.setVisible (! rackCollapsed);
@@ -345,9 +346,10 @@ private:
     bool dragStarted = false, dropHighlight = false, dropAfterTarget = false, popupMenuRequested = false;
     IconButton openButton { icons::Icon::OpenWindow, "Open or restore the plugin window" };
     IconButton bypassButton { icons::Icon::Power, "Enable or bypass plugin", true };
-    juce::TextButton moveLeftButton { "<" }, moveRightButton { ">" };
+    IconActionButton moveLeftButton { icons::IconId::ChevronLeft, "Move plugin left" },
+                     moveRightButton { icons::IconId::ChevronRight, "Move plugin right" };
     IconButton removeButton { icons::Icon::Close, "Remove Plugin" };
-    juce::TextButton foldButton { "-" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse rack" };
 };
 
 DeviceView::DeviceView (TaskRegistry& taskRegistry) : registry (taskRegistry)

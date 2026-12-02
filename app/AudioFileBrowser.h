@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Theme.h"
 #include "PanelCard.h"
+#include "IconActionButton.h"
 #include <functional>
 #include <atomic>
 #include <cstdint>
@@ -78,7 +79,8 @@ private:
 
     juce::Label title { {}, "Audio Files" };
     juce::Label status { {}, "Select an audio file to preview" };
-    juce::TextButton backButton { "<" }, forwardButton { ">" };
+    IconActionButton backButton { icons::IconId::ChevronLeft, "Back" },
+                     forwardButton { icons::IconId::ChevronRight, "Forward" };
     juce::TextEditor search;
     FileTreeView tree { *this };
     juce::TextButton previewButton { "Ouvir" }, stopButton { "Stop" };

@@ -7,6 +7,7 @@
 #endif
 
 #include "MainComponent.h"
+#include "IconActionButton.h"
 #include "AppModalDialog.h"
 #include "OptionsWindow.h"
 #include "WindowPlacement.h"
@@ -200,19 +201,16 @@ public:
     {
         addAndMakeVisible (foldButton);
         foldButton.setMouseClickGrabsKeyboardFocus (false);
-        foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
-        foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
         setHeader ("SPECTRUM", {}, &foldButton, icons::Icon::Spectrum);
         foldButton.setTooltip ("Minimize or expand Spectrum");
         foldButton.onClick = [this]
         {
             collapsed = ! collapsed;
-            foldButton.setButtonText (collapsed ? ">" : "v");
+            foldButton.setCollapsed (collapsed);
             if (onCollapseChanged)
                 onCollapseChanged();
             repaint();
         };
-        foldButton.setButtonText ("v");
     }
 
     std::function<void()> onCollapseChanged;
@@ -329,7 +327,7 @@ public:
 private:
     juce::dsp::FFT fft { 10 };
     std::array<float, 36> bands {};
-    juce::TextButton foldButton { "v" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Spectrum" };
     bool collapsed = false;
 };
 
@@ -340,19 +338,16 @@ public:
     {
         addAndMakeVisible (foldButton);
         foldButton.setMouseClickGrabsKeyboardFocus (false);
-        foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
-        foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
         setHeader ("STEREO IMAGER", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Stereo Imager");
         foldButton.onClick = [this]
         {
             collapsed = ! collapsed;
-            foldButton.setButtonText (collapsed ? ">" : "v");
+            foldButton.setCollapsed (collapsed);
             if (onCollapseChanged)
                 onCollapseChanged();
             repaint();
         };
-        foldButton.setButtonText ("v");
     }
 
     std::function<void()> onCollapseChanged;
@@ -413,7 +408,7 @@ private:
 
     std::array<float, SequencerGraph::visualizationSampleCount> leftSamples {};
     std::array<float, SequencerGraph::visualizationSampleCount> rightSamples {};
-    juce::TextButton foldButton { "v" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Stereo Imager" };
     bool collapsed = false;
 };
 
@@ -425,19 +420,16 @@ public:
     {
         setTooltip ("Integrated and 3-second short-term RMS history in dBFS; this is not calibrated LUFS.");
         foldButton.setMouseClickGrabsKeyboardFocus (false);
-        foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
-        foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
         setHeader ("LOUDNESS HISTORY", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Loudness History");
         foldButton.onClick = [this]
         {
             collapsed = ! collapsed;
-            foldButton.setButtonText (collapsed ? ">" : "v");
+            foldButton.setCollapsed (collapsed);
             if (onCollapseChanged)
                 onCollapseChanged();
             repaint();
         };
-        foldButton.setButtonText ("v");
         addAndMakeVisible (foldButton);
     }
 
@@ -545,7 +537,7 @@ private:
     static constexpr std::size_t shortTermWindowSize = 90;
     std::array<float, historySize> shortTermLevels {}, integratedLevels {};
     std::array<double, shortTermWindowSize> shortTermWindow {};
-    juce::TextButton foldButton { "v" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Loudness History" };
     std::size_t historyIndex = 0, historyCount = 0, windowIndex = 0, windowCount = 0;
     double windowEnergy = 0.0, integratedEnergy = 0.0, integratedCount = 0.0;
     bool collapsed = false;
@@ -564,15 +556,12 @@ public:
         title.setColour (juce::Label::textColourId, theme::text());
         addAndMakeVisible (title);
 
-        foldButton.setButtonText ("v");
         foldButton.setMouseClickGrabsKeyboardFocus (false);
-        foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
-        foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
         foldButton.setTooltip ("Collapse or expand locator and automation controls");
         foldButton.onClick = [this]
         {
             collapsed = ! collapsed;
-            foldButton.setButtonText (collapsed ? ">" : "v");
+            foldButton.setCollapsed (collapsed);
             resized();
             if (onCollapseChanged)
                 onCollapseChanged();
@@ -604,7 +593,7 @@ public:
         auto bounds = getLocalBounds().reduced (8, 5);
         auto heading = bounds.removeFromTop (20);
         title.setBounds (heading);
-        foldButton.setBounds (getWidth() - 28, 4, 20, 18);
+        foldButton.setBounds (getWidth() - 30, 2, 24, 24);
 
         if (collapsed)
         {
@@ -646,7 +635,7 @@ private:
 
     ArrangementView& arrangement;
     juce::Label title;
-    juce::TextButton foldButton { "v" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse markers and automation" };
     bool collapsed = false;
 };
 

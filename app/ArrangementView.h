@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Icons.h"
+#include "IconActionButton.h"
 #include "ProjectModel.h"
 #include "Theme.h"
 #include <functional>
@@ -108,11 +109,11 @@ public:
     static juce::Colour colourFor (int trackId);
     static juce::Colour colourFor (const roll::Track&);
     static juce::String displayNameFor (const roll::Track&);
-    juce::TextButton& locatorPreviousControl() noexcept { return locatorPreviousButton; }
-    juce::TextButton& locatorSetControl() noexcept { return locatorSetButton; }
-    juce::TextButton& locatorNextControl() noexcept { return locatorNextButton; }
+    IconActionButton& locatorPreviousControl() noexcept { return locatorPreviousButton; }
+    IconActionButton& locatorSetControl() noexcept { return locatorSetButton; }
+    IconActionButton& locatorNextControl() noexcept { return locatorNextButton; }
     juce::TextButton& locatorDeleteControl() noexcept { return locatorDeleteButton; }
-    juce::TextButton& locatorOverflowControl() noexcept { return locatorOverflowButton; }
+    IconActionButton& locatorOverflowControl() noexcept { return locatorOverflowButton; }
     juce::TextButton& automationTargetControl() noexcept { return automationTargetButton; }
     juce::TextButton& automationModeControl() noexcept { return automationModeButton; }
     juce::Label& automationStatusControl() noexcept { return automationStatusLabel; }
@@ -182,10 +183,14 @@ private:
     juce::Viewport viewport;
     juce::Component headerHolder, rulerHolder, timeRulerHolder;
     juce::Label timeReadout;
-    juce::TextButton headerToggleButton { "<" };
-    juce::TextButton addTrackButton { "+ MIDI" }, addAudioTrackButton { "+ Audio" };
-    juce::TextButton locatorPreviousButton { "<" }, locatorSetButton { "+" }, locatorNextButton { ">" },
-                     locatorDeleteButton { "Del" }, locatorOverflowButton { "..." };
+    IconActionButton headerToggleButton { icons::IconId::ChevronLeft, "Hide track headers" };
+    IconActionButton addTrackButton { icons::IconId::Plus, "Add MIDI track", "MIDI", 12.0f },
+                     addAudioTrackButton { icons::IconId::Plus, "Add audio track", "Audio", 12.0f };
+    IconActionButton locatorPreviousButton { icons::IconId::ChevronLeft, "Previous locator" },
+                     locatorSetButton { icons::IconId::Plus, "Add locator", {}, 12.0f },
+                     locatorNextButton { icons::IconId::ChevronRight, "Next locator" },
+                     locatorOverflowButton { icons::IconId::ChevronDown, "More locator actions" };
+    juce::TextButton locatorDeleteButton { "Del" };
     juce::ComboBox gridBox;
     juce::TextButton automationModeButton { "A" }, automationTargetButton { "Volume" };
     juce::Label automationStatusLabel;

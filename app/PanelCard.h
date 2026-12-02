@@ -159,7 +159,7 @@ private:
         if (headerSlot == nullptr)
             return;
 
-        headerSlot->setBounds (std::max (0, getWidth() - 28), 4, 20, 18);
+        headerSlot->setBounds (std::max (0, getWidth() - 30), 2, 24, 24);
     }
 
     BackgroundTimer backgroundTimer;

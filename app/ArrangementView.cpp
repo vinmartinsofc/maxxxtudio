@@ -5277,7 +5277,7 @@ public:
             auto row = getLocalBounds().reduced (6, 2);
             row.removeFromLeft (8);
             row.removeFromRight (14);
-            foldButton.setBounds (row.removeFromLeft (18));
+            foldButton.setBounds (row.removeFromLeft (24).withSizeKeepingCentre (24, 24));
             row.removeFromLeft (4);
             if (track != nullptr && track->parentGroupId != 0)
                 row.removeFromLeft (12);
@@ -5295,7 +5295,7 @@ public:
         a.removeFromRight (14);
         a.removeFromBottom (10);
         auto topRow = a.removeFromTop (20);
-        foldButton.setBounds (topRow.removeFromLeft (18));
+        foldButton.setBounds (topRow.removeFromLeft (24).withSizeKeepingCentre (24, 24));
         topRow.removeFromLeft (4);
         routingButton.setBounds (topRow.removeFromRight (58));
         topRow.removeFromRight (4);
@@ -5493,7 +5493,7 @@ private:
     {
         const auto* track = project.track (trackId);
         const bool collapsed = track != nullptr && track->collapsed;
-        foldButton.setButtonText (collapsed ? ">" : "v");
+        foldButton.setCollapsed (collapsed);
         foldButton.setTooltip (theme::ui (collapsed ? "Expand Track" : "Collapse Track"));
     }
 
@@ -5511,7 +5511,7 @@ private:
     int trackId;
     bool reorderPending = false, reorderDragging = false;
     juce::Label name, frozenBadge, volumeDb, volumeLabel, panLabel, panValue;
-    juce::TextButton foldButton;
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse track" };
     MidiLearnButton mute { "M" }, solo { "S" };
     juce::TextButton routingButton;
     MixerKnobSlider volume, pan;
@@ -5893,7 +5893,7 @@ public:
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
         if (collapsed)
         {
-            foldButton.setBounds (8, 2, 20, 20);
+            foldButton.setBounds (6, 0, 24, 24);
             name.setBounds (34, 2, 70, 20);
             peakDbLabel.setBounds (getWidth() - 138, 2, 108, 20);
             masterVolumeDbLabel.setBounds ({});
@@ -5908,7 +5908,7 @@ public:
         panLabel.setVisible (true);
         pan.setVisible (true);
         panValue.setVisible (true);
-        foldButton.setBounds (8, 4, 18, 20);
+        foldButton.setBounds (6, 2, 24, 24);
         name.setBounds (30, 4, 66, 20);
         peakDbLabel.setBounds (90, 82, getWidth() - 164, 16);
         volumeLabelBounds = { 14, 64, 28, 18 };
@@ -5990,14 +5990,14 @@ private:
     void updateFoldButton()
     {
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
-        foldButton.setButtonText (collapsed ? ">" : "v");
+        foldButton.setCollapsed (collapsed);
         foldButton.setTooltip (theme::ui (collapsed ?         "Expand Master" : "Collapse Master"));
     }
 
     ProjectModel& project;
     ArrangementView& owner;
     juce::Label name, peakDbLabel, masterVolumeDbLabel, panLabel, panValue;
-    juce::TextButton foldButton { "v" };
+    IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Master" };
     MixerKnobSlider volume;
     MixerKnobSlider pan;
     juce::Rectangle<int> volumeLabelBounds;
@@ -7186,7 +7186,8 @@ void ArrangementView::resized()
 void ArrangementView::toggleTrackHeaders()
 {
     trackHeadersVisible = ! trackHeadersVisible;
-    headerToggleButton.setButtonText (trackHeadersVisible ? "<" : ">");
+    headerToggleButton.setIcon (trackHeadersVisible
+        ? icons::IconId::ChevronLeft : icons::IconId::ChevronRight);
     headerToggleButton.setTooltip (
         trackHeadersVisible ? "Hide track headers" : "Show track headers");
     resized();

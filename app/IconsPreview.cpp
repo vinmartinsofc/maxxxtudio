@@ -5,23 +5,25 @@
 
 namespace
 {
-constexpr std::array<icons::IconId, 18> iconIds {
+constexpr std::array<icons::IconId, 21> iconIds {
     icons::IconId::ProjectMenu, icons::IconId::Settings, icons::IconId::Follow,
     icons::IconId::MidiKeyboard, icons::IconId::PianoRoll, icons::IconId::Favorites,
     icons::IconId::FileBrowser, icons::IconId::VstPlugins, icons::IconId::Rewind,
     icons::IconId::Forward, icons::IconId::Play, icons::IconId::Pause,
     icons::IconId::Record, icons::IconId::Stop, icons::IconId::Loop,
-    icons::IconId::Metronome, icons::IconId::Cpu, icons::IconId::ChevronDown
+    icons::IconId::Metronome, icons::IconId::Cpu, icons::IconId::ChevronDown,
+    icons::IconId::ChevronLeft, icons::IconId::ChevronRight, icons::IconId::Plus
 };
 
-constexpr std::array<const char*, 18> iconNames {
+constexpr std::array<const char*, 21> iconNames {
     "Project menu", "Settings", "Follow", "MIDI keyboard", "Piano roll", "Favorites",
     "File browser", "VST plugins", "Rewind", "Forward", "Play", "Pause",
-    "Record", "Stop", "Loop", "Metronome", "CPU", "Chevron down"
+    "Record", "Stop", "Loop", "Metronome", "CPU", "Chevron down",
+    "Chevron left", "Chevron right", "Plus"
 };
 
 constexpr std::array<const char*, 4> stateNames { "Rest", "Hover", "Active", "Disabled" };
-constexpr std::array<float, 3> iconSizes { 16.0f, 24.0f, 32.0f };
+constexpr std::array<float, 5> iconSizes { 12.0f, 14.0f, 16.0f, 24.0f, 32.0f };
 constexpr int labelWidth = 122;
 constexpr int cellWidth = 56;
 constexpr int groupWidth = cellWidth * static_cast<int> (iconSizes.size());
