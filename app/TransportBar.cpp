@@ -257,9 +257,9 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     bpmCaption.setFont (Fonts::label (theme::toolbarBpmCaptionFontSize));
 
     positionLabel.setName ("Current Project Time");
-    positionLabel.setTooltip ("Current position in project time (hours:minutes:seconds:frames)");
+    positionLabel.setTooltip ("Current position in project time (minutes:seconds)");
     positionLabel.setJustificationType (juce::Justification::centred);
-    positionLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
+    positionLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     positionLabel.setColour (juce::Label::outlineColourId,
                              theme::control().withAlpha (0.0f));
     positionLabel.setColour (juce::Label::textColourId, theme::text());
@@ -527,16 +527,11 @@ void TransportBar::timerCallback()
 
     const double safeBpm = std::isfinite (bpm) && bpm > 0.0 ? bpm : 120.0;
     const double seconds = std::max (0.0, pos) * 60.0 / safeBpm;
-    const auto totalFrames = static_cast<juce::int64> (std::floor (seconds * 30.0));
-    const auto totalSeconds = totalFrames / 30;
-    const auto hours = totalSeconds / 3600;
-    const auto minutes = (totalSeconds / 60) % 60;
+    const auto totalSeconds = static_cast<juce::int64> (std::floor (seconds));
+    const auto minutes = totalSeconds / 60;
     const auto displaySeconds = totalSeconds % 60;
-    const auto frames = totalFrames % 30;
-    const auto timecode = juce::String (hours).paddedLeft ('0', 2) + ":"
-        + juce::String (minutes).paddedLeft ('0', 2) + ":"
-        + juce::String (displaySeconds).paddedLeft ('0', 2) + ":"
-        + juce::String (frames).paddedLeft ('0', 2);
+    const auto timecode = juce::String (minutes).paddedLeft ('0', 2) + ":"
+        + juce::String (displaySeconds).paddedLeft ('0', 2);
     if (! countInActive)
         positionLabel.setText (timecode, juce::dontSendNotification);
 
@@ -547,6 +542,15 @@ void TransportBar::timerCallback()
 void TransportBar::paint (juce::Graphics& g)
 {
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
+    if (positionLabel.isVisible())
+    {
+        const auto clock = positionLabel.getBounds().toFloat().reduced (0.5f);
+        g.setColour (theme::token::lcd);
+        g.fillRoundedRectangle (clock, 4.0f);
+        g.setColour (theme::border().withAlpha (0.55f));
+        g.drawRoundedRectangle (clock, 4.0f, 1.0f);
+    }
+
     if (! bpmDisplayBounds.isEmpty())
     {
         const auto display = bpmDisplayBounds.toFloat();
@@ -656,16 +660,17 @@ void TransportBar::resized()
     const int clockAreaWidth = std::max (0, area.getWidth() - rightControlsWidth);
     constexpr int statusWidth = 128;
     constexpr int statusGap = 6;
-    constexpr int minimumClockWidth = 120;
+    constexpr int minimumClockWidth = 72;
+    constexpr int preferredClockWidth = 88;
     const int reservedStatusWidth = clockAreaWidth >= statusWidth + statusGap + minimumClockWidth
         ? statusWidth + statusGap : 0;
     const int availableClockWidth = clockAreaWidth - reservedStatusWidth;
-    const int clockWidth = std::min (190, availableClockWidth);
+    const int clockWidth = std::min (preferredClockWidth, availableClockWidth);
     midiStatusBounds = reservedStatusWidth > 0
         ? juce::Rectangle<int> (area.getX(), 4, statusWidth, getHeight() - 8)
         : juce::Rectangle<int>();
-    positionLabel.setVisible (clockWidth >= 96);
-    positionLabel.setBounds (clockWidth >= 96
+    positionLabel.setVisible (clockWidth >= minimumClockWidth);
+    positionLabel.setBounds (clockWidth >= minimumClockWidth
         ? juce::Rectangle<int> (area.getX() + reservedStatusWidth
                                   + (availableClockWidth - clockWidth) / 2,
                                 displayY, clockWidth, theme::toolbarDisplayHeight)
