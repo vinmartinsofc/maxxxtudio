@@ -45,7 +45,11 @@ enum class Icon
     Plugins,
     Vst,
     Cpu,
-    Follow
+    Follow,
+    ZoomIn,
+    ZoomOut,
+    Spectrum,
+    EqCurve
 };
 
 const juce::Drawable* get (Icon icon, juce::Colour colour, int size = 24);

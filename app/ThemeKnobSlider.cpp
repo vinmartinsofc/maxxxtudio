@@ -84,7 +84,7 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     constexpr float radiansPerDegree = juce::MathConstants<float>::pi / 180.0f;
     constexpr float startAngle = -135.0f * radiansPerDegree;
     constexpr float rotaryRange = 270.0f * radiansPerDegree;
-    const float bodyRadius = radius * 0.72f;
+    const float bodyRadius = radius * 0.70f;
     const float rimRadius = bodyRadius * 1.08f;
     juce::ColourGradient rimGradient (theme::token::raised, centre,
                                       theme::token::window,
@@ -113,7 +113,7 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
                           * static_cast<float> (index) / static_cast<float> (knurlCount);
         const float innerRadius = rimRadius * 0.88f;
         const float outerRadius = rimRadius * 0.97f;
-        const auto colour = juce::Colours::white.withAlpha (index % 2 == 0 ? 0.12f : 0.045f);
+        const auto colour = juce::Colours::white.withAlpha (index % 2 == 0 ? 0.075f : 0.025f);
         g.setColour (colour);
         g.drawLine (centre.x + std::sin (angle) * innerRadius,
                     centre.y - std::cos (angle) * innerRadius,
@@ -135,10 +135,9 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
         proportion = std::clamp ((value - minimum) / (fullScaleValue - minimum), 0.0, 1.0);
     }
     const float topAngle = startAngle + static_cast<float> (proportion) * rotaryRange;
-    const float arcRadius = radius * 0.857f;
-    const float trackThickness = std::max (1.0f, diameter * 0.019f);
-    const float activeThickness = std::max (diameter < 32.0f ? 2.0f : 1.5f,
-                                            diameter * 0.027f)
+    const float arcRadius = radius * 0.86f;
+    const float trackThickness = std::max (2.0f, diameter * 0.052f);
+    const float activeThickness = std::max (2.2f, diameter * 0.058f)
                                 * (highlighted && enabled ? 1.3f : 1.0f);
     const juce::Colour activeColour = enabled && overFullScale ? theme::token::red
         : enabled
@@ -150,20 +149,23 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
                                                 juce::Colour colour)
     {
         const float span = toAngle - fromAngle;
-        const int segmentCount = std::max (1, juce::roundToInt (
-            std::abs (span) * arcRadius / 1.5f));
-        g.setColour (colour);
-        for (int segment = 0; segment < segmentCount; ++segment)
+        const int segmentCount = std::max (12, juce::roundToInt (
+            std::abs (span) * arcRadius / 0.8f));
+        juce::Path arc;
+        for (int segment = 0; segment <= segmentCount; ++segment)
         {
-            const float start = fromAngle + span * static_cast<float> (segment)
+            const float angle = fromAngle + span * static_cast<float> (segment)
                                            / static_cast<float> (segmentCount);
-            const float end = fromAngle + span * static_cast<float> (segment + 1)
-                                         / static_cast<float> (segmentCount);
-            g.drawLine (centre.x + std::sin (start) * arcRadius,
-                        centre.y - std::cos (start) * arcRadius,
-                        centre.x + std::sin (end) * arcRadius,
-                        centre.y - std::cos (end) * arcRadius, thickness);
+            const juce::Point<float> point (centre.x + std::sin (angle) * arcRadius,
+                                            centre.y - std::cos (angle) * arcRadius);
+            if (segment == 0)
+                arc.startNewSubPath (point);
+            else
+                arc.lineTo (point);
         }
+        g.setColour (colour);
+        g.strokePath (arc, juce::PathStrokeType (thickness,
+            juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
 
     drawArcSegments (startAngle, startAngle + rotaryRange, arcRadius, trackThickness,
@@ -177,18 +179,22 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     {
         drawArcSegments (std::min (activeStart, topAngle),
                          std::max (activeStart, topAngle), arcRadius, activeThickness,
-                         activeColour.withAlpha (highlighted && enabled ? 0.9f : 0.72f));
+                         activeColour.withAlpha (highlighted && enabled ? 0.96f : 0.82f));
     }
 
     const float indicatorStart = bodyRadius * 0.35f;
     const float indicatorEnd = bodyRadius * 0.78f;
     g.setColour (enabled ? theme::text().withAlpha (0.88f)
                          : theme::textTertiary().withAlpha (0.75f));
-    g.drawLine (centre.x + std::sin (topAngle) * indicatorStart,
-                centre.y - std::cos (topAngle) * indicatorStart,
-                centre.x + std::sin (topAngle) * indicatorEnd,
-                centre.y - std::cos (topAngle) * indicatorEnd,
-                std::max (1.2f, diameter * 0.035f));
+    juce::Path indicator;
+    indicator.startNewSubPath (centre.x + std::sin (topAngle) * indicatorStart,
+                               centre.y - std::cos (topAngle) * indicatorStart);
+    indicator.lineTo (centre.x + std::sin (topAngle) * indicatorEnd,
+                      centre.y - std::cos (topAngle) * indicatorEnd);
+    g.strokePath (indicator, juce::PathStrokeType (
+        std::max (1.5f, diameter * 0.04f),
+        juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillEllipse (centre.x - 1.5f, centre.y - 1.5f, 3.0f, 3.0f);
 }
 
 void drawAppTickBox (juce::Graphics& g, juce::Rectangle<float> bounds,
@@ -249,7 +255,7 @@ KnobWithLabel::KnobWithLabel()
     valueLabel.setJustificationType (juce::Justification::centred);
     valueLabel.setColour (juce::Label::textColourId, theme::text());
     valueLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
-    valueLabel.setColour (juce::Label::outlineColourId, theme::border());
+    valueLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     valueLabel.setFont (theme::fontOptions (9.5f));
     valueLabel.setEditable (true, true, false);
     valueLabel.setVisible (false);
@@ -430,30 +436,30 @@ MaxxLookAndFeel::MaxxLookAndFeel()
                        theme::text(), theme::accent(), theme::text() });
     setColour (juce::ResizableWindow::backgroundColourId, theme::background());
     setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
-    setColour (juce::BubbleComponent::outlineColourId, theme::border());
+    setColour (juce::BubbleComponent::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::TextButton::buttonColourId, theme::control());
     setColour (juce::TextButton::buttonOnColourId, theme::accent());
     setColour (juce::TextButton::textColourOffId, theme::text());
     setColour (juce::TextButton::textColourOnId, theme::text());
     setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
     setColour (juce::TooltipWindow::textColourId, theme::text());
-    setColour (juce::TooltipWindow::outlineColourId, theme::border());
+    setColour (juce::TooltipWindow::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::AlertWindow::backgroundColourId, theme::panel());
     setColour (juce::AlertWindow::textColourId, theme::text());
-    setColour (juce::AlertWindow::outlineColourId, theme::border());
+    setColour (juce::AlertWindow::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::ComboBox::backgroundColourId, theme::control());
     setColour (juce::ComboBox::textColourId, theme::text());
-    setColour (juce::ComboBox::outlineColourId, theme::controlBorder());
+    setColour (juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::TextEditor::backgroundColourId, theme::control());
     setColour (juce::TextEditor::textColourId, theme::text());
-    setColour (juce::TextEditor::outlineColourId, theme::controlBorder());
+    setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
     setColour (juce::TextEditor::highlightColourId, theme::accent().withAlpha (0.35f));
     setColour (juce::PopupMenu::backgroundColourId, theme::panel());
     setColour (juce::PopupMenu::textColourId, theme::text());
     setColour (juce::PopupMenu::highlightedBackgroundColourId, theme::accent());
     setColour (juce::PopupMenu::highlightedTextColourId, theme::text());
-    setColour (juce::Slider::thumbColourId, theme::text());
+    setColour (juce::Slider::thumbColourId, theme::accent());
     setColour (juce::Slider::trackColourId, theme::accent());
     setColour (juce::Slider::rotarySliderOutlineColourId, theme::controlBorder());
 }
@@ -544,11 +550,6 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
         theme::drawChromeSurface (g, bounds, radius, fill);
     }
 
-    if (button.hasKeyboardFocus (true) && ! segmented)
-    {
-        g.setColour (theme::accent().withAlpha (0.65f));
-        g.drawRoundedRectangle (bounds.expanded (1.5f), radius + 1.5f, 1.5f);
-    }
 }
 
 void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
@@ -586,16 +587,6 @@ void MaxxLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bo
         static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f);
     theme::drawChromeSurface (g, bounds, 4.0f, down ? theme::pressed() : theme::control());
     const bool highlighted = box.isMouseOverOrDragging();
-    g.setColour (box.hasKeyboardFocus (true) ? theme::textTertiary().withAlpha (0.7f)
-                : highlighted || down ? theme::border().brighter (0.25f)
-                                      : theme::controlBorder());
-    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
-    if (box.hasKeyboardFocus (true))
-    {
-        g.setColour (theme::textTertiary().withAlpha (0.35f));
-        g.drawRoundedRectangle (bounds.expanded (1.5f), 5.5f, 1.5f);
-    }
-
     const float centreX = static_cast<float> (buttonX) + static_cast<float> (buttonWidth) * 0.5f;
     const float centreY = static_cast<float> (buttonY) + static_cast<float> (buttonHeight) * 0.5f;
     juce::Path chevron;
@@ -603,7 +594,7 @@ void MaxxLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bo
     chevron.lineTo (centreX, centreY + 2.5f);
     chevron.lineTo (centreX + 4.0f, centreY - 1.5f);
     g.setColour (box.isEnabled() && (highlighted || down || box.hasKeyboardFocus (true))
-                     ? theme::accent() : theme::textDim());
+                     ? theme::cyan() : theme::textDim());
     g.strokePath (chevron, juce::PathStrokeType (1.5f,
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
@@ -705,7 +696,8 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
         }
     }
 
-    const auto activeColour = slider.isEnabled() ? theme::accent() : theme::textDim();
+    const auto activeColour = slider.isEnabled()
+        ? slider.findColour (juce::Slider::thumbColourId) : theme::textDim();
     g.setColour (activeColour);
     g.fillRoundedRectangle (active, thickness * 0.5f);
     if (! bar)
@@ -726,7 +718,7 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
             }
             theme::drawChromeSurface (g, thumb, 3.0f,
                                       slider.isEnabled() ? theme::panelLight() : theme::control());
-            g.setColour (highlighted ? theme::accentHover() : activeColour);
+            g.setColour (highlighted ? activeColour.brighter (0.18f) : activeColour);
             g.drawRoundedRectangle (thumb, 3.0f, 1.2f);
             g.setColour (theme::text().withAlpha (0.8f));
             g.drawHorizontalLine (juce::roundToInt (thumb.getCentreY()),
@@ -740,7 +732,7 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
                 thumbSize, thumbSize);
             theme::drawChromeSurface (g, thumb, thumbSize * 0.5f,
                                       slider.isEnabled() ? theme::panelLight() : theme::control());
-            g.setColour (highlighted ? theme::accentHover() : activeColour);
+            g.setColour (highlighted ? activeColour.brighter (0.18f) : activeColour);
             g.drawEllipse (thumb, 1.0f);
         }
     }
@@ -749,11 +741,7 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
 void MaxxLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height,
                                                  juce::TextEditor& editor)
 {
-    const bool hovered = editor.isMouseOverOrDragging();
-    g.setColour (editor.hasKeyboardFocus (true) ? theme::textTertiary().withAlpha (0.7f)
-                : hovered ? theme::border().brighter (0.25f) : theme::controlBorder());
-    g.drawRoundedRectangle (juce::Rectangle<float> (0.5f, 0.5f,
-        static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f), 4.0f, 1.0f);
+    juce::ignoreUnused (g, width, height, editor);
 }
 
 void MaxxLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&,

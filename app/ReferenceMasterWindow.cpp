@@ -256,8 +256,6 @@ public:
                                                     : cardWidth - 6);
             g.setColour (theme::panelLight());
             g.fillRoundedRectangle (card.toFloat(), 6.0f);
-            g.setColour (theme::border());
-            g.drawRoundedRectangle (card.toFloat(), 6.0f, 1.0f);
         }
         g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (10.5f, juce::Font::bold));
@@ -710,8 +708,6 @@ private:
                 {
                     g.setColour (theme::work());
                     g.fillRoundedRectangle (area.toFloat(), 4.0f);
-                    g.setColour (theme::border());
-                    g.drawRoundedRectangle (area.toFloat(), 4.0f, 1.0f);
                     if (analysis == nullptr || analysis->spectrumColumns <= 0
                         || analysis->spectrumRows < 2 || analysis->durationSeconds <= 0.0
                         || analysis->spectrum.size()

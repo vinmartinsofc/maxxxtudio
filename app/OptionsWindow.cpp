@@ -5,6 +5,16 @@
 
 namespace
 {
+void removeGroupOutlines (juce::Component& component)
+{
+    if (auto* group = dynamic_cast<juce::GroupComponent*> (&component))
+        group->setColour (juce::GroupComponent::outlineColourId,
+                          juce::Colours::transparentBlack);
+
+    for (int index = 0; index < component.getNumChildComponents(); ++index)
+        removeGroupOutlines (*component.getChildComponent (index));
+}
+
 class AudioInputMonitor final : public juce::Component, private juce::Timer
 {
 public:
@@ -20,8 +30,6 @@ public:
         const auto bounds = getLocalBounds().toFloat();
         g.setColour (theme::control());
         g.fillRoundedRectangle (bounds, 5.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f, 1.0f);
 
         const auto* device = deviceManager.getCurrentAudioDevice();
         const bool hasInput = device != nullptr
@@ -82,6 +90,7 @@ public:
         : selector (manager, 0, 2, 1, 2, true, false, false, false),
           inputMonitor (manager, std::move (inputLevelProvider))
     {
+        removeGroupOutlines (selector);
         description.setColour (juce::Label::textColourId, theme::textDim());
         description.setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (description);
@@ -318,6 +327,8 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     tabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
     tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
+    tabs->setColour (juce::TabbedComponent::outlineColourId,
+                     juce::Colours::transparentBlack);
 
     setUsingNativeTitleBar (true);
     setResizable (true, true);

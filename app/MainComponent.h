@@ -203,12 +203,11 @@ private:
 
     // Clip panel.
     juce::TextButton clipTab { "Clip" }, deviceTab { "Devices" }, mixerTab { "Mixer" };
-    juce::Label scaleCaption { {}, "Scale" }, lengthCaption { {}, "Size" }, gridCaption { {}, "Grid" }, zoomCaption { {}, "Zoom" };
+    juce::Label scaleCaption { {}, "Scale" }, lengthCaption { {}, "Size" }, gridCaption { {}, "Grid" };
     juce::ComboBox rootBox, modeBox, lengthBox;
     juce::TextButton scaleButton { "Scale" }, highlightButton { "Highlight (K)" }, foldButton { "Fold" }, foldScaleButton { "Scale Fold" },
                      drawButton { "Draw (B)" }, snapButton { "Snap" }, previewButton { "Preview" },
-                     groovesButton { "Grooves..." },
-                     zoomHMinus { "H -" }, zoomHPlus { "H +" }, zoomVMinus { "V -" }, zoomVPlus { "V +" };
+                     groovesButton { "Grooves..." };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     juce::Label gridLabel;
     std::vector<juce::Component*> clipControls;

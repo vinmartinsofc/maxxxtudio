@@ -202,7 +202,7 @@ public:
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.setColour (juce::TextButton::buttonColourId, theme::control());
         foldButton.setColour (juce::TextButton::textColourOffId, theme::textDim());
-        setHeader ("SPECTRUM", {}, &foldButton);
+        setHeader ("SPECTRUM", {}, &foldButton, icons::Icon::Spectrum);
         foldButton.setTooltip ("Minimize or expand Spectrum");
         foldButton.onClick = [this]
         {
@@ -693,11 +693,12 @@ class MainComponent::MixerView final : public juce::Component
             mute.setButtonText ("M");
             mute.setComponentID ("track-mute");
             mute.setTooltip ("Mute channel");
+            mute.setVisible (! master);
             mute.onClick = [this] { updateMute(); };
             solo.setButtonText ("S");
             solo.setComponentID ("track-solo");
             solo.setTooltip ("Solo channel");
-            solo.setEnabled (! master);
+            solo.setVisible (! master);
             mute.setColour (juce::TextButton::buttonOnColourId, juce::Colours::white);
             mute.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
             solo.setColour (juce::TextButton::buttonOnColourId, theme::soloActive());
@@ -781,11 +782,19 @@ class MainComponent::MixerView final : public juce::Component
             name.setBounds (area.removeFromTop (20));
             panLabel.setBounds (area.removeFromTop (13));
             pan.setBounds (area.removeFromTop (32).withSizeKeepingCentre (34, 32));
-            auto buttons = area.removeFromTop (22);
-            mute.setBounds (buttons.removeFromLeft (31));
-            buttons.removeFromLeft (4);
-            solo.setBounds (buttons.removeFromLeft (31));
-            area.removeFromTop (5);
+            if (! master)
+            {
+                auto buttons = area.removeFromTop (22);
+                mute.setBounds (buttons.removeFromLeft (31));
+                buttons.removeFromLeft (4);
+                solo.setBounds (buttons.removeFromLeft (31));
+                area.removeFromTop (5);
+            }
+            else
+            {
+                mute.setBounds ({});
+                solo.setBounds ({});
+            }
             const int faderBottom = getHeight() - 22;
             volumeDb.setBounds (0, faderBottom, getWidth() - 20, 17);
             volume.setBounds (3, area.getY(), std::max (1, getWidth() - 30),
@@ -974,8 +983,6 @@ public:
     {
         g.setColour (theme::panel().withAlpha (0.97f));
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 7.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 7.0f, 1.0f);
         if (loading)
         {
             drawLoadingCube (g, juce::Rectangle<float> (4.0f, 4.0f, 44.0f, 44.0f));
@@ -1566,12 +1573,12 @@ MainComponent::MainComponent()
     addAndMakeVisible (computerMidiIndicator.get());
     computerMidiIndicator->setVisible (false);
 
-    clipControls = { &scaleCaption, &lengthCaption, &gridCaption, &zoomCaption, &rootBox, &modeBox, &lengthBox, &scaleButton,
+    clipControls = { &scaleCaption, &lengthCaption, &gridCaption, &rootBox, &modeBox, &lengthBox, &scaleButton,
                      &highlightButton, &foldButton, &foldScaleButton, &drawButton, &snapButton, &previewButton, &groovesButton,
-                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &gridLabel, &editor };
+                     &gridLabel, &editor };
     for (auto* c : clipControls) addAndMakeVisible (c);
 
-    for (auto* l : { &scaleCaption, &lengthCaption, &gridCaption, &zoomCaption })
+    for (auto* l : { &scaleCaption, &lengthCaption, &gridCaption })
     {
         l->setColour (juce::Label::textColourId, theme::textDim());
         l->setFont (theme::fontOptions (12.5f));
@@ -1694,8 +1701,7 @@ MainComponent::MainComponent()
 
     // Buttons do not steal keyboard focus (Space still toggles play/pause).
     for (auto* b : { &scaleButton, &highlightButton, &foldButton, &foldScaleButton, &drawButton, &snapButton, &previewButton,
-                     &groovesButton,
-                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &clipTab, &deviceTab })
+                     &groovesButton, &clipTab, &deviceTab })
         b->setMouseClickGrabsKeyboardFocus (false);
 
     clipTab.setTooltip ("Edit the audio or MIDI selection in the detail panel");
@@ -1709,10 +1715,6 @@ MainComponent::MainComponent()
     snapButton.setTooltip ("Snap: align notes to the active rhythmic grid");
     previewButton.setTooltip ("Preview notes when inserting or moving events");
     groovesButton.setTooltip ("Grooves: apply rhythms and timing offsets to the selection");
-    zoomHMinus.setTooltip ("Zoom out horizontally in the piano roll");
-    zoomHPlus.setTooltip ("Zoom in horizontally in the piano roll");
-    zoomVMinus.setTooltip ("Zoom out vertically on notes");
-    zoomVPlus.setTooltip ("Zoom in vertically on notes");
     rootBox.setMouseClickGrabsKeyboardFocus (false);
     modeBox.setMouseClickGrabsKeyboardFocus (false);
     lengthBox.setMouseClickGrabsKeyboardFocus (false);
@@ -1728,10 +1730,6 @@ MainComponent::MainComponent()
     snapButton.onClick = [this] { model.snap = snapButton.getToggleState(); model.sendChangeMessage(); };
     previewButton.onClick = [this] { model.previewOn = previewButton.getToggleState(); };
     groovesButton.onClick = [this] { openGrooveBrowser(); };
-    zoomHMinus.onClick = [this] { editor.zoomHorizontal (1.0 / 1.25); };
-    zoomHPlus.onClick  = [this] { editor.zoomHorizontal (1.25); };
-    zoomVMinus.onClick = [this] { editor.zoomVertical (-2); };
-    zoomVPlus.onClick  = [this] { editor.zoomVertical (2); };
 
     // ---- projeto <-> engine ----
     project.onTrackAdded = [this] (int id)
@@ -3480,8 +3478,6 @@ void MainComponent::paint (juce::Graphics& g)
         const auto accent = theme::accent();
         g.setColour (theme::panel());
         g.fillRoundedRectangle (bounds, 2.0f);
-        g.setColour (theme::border().withAlpha (hovered ? 0.20f : 0.08f));
-        g.fillRoundedRectangle (bounds.reduced (0.5f), 2.0f);
 
         const auto drawLine = [&g, &accent, hovered] (
             float startX, float startY, float endX, float endY)
@@ -3492,11 +3488,13 @@ void MainComponent::paint (juce::Graphics& g)
         };
         if (horizontal)
         {
-            drawLine (bounds.getX(), bounds.getY() + 0.5f, bounds.getRight(), bounds.getY() + 0.5f);
-            drawLine (bounds.getX(), bounds.getBottom() - 0.5f, bounds.getRight(), bounds.getBottom() - 0.5f);
-        }
-        else
-        {
+            if (hovered)
+            {
+                drawLine (bounds.getX(), bounds.getY() + 0.5f,
+                          bounds.getRight(), bounds.getY() + 0.5f);
+                drawLine (bounds.getX(), bounds.getBottom() - 0.5f,
+                          bounds.getRight(), bounds.getBottom() - 0.5f);
+            }
         }
 
         const auto grip = horizontal
@@ -3659,16 +3657,6 @@ void MainComponent::resized()
     previewButton.setBounds (row.removeFromLeft (76));
     row.removeFromLeft (4);
     groovesButton.setBounds (row);
-    side.removeFromTop (8);
-    zoomCaption.setBounds (side.removeFromTop (16));
-    row = side.removeFromTop (26);
-    zoomHMinus.setBounds (row.removeFromLeft (40));
-    row.removeFromLeft (4);
-    zoomHPlus.setBounds (row.removeFromLeft (40));
-    row.removeFromLeft (8);
-    zoomVMinus.setBounds (row.removeFromLeft (40));
-    row.removeFromLeft (4);
-    zoomVPlus.setBounds (row.removeFromLeft (40));
 }
 
 void MainComponent::mouseDown (const juce::MouseEvent& e)

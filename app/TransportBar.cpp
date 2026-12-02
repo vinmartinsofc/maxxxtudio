@@ -1,6 +1,14 @@
 #include "TransportBar.h"
 #include <cmath>
 
+namespace
+{
+juce::Colour toolbarActiveColour()
+{
+    return theme::cyan().darker (0.18f);
+}
+}
+
 void IconButton::setIcon (icons::Icon i)
 {
     if (icon == i)
@@ -20,22 +28,15 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
     const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     const bool isPlayControl = icon == icons::Icon::Play || icon == icons::Icon::Pause;
     const auto fill = ! isEnabled() ? theme::token::raised.darker (0.08f)
-                    : down && isPlayControl ? theme::accent().darker (0.12f)
                     : down ? theme::pressed()
-                    : isPlayControl ? theme::accent()
                     : over ? theme::token::raisedHover : theme::token::raised;
     theme::drawChromeSurface (g, bounds, 6.0f, fill);
-    if (hasKeyboardFocus (true) && ! isPlayControl)
-    {
-        g.setColour (theme::accent().withAlpha (0.7f));
-        g.drawRoundedRectangle (bounds.expanded (1.0f), 6.5f, 1.0f);
-    }
 
     const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
-                              : isPlayControl ? theme::panel()
-                              : over || down ? theme::text() : theme::textDim();
-    if (const auto* drawable = icons::get (icon, iconColour, 20))
-        drawable->drawWithin (g, bounds.reduced (isPlayControl ? 8.0f : 6.0f),
+                              : isPlayControl ? theme::emerald()
+                              : theme::text();
+    if (const auto* drawable = icons::get (icon, iconColour, 24))
+        drawable->drawWithin (g, bounds.withSizeKeepingCentre (24.0f, 24.0f),
                               juce::RectanglePlacement::centred, 1.0f);
 }
 
@@ -44,37 +45,26 @@ void IconToggleButton::paintButton (juce::Graphics& g, bool over, bool down)
     const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     const bool active = getToggleState();
     const bool isRecordControl = icon == icons::Icon::Record;
+    const auto activeColour = isRecordControl ? theme::recording() : toolbarActiveColour();
     const auto fill = ! isEnabled() ? theme::token::raised.darker (0.08f)
                     : down ? theme::pressed()
-                    : active ? theme::token::raised.interpolatedWith (
-                          isRecordControl ? theme::recording() : theme::accent(), 0.24f)
+                    : active ? theme::token::raised.interpolatedWith (activeColour, 0.10f)
                     : over ? theme::token::raisedHover : theme::token::raised;
     theme::drawChromeSurface (g, bounds, 6.0f, fill);
-    if (hasKeyboardFocus (true))
+    if (active && isEnabled())
     {
-        g.setColour ((isRecordControl && active ? theme::recording() : theme::accent())
-                         .withAlpha (0.7f));
-        g.drawRoundedRectangle (bounds.expanded (1.0f), 6.5f, 1.0f);
+        g.setColour (activeColour.withAlpha (0.82f));
+        const float indicatorWidth = std::min (18.0f, bounds.getWidth() * 0.56f);
+        g.fillRoundedRectangle (
+            bounds.withSizeKeepingCentre (indicatorWidth, 2.0f)
+                  .withY (bounds.getBottom() - 3.0f),
+            1.0f);
     }
-
     const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
         : isRecordControl ? theme::recording()
-        : active ? theme::accent()
-        : over || down ? theme::text() : theme::textDim();
-    if (isRecordControl)
-    {
-        const float diameter = std::min (bounds.getWidth(), bounds.getHeight()) * 0.42f;
-        g.setColour (iconColour);
-        g.fillEllipse (bounds.withSizeKeepingCentre (diameter, diameter));
-    }
-    else if (icon == icons::Icon::Stop)
-    {
-        const float side = std::min (bounds.getWidth(), bounds.getHeight()) * 0.34f;
-        g.setColour (iconColour);
-        g.fillRoundedRectangle (bounds.withSizeKeepingCentre (side, side), side * 0.12f);
-    }
-    else if (const auto* drawable = icons::get (icon, iconColour, 20))
-        drawable->drawWithin (g, bounds.reduced (6.0f),
+        : theme::text();
+    if (const auto* drawable = icons::get (icon, iconColour, 24))
+        drawable->drawWithin (g, bounds.withSizeKeepingCentre (24.0f, 24.0f),
                               juce::RectanglePlacement::centred, 1.0f);
 }
 
@@ -103,7 +93,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     metronomeButton.setTooltip ("Metronome: toggle and adjust click volume");
     metronomeButton.setClickingTogglesState (true);
     metronomeButton.setToggleState (graph.isMetronomeEnabled(), juce::dontSendNotification);
-    metronomeButton.setColour (juce::TextButton::buttonOnColourId, theme::accent());
+    metronomeButton.setColour (juce::TextButton::buttonOnColourId, toolbarActiveColour());
     metronomeButton.setColour (juce::TextButton::textColourOnId, theme::text());
     metronomeButton.onClick = [this] { graph.setMetronomeEnabled (metronomeButton.getToggleState()); };
     metronomeVolumeSlider.setName ("Metronome Volume");
@@ -112,8 +102,8 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     metronomeVolumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     metronomeVolumeSlider.setRange (0.0, 1.0, 0.01);
     metronomeVolumeSlider.setValue (graph.getMetronomeGain(), juce::dontSendNotification);
-    metronomeVolumeSlider.setColour (juce::Slider::thumbColourId, theme::accent());
-    metronomeVolumeSlider.setColour (juce::Slider::trackColourId, theme::border());
+    metronomeVolumeSlider.setColour (juce::Slider::thumbColourId, toolbarActiveColour());
+    metronomeVolumeSlider.setColour (juce::Slider::trackColourId, theme::token::divider);
     metronomeVolumeSlider.onValueChange = [this]
     {
         graph.setMetronomeGain (static_cast<float> (metronomeVolumeSlider.getValue()));
@@ -156,7 +146,8 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     countInSelector.setTooltip ("Count-in before recording: choose 0, 1, 2, 3, 4, or 8 beats");
     countInSelector.setColour (juce::ComboBox::backgroundColourId, theme::control());
     countInSelector.setColour (juce::ComboBox::textColourId, theme::text());
-    countInSelector.setColour (juce::ComboBox::outlineColourId, theme::controlBorder());
+    countInSelector.setColour (juce::ComboBox::outlineColourId,
+                               juce::Colours::transparentBlack);
     countInSelector.onChange = [this]
     {
         const int selectedId = countInSelector.getSelectedId();
@@ -266,7 +257,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     bpmLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     bpmLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     bpmLabel.setColour (juce::Label::textColourId, theme::text());
-    bpmLabel.setFont (theme::monoFontOptions (13.0f, juce::Font::bold));
+    bpmLabel.setFont (theme::fontOptions (13.0f, juce::Font::bold));
     bpmLabel.onEditorShow = [this]
     {
         if (auto* editor = bpmLabel.getCurrentTextEditor())
@@ -295,9 +286,9 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     positionLabel.setTooltip ("Current position in project time (hours:minutes:seconds:frames)");
     positionLabel.setJustificationType (juce::Justification::centred);
     positionLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
-    positionLabel.setColour (juce::Label::outlineColourId, theme::token::divider);
+    positionLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     positionLabel.setColour (juce::Label::textColourId, theme::text());
-    positionLabel.setFont (theme::monoFontOptions (18.0f, juce::Font::bold));
+    positionLabel.setFont (theme::monoFontOptions (14.0f, juce::Font::bold));
 
     startTimerHz (30);
     timerCallback();
@@ -578,8 +569,6 @@ void TransportBar::paint (juce::Graphics& g)
         const auto display = bpmDisplayBounds.toFloat();
         g.setColour (theme::token::lcd);
         g.fillRoundedRectangle (display, 4.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (display.reduced (0.5f), 4.0f, 1.0f);
     }
 
     if (! cpuMeterBounds.isEmpty())
@@ -589,7 +578,7 @@ void TransportBar::paint (juce::Graphics& g)
                              .withY (meter.getBottom() - 5.0f).withHeight (3.0f);
         const auto loadColour = displayedCpuAverage >= 1.0 ? theme::recording()
                                : displayedCpuAverage >= 0.75 ? theme::warning()
-                                                             : theme::accent();
+                                                             : theme::emerald();
 
         g.setColour (theme::control());
         g.fillRoundedRectangle (meter, 4.0f);
@@ -628,8 +617,6 @@ void TransportBar::paint (juce::Graphics& g)
         drawSeparator (cpuMeterBounds.getRight() + 6);
     drawSeparator (followButton.getX() - 4);
 
-    g.setColour (theme::border());
-    g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
 }
 
 void TransportBar::resized()
@@ -644,19 +631,19 @@ void TransportBar::resized()
     area.removeFromLeft (12);
     startButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (6);
-    playButton.setBounds (area.removeFromLeft (44));
+    playButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (6);
     recordButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (4);
     countInSelector.setBounds (area.removeFromLeft (78).reduced (0, 7));
     area.removeFromLeft (4);
-    stopButton.setBounds (area.removeFromLeft (44));
+    stopButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (4);
     endButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (12);
-    loopButton.setBounds (area.removeFromLeft (56));
+    loopButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (6);
-    metronomeButton.setBounds (area.removeFromLeft (88));
+    metronomeButton.setBounds (area.removeFromLeft (40));
     area.removeFromLeft (6);
     metronomeVolumeSlider.setBounds (area.removeFromLeft (68).reduced (0, 8));
     area.removeFromLeft (12);

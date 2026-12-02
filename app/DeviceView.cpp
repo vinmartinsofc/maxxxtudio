@@ -23,11 +23,6 @@ class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
                             : isMouseOver ? theme::hover() : theme::control();
             g.setColour (fill);
             g.fillRoundedRectangle (bounds, 5.0f);
-            if (hasKeyboardFocus (true))
-            {
-                g.setColour (theme::textTertiary().withAlpha (0.65f));
-                g.drawRoundedRectangle (bounds.expanded (1.0f), 5.5f, 1.0f);
-            }
             if (const auto* drawable = icons::get (
                     icon, isMouseOver || isButtonDown ? theme::text() :
                     active ? theme::accent() : theme::textDim(), 18))
@@ -264,11 +259,6 @@ public:
         {
             g.setColour (hovered ? theme::border().brighter (0.45f)
                                  : theme::border().brighter (0.25f));
-            g.drawRoundedRectangle (r, 6.0f, 1.0f);
-        }
-        else
-        {
-            g.setColour (theme::border());
             g.drawRoundedRectangle (r, 6.0f, 1.0f);
         }
     }
@@ -742,14 +732,7 @@ void DeviceView::paint (juce::Graphics& g)
             ++last;
 
         const float left = static_cast<float> (boxes[i]->getX() - 4);
-        const float right = static_cast<float> (boxes[last]->getRight() + 4);
-        const auto frame = juce::Rectangle<float> (left, 2.0f, right - left,
-                                                   static_cast<float> (std::max (1, getHeight() - 4)));
-        g.setColour (theme::border().brighter (0.25f));
-        g.drawRoundedRectangle (frame, 8.0f, 1.0f);
         const auto label = juce::Rectangle<float> (left + 8.0f, 2.0f, 38.0f, 14.0f);
-        g.setColour (theme::panel());
-        g.fillRect (label);
         g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
         g.drawText ("Rack", label.toNearestInt(), juce::Justification::centred, true);

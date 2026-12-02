@@ -108,12 +108,6 @@ inline void drawChromeSurface (juce::Graphics& g, juce::Rectangle<float> bounds,
                                    fill.darker (0.035f), bounds.getX(), bounds.getBottom(), false);
     g.setGradientFill (gradient);
     g.fillPath (surface);
-
-    g.setColour (juce::Colours::white.withAlpha (0.025f));
-    g.drawLine (bounds.getX() + radius, bounds.getY() + 0.5f,
-                bounds.getRight() - radius, bounds.getY() + 0.5f, 0.7f);
-    g.setColour (border().withAlpha (0.78f));
-    g.drawRoundedRectangle (bounds, radius, 1.0f);
 }
 
 inline float meterAmount (float gain)
@@ -167,9 +161,5 @@ inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> bounds,
             : control().brighter (0.12f));
         g.fillRoundedRectangle (segment, radius);
     }
-
-    const float radius = std::min (2.0f, std::min (bounds.getWidth(), bounds.getHeight()) * 0.5f);
-    g.setColour (border().withAlpha (0.78f));
-    g.drawRoundedRectangle (bounds, radius, 0.8f);
 }
 }

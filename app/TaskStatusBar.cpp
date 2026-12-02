@@ -34,8 +34,6 @@ TaskStatusBar::~TaskStatusBar()
 void TaskStatusBar::paint (juce::Graphics& g)
 {
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
-    g.setColour (theme::border());
-    g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 
     if (currentTask.has_value() && currentTask->progress >= 0.0)
     {

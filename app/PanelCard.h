@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Icons.h"
 #include "Theme.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <optional>
 
 class PanelCard : public juce::Component
 {
@@ -29,11 +31,13 @@ public:
     ~PanelCard() override { backgroundTimer.stop(); }
 
     void setHeader (juce::String title, juce::String subtitle = {},
-                    juce::Component* trailingComponent = nullptr)
+                    juce::Component* trailingComponent = nullptr,
+                    std::optional<icons::Icon> leadingIcon = {})
     {
         headerTitle = std::move (title);
         headerSubtitle = std::move (subtitle);
         headerSlot = trailingComponent;
+        headerIcon = leadingIcon;
         layoutHeaderSlot();
         repaint();
     }
@@ -104,11 +108,6 @@ private:
                                        bounds.getBottom(), false);
         g.setGradientFill (gradient);
         g.fillPath (surface);
-        g.setColour (juce::Colours::white.withAlpha (0.025f));
-        g.drawLine (bounds.getX() + theme::cardRadius, bounds.getY() + 0.5f,
-                    bounds.getRight() - theme::cardRadius, bounds.getY() + 0.5f, 0.7f);
-        g.setColour (theme::border().withAlpha (0.78f));
-        g.drawRoundedRectangle (bounds.reduced (0.5f), theme::cardRadius, 1.0f);
     }
 
     void rebuildBackground()
@@ -134,6 +133,13 @@ private:
 
         auto bounds = getLocalBounds().reduced (10, 7).toFloat();
         const float titleHeight = headerSubtitle.isEmpty() ? 18.0f : 15.0f;
+        if (headerIcon)
+        {
+            if (const auto* drawable = icons::get (*headerIcon, theme::textDim(), 14))
+                drawable->drawWithin (g, bounds.withSizeKeepingCentre (14.0f, 14.0f),
+                                      juce::RectanglePlacement::centred, 1.0f);
+            bounds.removeFromLeft (19.0f);
+        }
         g.setColour (theme::text());
         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
         g.drawText (headerTitle, bounds.removeFromTop (titleHeight),
@@ -160,6 +166,7 @@ private:
     juce::Image background;
     bool backgroundValid = false;
     juce::String headerTitle, headerSubtitle;
+    std::optional<icons::Icon> headerIcon;
     juce::Component::SafePointer<juce::Component> headerSlot;
     juce::Colour accentLineColour;
 };

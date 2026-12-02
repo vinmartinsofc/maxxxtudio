@@ -311,7 +311,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     search.setTextToShowWhenEmpty ("Search (name or vendor)", theme::textDim());
     search.setColour (juce::TextEditor::backgroundColourId, theme::control());
     search.setColour (juce::TextEditor::textColourId, theme::text());
-    search.setColour (juce::TextEditor::outlineColourId, theme::border());
+    search.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     search.onTextChange = [this] { refresh(); };
     search.addKeyListener (this);
     addAndMakeVisible (search);
@@ -951,8 +951,6 @@ void BrowserPanel::savePluginFavorites()
 void BrowserPanel::paint (juce::Graphics& g)
 {
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
-    g.setColour (theme::border());
-    g.drawVerticalLine (0, 0.0f, static_cast<float> (getHeight()));
 }
 
 void BrowserPanel::resized()

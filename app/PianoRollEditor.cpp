@@ -1180,9 +1180,6 @@ void PianoRollOverview::paint (juce::Graphics& g)
         g.drawRect (visible, 1.0f);
     }
 
-    g.setColour (theme::border());
-    g.drawRect (getLocalBounds(), 1);
-
     if (hovered)
     {
         const auto button = juce::Rectangle<float> (static_cast<float> (getWidth() - 28), 1.0f,
@@ -1320,9 +1317,6 @@ void VelocityLane::paint (juce::Graphics& g)
 {
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
     const auto clipBox = g.getClipBounds();
-
-    g.setColour (theme::border());
-    g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 
     for (const auto& n : model.clip().notes())
     {
@@ -1507,16 +1501,6 @@ PianoRollEditor::~PianoRollEditor()
 void PianoRollEditor::paint (juce::Graphics& g)
 {
     g.fillAll (theme::panel());
-}
-
-void PianoRollEditor::paintOverChildren (juce::Graphics& g)
-{
-    if (grid.hasKeyboardFocus (false))               // Focus ring (keyboard navigation).
-    {
-        g.setColour (theme::textTertiary().withAlpha (0.65f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f),
-                                theme::cardRadius, 1.0f);
-    }
 }
 
 void PianoRollEditor::zoomHorizontal (double factor)

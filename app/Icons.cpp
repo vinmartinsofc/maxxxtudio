@@ -12,7 +12,7 @@ namespace icons
 {
 namespace
 {
-constexpr std::array<const char*, 40> resourceNames
+constexpr std::array<const char*, 44> resourceNames
 {
     "play_svg", "pause_svg", "stop_svg", "record_svg", "rewind_svg", "fastforward_svg",
     "loop_svg", "metronome_svg", "pointer_svg", "pencil_svg", "eraser_svg", "cut_svg",
@@ -20,7 +20,8 @@ constexpr std::array<const char*, 40> resourceNames
     "mute_svg", "pan_svg", "levelmeter_svg", "automation_svg", "keyboard_svg", "waveform_svg",
     "fadein_svg", "fadeout_svg", "resize_svg", "computerkeyboard_svg", "pianoroll_svg",
     "openwindow_svg", "power_svg", "close_svg", "folder_svg", "settings_svg",
-    "audiofile_svg", "favorites_svg", "plugins_svg", "vst_svg", "cpu_svg", "follow_svg"
+    "audiofile_svg", "favorites_svg", "plugins_svg", "vst_svg", "cpu_svg", "follow_svg",
+    "zoomin_svg", "zoomout_svg", "spectrum_svg", "eqcurve_svg"
 };
 
 using CacheKey = std::tuple<Icon, std::uint32_t, int>;

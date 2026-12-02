@@ -38,7 +38,8 @@ public:
         importButton.setButtonText ("Import .agr");
         searchEditor.setTextToShowWhenEmpty ("Search grooves...", theme::textDim());
         searchEditor.setColour (juce::TextEditor::backgroundColourId, theme::panel());
-        searchEditor.setColour (juce::TextEditor::outlineColourId, theme::border());
+        searchEditor.setColour (juce::TextEditor::outlineColourId,
+                                juce::Colours::transparentBlack);
         searchEditor.setColour (juce::TextEditor::textColourId, theme::text());
         searchEditor.onTextChange = [this] { updateSearchResults(); };
         autoPreviewButton.setButtonText ("Auto preview");
@@ -95,7 +96,8 @@ public:
 
         tabs.setTabBarDepth (28);
         tabs.setColour (juce::TabbedComponent::backgroundColourId, theme::background());
-        tabs.setColour (juce::TabbedComponent::outlineColourId, theme::border());
+        tabs.setColour (juce::TabbedComponent::outlineColourId,
+                        juce::Colours::transparentBlack);
 
         importButton.onClick = [this] { importGrooves(); };
         autoPreviewButton.onClick = [this]
@@ -226,7 +228,8 @@ private:
             addAndMakeVisible (listBox);
             listBox.setRowHeight (24);
             listBox.setColour (juce::ListBox::backgroundColourId, theme::panel());
-            listBox.setColour (juce::ListBox::outlineColourId, theme::border());
+            listBox.setColour (juce::ListBox::outlineColourId,
+                               juce::Colours::transparentBlack);
             setSearchQuery ({});
         }
 

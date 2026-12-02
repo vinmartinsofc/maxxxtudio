@@ -285,7 +285,8 @@ public:
                         juce::dontSendNotification);
                     control->choice->setColour (juce::ComboBox::backgroundColourId, theme::control());
                     control->choice->setColour (juce::ComboBox::textColourId, theme::text());
-                    control->choice->setColour (juce::ComboBox::outlineColourId, theme::border());
+                    control->choice->setColour (juce::ComboBox::outlineColourId,
+                                                juce::Colours::transparentBlack);
                     control->choice->onChange = [parameter, choice = control->choice.get(), count]
                     {
                         parameter->beginChangeGesture();
@@ -363,8 +364,6 @@ public:
         visual.setHeight (100);
         g.setColour (theme::control());
         g.fillRoundedRectangle (visual.toFloat(), 6.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (visual.toFloat(), 6.0f, 1.0f);
         drawPanVisualization (g, visual.reduced (12, 8));
     }
 
@@ -1231,8 +1230,6 @@ private:
         const auto panel = bounds.toFloat();
         g.setColour (theme::panelLight());
         g.fillRoundedRectangle (panel, 7.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (panel, 7.0f, 1.0f);
     }
 
     juce::String peakHoldText() const
@@ -1422,7 +1419,6 @@ private:
                 curve.lineTo (point);
         }
         g.setColour (theme::accent().withAlpha (0.25f));
-        g.drawRoundedRectangle (graph.toFloat(), 3.0f, 1.0f);
         g.setColour (theme::accent());
         g.strokePath (curve, juce::PathStrokeType (2.5f));
 
@@ -1545,7 +1541,8 @@ public:
         };
         channelMode.setColour (juce::ComboBox::backgroundColourId, theme::control());
         channelMode.setColour (juce::ComboBox::textColourId, theme::text());
-        channelMode.setColour (juce::ComboBox::outlineColourId, theme::border());
+        channelMode.setColour (juce::ComboBox::outlineColourId,
+                               juce::Colours::transparentBlack);
         addAndMakeVisible (channelMode);
 
         analyzerMode.addItem ("Analyzer: Pre", 1);
@@ -1561,7 +1558,8 @@ public:
         };
         analyzerMode.setColour (juce::ComboBox::backgroundColourId, theme::control());
         analyzerMode.setColour (juce::ComboBox::textColourId, theme::text());
-        analyzerMode.setColour (juce::ComboBox::outlineColourId, theme::border());
+        analyzerMode.setColour (juce::ComboBox::outlineColourId,
+                                juce::Colours::transparentBlack);
         addAndMakeVisible (analyzerMode);
 
         resetAnalyzerButton.setButtonText ("Reset");
@@ -2035,8 +2033,6 @@ private:
     {
         g.setColour (theme::control());
         g.fillRoundedRectangle (graph, 5.0f);
-        g.setColour (theme::border());
-        g.drawRoundedRectangle (graph, 5.0f, 1.0f);
 
         constexpr std::array<double, 10> frequencies {
             20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0

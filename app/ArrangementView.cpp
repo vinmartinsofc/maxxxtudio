@@ -4770,8 +4770,6 @@ public:
     {
         theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f,
                                   theme::panelLight().darker (0.12f));
-        g.setColour (theme::border());
-        g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 
         const double pixelsPerSecond = owner.pixelsPerBeat * owner.bpm / 60.0;
         if (pixelsPerSecond <= 0.0)
@@ -5812,9 +5810,6 @@ public:
                          : theme::accent());
         g.fillRect (0, 0, 3, getHeight());
 
-        g.setColour (theme::token::trackDivider);
-        g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
-
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
         if (! collapsed)
         {
@@ -6081,8 +6076,6 @@ public:
         g.setColour (juce::Colours::white.withAlpha (0.85f));
         g.drawVerticalLine (static_cast<int> (playheadX), 1.0f,
                             static_cast<float> (bounds.getBottom() - 1));
-        g.setColour (theme::border());
-        g.drawRect (bounds);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -7137,14 +7130,6 @@ void ArrangementView::timerCallback()
 void ArrangementView::paint (juce::Graphics& g)
 {
     juce::ignoreUnused (g);
-}
-
-void ArrangementView::paintOverChildren (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (theme::border());
-    g.drawRoundedRectangle (bounds, 8.0f, 1.0f);
-
 }
 
 void ArrangementView::resized()

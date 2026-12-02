@@ -62,12 +62,6 @@ public:
             : style == ButtonStyle::Primary && ! isButtonDown ? theme::text()
             : style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
                 ? theme::textDim() : theme::text();
-        if (hasKeyboardFocus (true))
-        {
-            g.setColour (theme::accent().withAlpha (0.85f));
-            g.drawRoundedRectangle (bounds.expanded (1.0f), 7.0f, 1.0f);
-        }
-
         g.setColour (textColour);
         g.setFont (theme::fontOptions (14.0f, style == ButtonStyle::Primary
                                                  ? juce::Font::bold : juce::Font::plain));
@@ -184,8 +178,6 @@ void AppModalDialog::paint (juce::Graphics& g)
     const auto panel = dialogBounds.toFloat();
     g.setColour (theme::panel());
     g.fillRoundedRectangle (panel, 8.0f);
-    g.setColour (theme::accent());
-    g.drawRoundedRectangle (panel, 8.0f, 1.5f);
 
     if (icon != Icon::None)
     {
