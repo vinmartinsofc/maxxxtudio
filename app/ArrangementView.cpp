@@ -201,6 +201,15 @@ juce::Colour ArrangementView::colourFor (const roll::Track& track)
                              : juce::Colour (static_cast<juce::uint32> (track.colour));
 }
 
+juce::String ArrangementView::displayNameFor (const roll::Track& track)
+{
+    const auto typeName = track.type == roll::TrackType::Audio ? "AUDIO"
+                        : track.type == roll::TrackType::Group ? "GROUP" : "MIDI";
+    const juce::String generatedName = juce::String (track.id) + " " + typeName;
+    const juce::String storedName (track.name);
+    return storedName == generatedName ? juce::String (typeName) : storedName;
+}
+
 // ============================================================ Lanes (clips)
 
 class ArrangementView::Lanes : public juce::Component, public juce::DragAndDropTarget,
@@ -451,7 +460,7 @@ public:
             g.fillRect (cb.getX(), y, cb.getWidth(), height);
             if (project.isTrackSelected (project.tracks[i]->id))
             {
-                g.setColour (theme::accent().withAlpha (0.10f));
+                g.setColour (colourFor (*project.tracks[i]).withAlpha (0.10f));
                 g.fillRect (cb.getX(), y, cb.getWidth(), height);
             }
             g.setColour (theme::token::trackDivider);
@@ -4846,7 +4855,7 @@ public:
             }
         };
 
-        name.setText (juce::String (t->name), juce::dontSendNotification);
+        name.setText (ArrangementView::displayNameFor (*t), juce::dontSendNotification);
         name.setEditable (false, true, false);
         name.setColour (juce::Label::textColourId, theme::text());
         name.setFont (theme::fontOptions (14.5f, juce::Font::bold));

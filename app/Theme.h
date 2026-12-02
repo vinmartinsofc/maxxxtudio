@@ -136,7 +136,8 @@ inline juce::Colour meterColour (float amount, bool overZeroDb = false)
 }
 
 inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> bounds,
-                       float amount, bool vertical = false)
+                       float amount, bool vertical = false,
+                       bool showInactiveSegments = true)
 {
     if (bounds.isEmpty())
         return;
@@ -166,6 +167,8 @@ inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> bounds,
             1.5f, std::min (segment.getWidth(), segment.getHeight()) * 0.5f);
         const float level = (static_cast<float> (index) + 0.5f)
                           / static_cast<float> (segmentCount);
+        if (index >= activeSegments && ! showInactiveSegments)
+            continue;
         g.setColour (index < activeSegments
             ? meterColour (level, overZeroDb && index == segmentCount - 1)
             : control().brighter (0.12f));

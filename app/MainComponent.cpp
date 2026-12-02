@@ -728,7 +728,8 @@ class MainComponent::MixerView final : public juce::Component
             if (track == nullptr)
                 return;
 
-            name.setText (master ? "MASTER" : track->name, juce::dontSendNotification);
+            name.setText (master ? "MASTER" : ArrangementView::displayNameFor (*track),
+                          juce::dontSendNotification);
             channelColour = ArrangementView::colourFor (*track);
             volume.setTrackColour (channelColour);
             pan.setTrackColour (channelColour);
@@ -764,9 +765,9 @@ class MainComponent::MixerView final : public juce::Component
             const float meterHeight = std::max (1.0f, static_cast<float> (getHeight()) - meterY - 24.0f);
             const float meterX = static_cast<float> (getWidth()) - 17.0f;
             theme::drawMeter (g, { meterX, meterY, 5.0f, meterHeight },
-                              theme::meterAmount (leftLevel), true);
+                              theme::meterAmount (leftLevel), true, false);
             theme::drawMeter (g, { meterX + 7.0f, meterY, 5.0f, meterHeight },
-                              theme::meterAmount (rightLevel), true);
+                              theme::meterAmount (rightLevel), true, false);
             g.setColour (theme::textDim());
             g.setFont (theme::fontOptions (7.5f));
             g.drawText ("L", static_cast<int> (meterX), getHeight() - 17, 5, 12,
@@ -778,27 +779,30 @@ class MainComponent::MixerView final : public juce::Component
         void resized() override
         {
             PanelCard::resized();
+            const bool compact = getHeight() < 210;
             auto area = getLocalBounds().reduced (5);
-            name.setBounds (area.removeFromTop (20));
-            panLabel.setBounds (area.removeFromTop (13));
-            pan.setBounds (area.removeFromTop (32).withSizeKeepingCentre (34, 32));
+            name.setBounds (area.removeFromTop (compact ? 18 : 20));
+            panLabel.setBounds (area.removeFromTop (compact ? 11 : 13));
+            const int panSize = compact ? 24 : 32;
+            pan.setBounds (area.removeFromTop (panSize)
+                               .withSizeKeepingCentre (panSize, panSize));
             if (! master)
             {
-                auto buttons = area.removeFromTop (22);
+                auto buttons = area.removeFromTop (compact ? 20 : 22);
                 mute.setBounds (buttons.removeFromLeft (31));
                 buttons.removeFromLeft (4);
                 solo.setBounds (buttons.removeFromLeft (31));
-                area.removeFromTop (5);
+                area.removeFromTop (compact ? 3 : 5);
             }
             else
             {
                 mute.setBounds ({});
                 solo.setBounds ({});
             }
-            const int faderBottom = getHeight() - 22;
-            volumeDb.setBounds (0, faderBottom, getWidth() - 20, 17);
+            const int faderBottom = getHeight() - (compact ? 20 : 22);
+            volumeDb.setBounds (0, faderBottom, getWidth() - 20, compact ? 15 : 17);
             volume.setBounds (3, area.getY(), std::max (1, getWidth() - 30),
-                              std::max (1, faderBottom - area.getY() - 4));
+                              std::max (1, faderBottom - area.getY()));
         }
 
     private:

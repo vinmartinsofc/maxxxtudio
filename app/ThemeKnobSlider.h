@@ -56,7 +56,7 @@ private:
 
     juce::Colour trackColour;
     juce::Image scaleCache;
-    juce::Colour cachedTrackColour, cachedSurfaceColour, cachedBorderColour, cachedTextColour;
+    juce::Colour cachedTrackColour, cachedSurfaceColour, cachedBorderColour;
 };
 
 class MixerPanSlider final : public juce::Slider

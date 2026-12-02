@@ -49,7 +49,7 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
         else if (buttonDown)
             fill = theme::pressed();
         else if (active && ! semanticControl)
-            fill = theme::accent().withAlpha (0.10f);
+            fill = theme::accent().withAlpha (0.08f);
         else if (mouseOver)
             fill = theme::hover();
         else
@@ -78,15 +78,17 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
             iconColour = iconColour.brighter (0.18f);
     }
     else if (active)
-        iconColour = theme::accent();
+        iconColour = theme::text();
     else if (mouseOver || buttonDown)
         iconColour = theme::text();
 
     const auto iconBounds = bounds.withSizeKeepingCentre (
         static_cast<float> (theme::toolbarIconSize),
         static_cast<float> (theme::toolbarIconSize));
-    icons::draw (graphics, icon, iconBounds, iconColour,
-                 enabled ? theme::accent() : theme::textTertiary(), active && enabled);
+    const auto iconAccent = enabled && active
+        ? theme::accent().withAlpha (0.72f)
+        : enabled ? theme::accent() : theme::textTertiary();
+    icons::draw (graphics, icon, iconBounds, iconColour, iconAccent, active && enabled);
 
     if (enabled && active && ! semanticControl)
     {
@@ -95,7 +97,7 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
             bounds.getBottom() - static_cast<float> (theme::toolbarActiveIndicatorHeight) - 2.0f,
             static_cast<float> (theme::toolbarActiveIndicatorWidth),
             static_cast<float> (theme::toolbarActiveIndicatorHeight));
-        graphics.setColour (theme::accent());
+        graphics.setColour (theme::accent().withAlpha (0.72f));
         graphics.fillRoundedRectangle (indicator, 1.0f);
     }
 }

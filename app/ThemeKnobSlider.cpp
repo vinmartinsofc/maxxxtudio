@@ -367,15 +367,13 @@ void MixerFaderSlider::updateScaleCache()
 {
     const auto surfaceColour = theme::control();
     const auto borderColour = theme::border();
-    const auto textColour = theme::textDim();
     const float scale = std::max (0.5f, juce::Component::getApproximateScaleFactorForComponent (this));
     const int imageWidth = std::max (1, juce::roundToInt (static_cast<float> (getWidth()) * scale));
     const int imageHeight = std::max (1, juce::roundToInt (static_cast<float> (getHeight()) * scale));
 
     if (scaleCache.isValid() && scaleCache.getWidth() == imageWidth
         && scaleCache.getHeight() == imageHeight && cachedTrackColour == trackColour
-        && cachedSurfaceColour == surfaceColour && cachedBorderColour == borderColour
-        && cachedTextColour == textColour)
+        && cachedSurfaceColour == surfaceColour && cachedBorderColour == borderColour)
         return;
 
     scaleCache = juce::Image (juce::Image::ARGB, imageWidth, imageHeight, true);
@@ -385,7 +383,6 @@ void MixerFaderSlider::updateScaleCache()
     const float width = static_cast<float> (getWidth());
     const float height = static_cast<float> (getHeight());
     const float capHeight = getCapHeight();
-    const float capWidth = std::min (width * 0.42f, capHeight * 1.9f);
     const float centreX = width * 0.68f;
     const float railWidth = std::min (6.0f, std::max (4.0f, width * 0.085f));
     const float top = capHeight * 0.5f;
@@ -398,17 +395,10 @@ void MixerFaderSlider::updateScaleCache()
     cacheGraphics.setColour (borderColour);
     cacheGraphics.drawRoundedRectangle (rail, railWidth * 0.5f, 0.8f);
 
-    constexpr std::array<std::pair<double, const char*>, 5> ticks {{
-        { -48.0, "-48" }, { -24.0, "-24" }, { -12.0, "-12" },
-        { -6.0, "-6" }, { 0.0, "0" }
-    }};
-    const float labelRight = centreX - capWidth * 0.5f - 2.0f;
-    const float labelWidth = std::max (0.0f, labelRight);
+    constexpr std::array<double, 5> tickValues { -48.0, -24.0, -12.0, -6.0, 0.0 };
     const float tickStart = centreX - railWidth * 0.5f - 6.0f;
     const float tickEnd = centreX - railWidth * 0.5f - 1.5f;
-    cacheGraphics.setFont (theme::fontOptions (11.0f));
-    cacheGraphics.setColour (textColour);
-    for (const auto& [decibels, label] : ticks)
+    for (const double decibels : tickValues)
     {
         if (decibels > getMaximum())
             continue;
@@ -417,16 +407,11 @@ void MixerFaderSlider::updateScaleCache()
         const float y = bottom - static_cast<float> (position) * (bottom - top);
         cacheGraphics.setColour (borderColour.brighter (0.18f));
         cacheGraphics.drawHorizontalLine (juce::roundToInt (y), tickStart, tickEnd);
-        cacheGraphics.setColour (textColour);
-        cacheGraphics.drawText (label,
-            juce::Rectangle<float> (0.0f, y - 7.0f, labelWidth, 14.0f),
-            juce::Justification::centredRight, false);
     }
 
     cachedTrackColour = trackColour;
     cachedSurfaceColour = surfaceColour;
     cachedBorderColour = borderColour;
-    cachedTextColour = textColour;
 }
 
 MaxxLookAndFeel::MaxxLookAndFeel()
@@ -690,7 +675,7 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
         const float centreX = static_cast<float> (fader->getWidth()) * 0.68f;
         const float railWidth = std::min (6.0f, std::max (4.0f,
             static_cast<float> (fader->getWidth()) * 0.085f));
-        const float bottom = static_cast<float> (y + height);
+        const float bottom = static_cast<float> (fader->getHeight()) - 1.0f;
         const float fillTop = juce::jlimit (static_cast<float> (y), bottom, sliderPosition);
         const juce::Rectangle<float> rail (centreX - railWidth * 0.5f, fillTop,
                                            railWidth, std::max (0.0f, bottom - fillTop));

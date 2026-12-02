@@ -107,6 +107,7 @@ public:
     void deleteSelectedLocator();
     static juce::Colour colourFor (int trackId);
     static juce::Colour colourFor (const roll::Track&);
+    static juce::String displayNameFor (const roll::Track&);
     juce::TextButton& locatorPreviousControl() noexcept { return locatorPreviousButton; }
     juce::TextButton& locatorSetControl() noexcept { return locatorSetButton; }
     juce::TextButton& locatorNextControl() noexcept { return locatorNextButton; }
