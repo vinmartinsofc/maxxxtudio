@@ -2,6 +2,7 @@
 #include <BinaryData.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -41,6 +42,85 @@ void replaceAll (std::string& text, const std::string& from, const std::string& 
         position += to.size();
     }
 }
+
+juce::Path makeSettingsPath()
+{
+    juce::Path path;
+    constexpr auto centre = 12.0f;
+    constexpr auto innerRadius = 7.4f;
+    constexpr auto outerRadius = 9.2f;
+    constexpr auto pointsPerTooth = 4;
+    constexpr auto toothCount = 8;
+
+    for (int point = 0; point < pointsPerTooth * toothCount; ++point)
+    {
+        const auto angle = -juce::MathConstants<float>::halfPi
+            + juce::MathConstants<float>::twoPi * static_cast<float> (point)
+                / static_cast<float> (pointsPerTooth * toothCount);
+        const auto step = point % pointsPerTooth;
+        const auto radius = step == 1 || step == 2 ? outerRadius : innerRadius;
+        const juce::Point<float> position (centre + std::cos (angle) * radius,
+                                           centre + std::sin (angle) * radius);
+        if (point == 0)
+            path.startNewSubPath (position);
+        else
+            path.lineTo (position);
+    }
+
+    path.closeSubPath();
+    path.addEllipse (8.5f, 8.5f, 7.0f, 7.0f);
+    return path;
+}
+
+juce::Path makeStarPath()
+{
+    juce::Path path;
+    constexpr auto centre = 12.0f;
+    constexpr auto outerRadius = 9.0f;
+    constexpr auto innerRadius = 4.1f;
+
+    for (int point = 0; point < 10; ++point)
+    {
+        const auto angle = -juce::MathConstants<float>::halfPi
+            + juce::MathConstants<float>::twoPi * static_cast<float> (point) / 10.0f;
+        const auto radius = point % 2 == 0 ? outerRadius : innerRadius;
+        const juce::Point<float> position (centre + std::cos (angle) * radius,
+                                           centre + std::sin (angle) * radius);
+        if (point == 0)
+            path.startNewSubPath (position);
+        else
+            path.lineTo (position);
+    }
+
+    path.closeSubPath();
+    return path;
+}
+
+juce::Path scaleToBounds (juce::Path path, juce::Rectangle<float> bounds)
+{
+    const auto scale = std::min (bounds.getWidth(), bounds.getHeight()) / 24.0f;
+    const auto offsetX = bounds.getCentreX() - 12.0f * scale;
+    const auto offsetY = bounds.getCentreY() - 12.0f * scale;
+    path.applyTransform (juce::AffineTransform::scale (scale).translated (offsetX, offsetY));
+    return path;
+}
+
+void strokeIconPath (juce::Graphics& graphics, const juce::Path& path,
+                     juce::Colour colour, float thickness)
+{
+    graphics.setColour (colour);
+    graphics.strokePath (path, juce::PathStrokeType (
+        thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void fillIconPath (juce::Graphics& graphics, const juce::Path& path, juce::Colour colour,
+                   float edgeThickness)
+{
+    graphics.setColour (colour);
+    graphics.fillPath (path);
+    graphics.strokePath (path, juce::PathStrokeType (
+        edgeThickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 }
 
 const juce::Drawable* get (Icon icon, juce::Colour colour, int size)
@@ -79,5 +159,339 @@ juce::Image appIcon()
 
     auto image = juce::ImageFileFormat::loadFrom (data, static_cast<std::size_t> (dataSize));
     return image;
+}
+
+juce::Path getPath (IconId id)
+{
+    juce::Path path;
+    switch (id)
+    {
+        case IconId::ProjectMenu:
+            path.startNewSubPath (5.5f, 3.5f);
+            path.lineTo (14.5f, 3.5f);
+            path.lineTo (18.5f, 7.5f);
+            path.lineTo (18.5f, 20.5f);
+            path.lineTo (5.5f, 20.5f);
+            path.closeSubPath();
+            path.startNewSubPath (14.5f, 3.5f);
+            path.lineTo (14.5f, 7.5f);
+            path.lineTo (18.5f, 7.5f);
+            path.startNewSubPath (8.0f, 10.5f);
+            path.lineTo (15.5f, 10.5f);
+            path.startNewSubPath (8.0f, 13.5f);
+            path.lineTo (14.0f, 13.5f);
+            path.startNewSubPath (14.0f, 16.0f);
+            path.lineTo (16.0f, 18.0f);
+            path.lineTo (18.0f, 16.0f);
+            break;
+
+        case IconId::Settings:
+            return makeSettingsPath();
+
+        case IconId::Follow:
+            path.startNewSubPath (7.0f, 8.0f);
+            path.lineTo (7.0f, 21.0f);
+            path.startNewSubPath (13.5f, 9.5f);
+            path.lineTo (17.0f, 12.0f);
+            path.lineTo (13.5f, 14.5f);
+            break;
+
+        case IconId::MidiKeyboard:
+            path.addRoundedRectangle (2.5f, 7.0f, 19.0f, 14.0f, 1.8f);
+            for (const auto x : { 7.25f, 12.0f, 16.75f })
+            {
+                path.startNewSubPath (x, 8.0f);
+                path.lineTo (x, 20.0f);
+            }
+            break;
+
+        case IconId::PianoRoll:
+            path.addRoundedRectangle (2.5f, 2.5f, 19.0f, 19.0f, 1.7f);
+            path.startNewSubPath (7.0f, 3.0f);
+            path.lineTo (7.0f, 21.0f);
+            for (const auto y : { 7.0f, 10.5f, 14.0f, 17.5f })
+            {
+                path.startNewSubPath (7.5f, y);
+                path.lineTo (21.0f, y);
+            }
+            break;
+
+        case IconId::Favorites:
+            return makeStarPath();
+
+        case IconId::FileBrowser:
+            path.startNewSubPath (3.0f, 8.0f);
+            path.lineTo (3.0f, 20.5f);
+            path.lineTo (21.0f, 20.5f);
+            path.lineTo (21.0f, 9.0f);
+            path.lineTo (12.0f, 9.0f);
+            path.lineTo (10.0f, 6.0f);
+            path.lineTo (4.0f, 6.0f);
+            path.closeSubPath();
+            path.startNewSubPath (11.0f, 10.5f);
+            path.lineTo (11.0f, 17.5f);
+            path.startNewSubPath (11.0f, 12.5f);
+            path.lineTo (16.0f, 12.5f);
+            path.startNewSubPath (11.0f, 16.0f);
+            path.lineTo (16.0f, 16.0f);
+            break;
+
+        case IconId::VstPlugins:
+            path.addRoundedRectangle (7.0f, 9.0f, 10.0f, 7.0f, 1.7f);
+            path.startNewSubPath (9.5f, 4.0f);
+            path.lineTo (9.5f, 9.0f);
+            path.startNewSubPath (14.5f, 4.0f);
+            path.lineTo (14.5f, 9.0f);
+            path.startNewSubPath (12.0f, 16.0f);
+            path.lineTo (12.0f, 18.0f);
+            path.cubicTo (12.0f, 21.0f, 20.0f, 21.0f, 20.0f, 17.5f);
+            break;
+
+        case IconId::Rewind:
+            path.startNewSubPath (3.5f, 12.0f);
+            path.lineTo (10.5f, 7.0f);
+            path.lineTo (10.5f, 17.0f);
+            path.closeSubPath();
+            path.startNewSubPath (12.5f, 12.0f);
+            path.lineTo (19.5f, 7.0f);
+            path.lineTo (19.5f, 17.0f);
+            path.closeSubPath();
+            break;
+
+        case IconId::Forward:
+            path.startNewSubPath (20.5f, 12.0f);
+            path.lineTo (13.5f, 7.0f);
+            path.lineTo (13.5f, 17.0f);
+            path.closeSubPath();
+            path.startNewSubPath (11.5f, 12.0f);
+            path.lineTo (4.5f, 7.0f);
+            path.lineTo (4.5f, 17.0f);
+            path.closeSubPath();
+            break;
+
+        case IconId::Play:
+            path.startNewSubPath (8.0f, 5.5f);
+            path.lineTo (19.0f, 12.0f);
+            path.lineTo (8.0f, 18.5f);
+            path.closeSubPath();
+            break;
+
+        case IconId::Pause:
+            path.addRoundedRectangle (7.0f, 5.5f, 4.0f, 13.0f, 1.0f);
+            path.addRoundedRectangle (13.0f, 5.5f, 4.0f, 13.0f, 1.0f);
+            break;
+
+        case IconId::Record:
+            path.addEllipse (5.5f, 5.5f, 13.0f, 13.0f);
+            break;
+
+        case IconId::Stop:
+            path.addRoundedRectangle (6.5f, 6.5f, 11.0f, 11.0f, 2.5f);
+            break;
+
+        case IconId::Loop:
+            path.startNewSubPath (4.5f, 11.5f);
+            path.cubicTo (4.5f, 9.0f, 6.5f, 7.0f, 9.0f, 7.0f);
+            path.lineTo (19.5f, 7.0f);
+            path.startNewSubPath (16.5f, 4.0f);
+            path.lineTo (19.5f, 7.0f);
+            path.lineTo (16.5f, 10.0f);
+            path.startNewSubPath (19.5f, 12.5f);
+            path.cubicTo (19.5f, 15.0f, 17.5f, 17.0f, 15.0f, 17.0f);
+            path.lineTo (4.5f, 17.0f);
+            path.startNewSubPath (7.5f, 14.0f);
+            path.lineTo (4.5f, 17.0f);
+            path.lineTo (7.5f, 20.0f);
+            break;
+
+        case IconId::Metronome:
+            path.startNewSubPath (7.5f, 20.5f);
+            path.lineTo (9.8f, 4.5f);
+            path.lineTo (14.2f, 4.5f);
+            path.lineTo (16.5f, 20.5f);
+            path.closeSubPath();
+            path.startNewSubPath (12.0f, 16.5f);
+            path.lineTo (15.5f, 8.0f);
+            break;
+
+        case IconId::Cpu:
+            path.addRoundedRectangle (6.5f, 6.5f, 11.0f, 11.0f, 2.5f);
+            for (const auto y : { 9.5f, 14.5f })
+            {
+                path.startNewSubPath (3.0f, y);
+                path.lineTo (6.5f, y);
+                path.startNewSubPath (17.5f, y);
+                path.lineTo (21.0f, y);
+            }
+            for (const auto x : { 9.5f, 14.5f })
+            {
+                path.startNewSubPath (x, 3.0f);
+                path.lineTo (x, 6.5f);
+                path.startNewSubPath (x, 17.5f);
+                path.lineTo (x, 21.0f);
+            }
+            break;
+
+        case IconId::ChevronDown:
+            path.startNewSubPath (7.0f, 9.5f);
+            path.lineTo (12.0f, 14.5f);
+            path.lineTo (17.0f, 9.5f);
+            break;
+    }
+
+    return path;
+}
+
+void draw (juce::Graphics& graphics, IconId id, juce::Rectangle<float> bounds,
+           juce::Colour stroke, juce::Colour accent, bool active)
+{
+    const auto scale = std::min (bounds.getWidth(), bounds.getHeight()) / 24.0f;
+    if (scale <= 0.0f)
+        return;
+
+    const auto scaled = [] (juce::Path path, float iconScale, juce::Rectangle<float> area)
+    {
+        const auto offsetX = area.getCentreX() - 12.0f * iconScale;
+        const auto offsetY = area.getCentreY() - 12.0f * iconScale;
+        path.applyTransform (juce::AffineTransform::scale (iconScale).translated (offsetX, offsetY));
+        return path;
+    };
+    const auto path = scaled (getPath (id), scale, bounds);
+    const auto lineWidth = 1.75f * scale;
+
+    switch (id)
+    {
+        case IconId::ProjectMenu:
+        case IconId::Settings:
+        case IconId::FileBrowser:
+        case IconId::VstPlugins:
+        case IconId::Loop:
+        case IconId::ChevronDown:
+            strokeIconPath (graphics, path, stroke, lineWidth);
+            if (id == IconId::FileBrowser)
+            {
+                const auto marker = scaled ([] {
+                    juce::Path shape;
+                    shape.addEllipse (9.9f, 11.4f, 2.2f, 2.2f);
+                    shape.addEllipse (14.9f, 11.4f, 2.2f, 2.2f);
+                    shape.addEllipse (14.9f, 14.9f, 2.2f, 2.2f);
+                    return shape;
+                }(), scale, bounds);
+                graphics.setColour (stroke);
+                graphics.fillPath (marker);
+            }
+            break;
+
+        case IconId::Follow:
+        {
+            juce::Path playhead;
+            playhead.startNewSubPath (7.0f, 8.0f);
+            playhead.lineTo (7.0f, 21.0f);
+            strokeIconPath (graphics, scaled (playhead, scale, bounds), stroke, lineWidth);
+
+            juce::Path triangle;
+            triangle.startNewSubPath (7.0f, 3.0f);
+            triangle.lineTo (3.5f, 8.0f);
+            triangle.lineTo (10.5f, 8.0f);
+            triangle.closeSubPath();
+            const auto followColour = active ? accent : stroke;
+            fillIconPath (graphics, scaled (triangle, scale, bounds), followColour, 0.35f * scale);
+
+            juce::Path chevron;
+            chevron.startNewSubPath (13.5f, 9.5f);
+            chevron.lineTo (17.0f, 12.0f);
+            chevron.lineTo (13.5f, 14.5f);
+            strokeIconPath (graphics, scaled (chevron, scale, bounds), followColour, lineWidth);
+            break;
+        }
+
+        case IconId::MidiKeyboard:
+        {
+            strokeIconPath (graphics, path, stroke, lineWidth);
+            juce::Path blackKeys;
+            blackKeys.addRoundedRectangle (7.6f, 7.3f, 2.2f, 5.8f, 0.65f);
+            blackKeys.addRoundedRectangle (14.3f, 7.3f, 2.2f, 5.8f, 0.65f);
+            graphics.setColour (stroke);
+            graphics.fillPath (scaled (blackKeys, scale, bounds));
+
+            const auto ledCentre = juce::Point<float> (19.0f, 4.0f);
+            if (active)
+            {
+                juce::Path halo;
+                halo.addEllipse (ledCentre.x - 2.2f, ledCentre.y - 2.2f, 4.4f, 4.4f);
+                graphics.setColour (accent.withAlpha (0.18f));
+                graphics.fillPath (scaled (halo, scale, bounds));
+            }
+            juce::Path led;
+            led.addEllipse (ledCentre.x - 1.0f, ledCentre.y - 1.0f, 2.0f, 2.0f);
+            graphics.setColour (active ? accent : stroke);
+            graphics.fillPath (scaled (led, scale, bounds));
+            break;
+        }
+
+        case IconId::PianoRoll:
+        {
+            strokeIconPath (graphics, path, stroke, lineWidth);
+            juce::Path notes;
+            notes.addRoundedRectangle (9.0f, 16.2f, 4.0f, 1.8f, 0.55f);
+            notes.addRoundedRectangle (13.4f, 12.7f, 4.5f, 1.8f, 0.55f);
+            notes.addRoundedRectangle (17.4f, 9.2f, 3.0f, 1.8f, 0.55f);
+            graphics.setColour (stroke);
+            graphics.fillPath (scaled (notes, scale, bounds));
+            break;
+        }
+
+        case IconId::Favorites:
+            if (active)
+            {
+                graphics.setColour (accent);
+                graphics.fillPath (path);
+            }
+            else
+            {
+                strokeIconPath (graphics, path, stroke, lineWidth);
+            }
+            break;
+
+        case IconId::Rewind:
+        case IconId::Forward:
+        case IconId::Play:
+        case IconId::Pause:
+        case IconId::Stop:
+            fillIconPath (graphics, path, stroke, 0.35f * scale);
+            break;
+
+        case IconId::Record:
+            if (active)
+            {
+                juce::Path ring;
+                ring.addEllipse (2.5f, 2.5f, 19.0f, 19.0f);
+                strokeIconPath (graphics, scaled (ring, scale, bounds),
+                                stroke.withAlpha (0.45f), 1.5f * scale);
+            }
+            graphics.setColour (stroke);
+            graphics.fillPath (path);
+            break;
+
+        case IconId::Metronome:
+        {
+            strokeIconPath (graphics, path, stroke, lineWidth);
+            juce::Path weight;
+            weight.addEllipse (13.1f, 9.6f, 2.4f, 2.4f);
+            graphics.setColour (stroke);
+            graphics.fillPath (scaled (weight, scale, bounds));
+            break;
+        }
+
+        case IconId::Cpu:
+        {
+            strokeIconPath (graphics, path, stroke, lineWidth);
+            juce::Path core;
+            core.addRoundedRectangle (10.0f, 10.0f, 4.0f, 4.0f, 0.7f);
+            graphics.setColour (stroke);
+            graphics.fillPath (scaled (core, scale, bounds));
+            break;
+        }
+    }
 }
 }

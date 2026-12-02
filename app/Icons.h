@@ -52,6 +52,31 @@ enum class Icon
     EqCurve
 };
 
+enum class IconId
+{
+    ProjectMenu,
+    Settings,
+    Follow,
+    MidiKeyboard,
+    PianoRoll,
+    Favorites,
+    FileBrowser,
+    VstPlugins,
+    Rewind,
+    Forward,
+    Play,
+    Pause,
+    Record,
+    Stop,
+    Loop,
+    Metronome,
+    Cpu,
+    ChevronDown
+};
+
 const juce::Drawable* get (Icon icon, juce::Colour colour, int size = 24);
 juce::Image appIcon();
+juce::Path getPath (IconId id);
+void draw (juce::Graphics&, IconId id, juce::Rectangle<float> bounds,
+           juce::Colour stroke, juce::Colour accent, bool active);
 }

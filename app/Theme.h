@@ -51,6 +51,20 @@ inline constexpr float cardRadius = 8.0f;
 inline constexpr float clipRadius = 4.0f;
 inline constexpr int spacingSmall = 4;
 inline constexpr int spacingLarge = 8;
+inline constexpr int toolbarButtonSize = 40;
+inline constexpr int toolbarIconSize = 20;
+inline constexpr int toolbarActiveIndicatorWidth = 18;
+inline constexpr int toolbarActiveIndicatorHeight = 2;
+inline constexpr int toolbarDisplayHeight = 36;
+inline constexpr int toolbarBpmDisplayWidth = 64;
+inline constexpr int toolbarCpuDisplayWidth = 92;
+inline constexpr int toolbarCountInWidth = 80;
+inline constexpr int toolbarMetronomeSliderWidth = 68;
+inline constexpr float toolbarBpmCaptionFontSize = 11.0f;
+inline constexpr float toolbarBpmFontSize = 14.0f;
+inline constexpr float toolbarClockFontSize = 15.0f;
+inline constexpr float toolbarCpuFontSize = 12.0f;
+inline constexpr float toolbarButtonRadius = 6.0f;
 
 inline juce::FontOptions fontOptions (float size, int style = juce::Font::plain)
 {

@@ -3,34 +3,15 @@
 #include "AudioEngine.h"
 #include "Icons.h"
 #include "Theme.h"
+#include "ToolbarIconButton.h"
 #include <functional>
 
-// Vector button with visual states and an accessible name.
-class IconButton : public juce::Button
+class ToolbarVolumeSliderLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    IconButton (icons::Icon i, const juce::String& name) : juce::Button (name), icon (i)
-    {
-        setTooltip (name);
-    }
-    void setIcon (icons::Icon i);
-    void paintButton (juce::Graphics&, bool over, bool down) override;
-private:
-    icons::Icon icon;
-};
-
-class IconToggleButton : public juce::Button
-{
-public:
-    IconToggleButton (icons::Icon i, const juce::String& name) : juce::Button (name), icon (i)
-    {
-        setTooltip (name);
-    }
-
-    void paintButton (juce::Graphics&, bool over, bool down) override;
-
-private:
-    icons::Icon icon;
+    void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height,
+                           float sliderPosition, float minSliderPosition, float maxSliderPosition,
+                           juce::Slider::SliderStyle, juce::Slider&) override;
 };
 
 // Transport bar: play/pause, stop, loop, BPM, and position (bar.beat.sixteenth).
@@ -38,7 +19,7 @@ class TransportBar : public juce::Component, private juce::Timer
 {
 public:
     explicit TransportBar (SequencerGraph&);
-    ~TransportBar() override { stopTimer(); }
+    ~TransportBar() override;
 
     void togglePlay();
     void stop();
@@ -93,23 +74,24 @@ private:
     void updateCountInDisplay (double remainingBeats);
 
     SequencerGraph& graph;
-    IconButton playButton { icons::Icon::Play, "Play" };
-    IconButton stopButton { icons::Icon::Stop, "Stop" };
-    IconToggleButton recordButton { icons::Icon::Record, "Record" };
+    ToolbarIconButton playButton { icons::IconId::Play, "Play" };
+    ToolbarIconButton stopButton { icons::IconId::Stop, "Stop" };
+    ToolbarIconButton recordButton { icons::IconId::Record, "Record" };
     juce::ComboBox countInSelector;
-    IconButton startButton { icons::Icon::Rewind, "Go to Start" };
-    IconButton endButton { icons::Icon::FastForward, "Go to End" };
-    IconButton projectButton { icons::Icon::Folder, "Project" };
-    IconButton optionsButton { icons::Icon::Settings, "Options" };
-    IconToggleButton metronomeButton { icons::Icon::Metronome, "Metronome" };
+    ToolbarIconButton startButton { icons::IconId::Rewind, "Go to Start" };
+    ToolbarIconButton endButton { icons::IconId::Forward, "Go to End" };
+    ToolbarIconButton projectButton { icons::IconId::ProjectMenu, "Project" };
+    ToolbarIconButton optionsButton { icons::IconId::Settings, "Options" };
+    ToolbarIconButton metronomeButton { icons::IconId::Metronome, "Metronome" };
+    ToolbarVolumeSliderLookAndFeel metronomeVolumeLookAndFeel;
     juce::Slider metronomeVolumeSlider;
-    IconToggleButton loopButton { icons::Icon::Loop, "Loop" };
-    IconToggleButton browserButton { icons::Icon::Vst, "VST Plugins" };
-    IconToggleButton fileBrowserButton { icons::Icon::AudioFile, "Audio" };
-    IconToggleButton favoritesButton { icons::Icon::Favorites, "Favorites" };
-    IconToggleButton pianoRollButton { icons::Icon::PianoRoll, "Piano Roll" },
-                     computerKeyboardButton { icons::Icon::ComputerKeyboard, "Computer MIDI Keyboard" };
-    IconToggleButton followButton { icons::Icon::Follow, "Follow Arrangement" };
+    ToolbarIconButton loopButton { icons::IconId::Loop, "Loop" };
+    ToolbarIconButton browserButton { icons::IconId::VstPlugins, "VST Plugins" };
+    ToolbarIconButton fileBrowserButton { icons::IconId::FileBrowser, "Audio" };
+    ToolbarIconButton favoritesButton { icons::IconId::Favorites, "Favorites" };
+    ToolbarIconButton pianoRollButton { icons::IconId::PianoRoll, "Piano Roll" },
+                      computerKeyboardButton { icons::IconId::MidiKeyboard, "Computer MIDI Keyboard" };
+    ToolbarIconButton followButton { icons::IconId::Follow, "Follow Arrangement" };
     juce::Label bpmLabel, positionLabel, bpmCaption { {}, "BPM" };
     juce::Rectangle<int> bpmDisplayBounds;
     juce::Rectangle<int> cpuMeterBounds;

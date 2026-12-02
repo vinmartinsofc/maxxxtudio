@@ -11,6 +11,8 @@ juce_add_gui_app(MaXXXtudio
     ${MAXXXTUDIO_APP_ICON_ARGS}
     VERSION ${PROJECT_VERSION})
 
+option(MAXXXTUDIO_ICON_PREVIEW "Build the toolbar icon preview window" OFF)
+
 if(WIN32)
     configure_file (MaXXXtudioIcon.rc.in
                     "${CMAKE_CURRENT_BINARY_DIR}/MaXXXtudioIcon.rc" @ONLY)
@@ -72,6 +74,7 @@ target_sources(MaXXXtudio PRIVATE
     PluginScanner.cpp
     BrowserPanel.cpp
     TransportBar.cpp
+    ToolbarIconButton.cpp
     ThemeBackground.cpp
     TaskRegistry.cpp
     ActivityIndicator.cpp
@@ -83,6 +86,11 @@ target_sources(MaXXXtudio PRIVATE
     MidiClipExporter.cpp
     GrooveLibrary.cpp
     GrooveBrowser.cpp)
+
+if(MAXXXTUDIO_ICON_PREVIEW)
+    target_sources(MaXXXtudio PRIVATE IconsPreview.cpp)
+    target_compile_definitions(MaXXXtudio PRIVATE MAXXXTUDIO_ICON_PREVIEW=1)
+endif()
 
 target_compile_definitions(MaXXXtudio PRIVATE
     JUCE_WEB_BROWSER=0

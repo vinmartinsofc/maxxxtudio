@@ -1,5 +1,6 @@
 #include "ThemeKnobSlider.h"
 #include "Theme.h"
+#include "Icons.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -665,16 +666,14 @@ void MaxxLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bo
         static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f);
     theme::drawChromeSurface (g, bounds, 4.0f, down ? theme::pressed() : theme::control());
     const bool highlighted = box.isMouseOverOrDragging();
-    const float centreX = static_cast<float> (buttonX) + static_cast<float> (buttonWidth) * 0.5f;
-    const float centreY = static_cast<float> (buttonY) + static_cast<float> (buttonHeight) * 0.5f;
-    juce::Path chevron;
-    chevron.startNewSubPath (centreX - 4.0f, centreY - 1.5f);
-    chevron.lineTo (centreX, centreY + 2.5f);
-    chevron.lineTo (centreX + 4.0f, centreY - 1.5f);
-    g.setColour (box.isEnabled() && (highlighted || down || box.hasKeyboardFocus (true))
-                     ? theme::cyan() : theme::textDim());
-    g.strokePath (chevron, juce::PathStrokeType (1.5f,
-        juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    const auto chevronColour = ! box.isEnabled() ? theme::textTertiary()
+        : highlighted || down || box.hasKeyboardFocus (true) ? theme::text()
+                                                              : theme::textDim();
+    icons::draw (g, icons::IconId::ChevronDown,
+        juce::Rectangle<float> (static_cast<float> (buttonX) + static_cast<float> (buttonWidth) * 0.5f - 6.0f,
+                                static_cast<float> (buttonY) + static_cast<float> (buttonHeight) * 0.5f - 6.0f,
+                                12.0f, 12.0f),
+        chevronColour, theme::accent(), false);
 }
 
 void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,

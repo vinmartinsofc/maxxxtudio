@@ -10,6 +10,9 @@
 #include "Theme.h"
 #include "ThemeKnobSlider.h"
 #include "WindowPlacement.h"
+#if defined(MAXXXTUDIO_ICON_PREVIEW)
+ #include "IconsPreview.h"
+#endif
 #include <limits>
 
 #if defined(_WIN32)
@@ -87,8 +90,22 @@ public:
         {
             openProjectArgument (commandLine);
         });
+#if defined(MAXXXTUDIO_ICON_PREVIEW)
+        if (commandLine.contains ("--icon-preview"))
+        {
+            iconPreviewWindow = std::make_unique<IconPreviewWindow>();
+            iconPreviewWindow->setVisible (true);
+            iconPreviewWindow->toFront (true);
+        }
+#endif
     }
-    void shutdown() override                       { window.reset(); }
+    void shutdown() override
+    {
+#if defined(MAXXXTUDIO_ICON_PREVIEW)
+        iconPreviewWindow.reset();
+#endif
+        window.reset();
+    }
     void systemRequestedQuit() override
     {
         if (window != nullptr)
@@ -107,6 +124,9 @@ public:
     }
 
 private:
+#if defined(MAXXXTUDIO_ICON_PREVIEW)
+    std::unique_ptr<IconPreviewWindow> iconPreviewWindow;
+#endif
     void openProjectArgument (const juce::String& commandLine)
     {
         juce::StringArray arguments;
