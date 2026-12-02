@@ -9,6 +9,7 @@ class ThemeKnobSlider : public juce::Slider
 public:
     bool bipolar = false;
     double centreValue = std::numeric_limits<double>::quiet_NaN();
+    double rotaryFullScaleValue = std::numeric_limits<double>::quiet_NaN();
 
     void setAccentColour (juce::Colour colour)
     {

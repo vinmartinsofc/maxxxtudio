@@ -52,15 +52,14 @@ public:
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
         const auto fill = isButtonDown ? theme::pressed()
-            : isMouseOver ? theme::hover()
-            : style == ButtonStyle::Primary
-                ? theme::panel().interpolatedWith (theme::accent(), 0.14f)
+            : isMouseOver ? theme::accent()
+            : style == ButtonStyle::Primary ? theme::panel()
             : style == ButtonStyle::Tertiary ? juce::Colours::transparentBlack : theme::panel();
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 6.0f);
 
-        const auto textColour = style == ButtonStyle::Primary
-            ? theme::accent()
+        const auto textColour = isMouseOver && ! isButtonDown ? theme::panel()
+            : style == ButtonStyle::Primary && ! isButtonDown ? theme::text()
             : style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
                 ? theme::textDim() : theme::text();
         if (hasKeyboardFocus (true))

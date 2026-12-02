@@ -140,8 +140,6 @@ private:
     void applyMixers();
     void applyScale();
     void applyLength();
-    void navigatePianoRollLocator (bool forward);
-    void addPianoRollLocatorAtPlayhead();
     void deletePianoRollLocator (int id = -1);
     void onSelectionChanged();
     void showDetail (bool devices);
@@ -211,8 +209,6 @@ private:
                      drawButton { "Draw (B)" }, snapButton { "Snap" }, previewButton { "Preview" },
                      groovesButton { "Grooves..." },
                      zoomHMinus { "H -" }, zoomHPlus { "H +" }, zoomVMinus { "V -" }, zoomVPlus { "V +" };
-    juce::TextButton pianoLocatorPreviousButton { "<" }, pianoLocatorAddButton { "+" },
-                     pianoLocatorNextButton { ">" }, pianoLocatorDeleteButton { "Del" };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     juce::Label gridLabel;
     std::vector<juce::Component*> clipControls;

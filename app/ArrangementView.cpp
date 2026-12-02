@@ -4962,6 +4962,7 @@ public:
         volume.setTooltip (theme::ui ("Track volume; click to enable the mouse wheel."));
         volume.setRange (0.0, 1.5, 0.001);
         volume.bipolar = false;
+        volume.rotaryFullScaleValue = 1.0;
         volume.setValue (t->volume, juce::dontSendNotification);
         volume.setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
         volume.setColour (juce::Slider::rotarySliderOutlineColourId, theme::border().brighter (0.45f));
@@ -5129,11 +5130,12 @@ public:
         const bool sel = project.isTrackSelected (trackId);
         const auto* track = project.track (trackId);
         const bool isGroup = track != nullptr && track->type == roll::TrackType::Group;
-        g.setColour (sel ? theme::panelLight().brighter (0.15f)
+        const auto trackColour = track != nullptr ? colourFor (*track) : colourFor (trackId);
+        g.setColour (sel ? theme::panelLight().interpolatedWith (trackColour, 0.08f)
                          : isGroup ? theme::panelLight().darker (0.12f) : theme::panel());
         g.fillRect (getLocalBounds());
-        g.setColour (track != nullptr ? colourFor (*track) : colourFor (trackId));
-        g.fillRect (0, 0, 3, getHeight());
+        g.setColour (trackColour);
+        g.fillRect (0, 0, sel ? 4 : 3, getHeight());
         if (track != nullptr && track->parentGroupId != 0)
         {
             const int index = project.trackIndex (trackId);
@@ -5570,6 +5572,7 @@ public:
         volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         volume.setRange (-60.0, 6.0, 0.1);
+        volume.rotaryFullScaleValue = 0.0;
         volume.textFromValueFunction = [] (double db)
         {
             if (db <= -59.5) return juce::String ("-inf dB");

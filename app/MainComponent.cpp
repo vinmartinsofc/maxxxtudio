@@ -37,9 +37,14 @@ bool isPianoRollToggleShortcut (const juce::KeyPress& key)
     const bool ctrl = key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown();
     if (! ctrl)
         return false;
-    return key.getTextCharacter() == '`'
-        || key.getKeyCode() == '`'
-        || key.getKeyCode() == 96;
+
+    const auto keyCode = key.getKeyCode();
+    const auto textCharacter = key.getTextCharacter();
+    return textCharacter == '\'' || textCharacter == '"'
+        || textCharacter == '`' || textCharacter == '~'
+        || keyCode == '\'' || keyCode == '"'
+        || keyCode == '`' || keyCode == '~'
+        || keyCode == 192 || keyCode == 222;
 }
 
 juce::File userPreferencesFile()
@@ -1563,9 +1568,7 @@ MainComponent::MainComponent()
 
     clipControls = { &scaleCaption, &lengthCaption, &gridCaption, &zoomCaption, &rootBox, &modeBox, &lengthBox, &scaleButton,
                      &highlightButton, &foldButton, &foldScaleButton, &drawButton, &snapButton, &previewButton, &groovesButton,
-                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &gridLabel, &editor,
-                     &pianoLocatorPreviousButton, &pianoLocatorAddButton, &pianoLocatorNextButton,
-                     &pianoLocatorDeleteButton };
+                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &gridLabel, &editor };
     for (auto* c : clipControls) addAndMakeVisible (c);
 
     for (auto* l : { &scaleCaption, &lengthCaption, &gridCaption, &zoomCaption })
@@ -1692,22 +1695,8 @@ MainComponent::MainComponent()
     // Buttons do not steal keyboard focus (Space still toggles play/pause).
     for (auto* b : { &scaleButton, &highlightButton, &foldButton, &foldScaleButton, &drawButton, &snapButton, &previewButton,
                      &groovesButton,
-                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &clipTab, &deviceTab,
-                     &pianoLocatorPreviousButton, &pianoLocatorAddButton, &pianoLocatorNextButton,
-                     &pianoLocatorDeleteButton })
+                     &zoomHMinus, &zoomHPlus, &zoomVMinus, &zoomVPlus, &clipTab, &deviceTab })
         b->setMouseClickGrabsKeyboardFocus (false);
-    pianoLocatorPreviousButton.setTooltip ("Go to Previous Locator");
-    pianoLocatorAddButton.setTooltip ("Add Locator at Current Position");
-    pianoLocatorNextButton.setTooltip ("Go to Next Locator");
-    pianoLocatorDeleteButton.setTooltip ("Remove the selected locator");
-    pianoLocatorPreviousButton.onClick = [this] { navigatePianoRollLocator (false); };
-    pianoLocatorAddButton.onClick = [this] { addPianoRollLocatorAtPlayhead(); };
-    pianoLocatorNextButton.onClick = [this] { navigatePianoRollLocator (true); };
-    pianoLocatorDeleteButton.onClick = [this] { deletePianoRollLocator(); };
-    pianoLocatorPreviousButton.setEnabled (false);
-    pianoLocatorAddButton.setEnabled (false);
-    pianoLocatorNextButton.setEnabled (false);
-    pianoLocatorDeleteButton.setEnabled (false);
 
     clipTab.setTooltip ("Edit the audio or MIDI selection in the detail panel");
     deviceTab.setTooltip ("Show devices and effects for the selected track");
@@ -3630,15 +3619,6 @@ void MainComponent::resized()
     deviceTab.setBounds (tabs.removeFromLeft (110));
     tabs.removeFromLeft (4);
     mixerTab.setBounds (tabs.removeFromLeft (86));
-    auto locatorButtons = tabs.removeFromRight (128);
-    tabs.removeFromRight (10);
-    pianoLocatorPreviousButton.setBounds (locatorButtons.removeFromLeft (26).reduced (0, 2));
-    locatorButtons.removeFromLeft (4);
-    pianoLocatorAddButton.setBounds (locatorButtons.removeFromLeft (26).reduced (0, 2));
-    locatorButtons.removeFromLeft (4);
-    pianoLocatorNextButton.setBounds (locatorButtons.removeFromLeft (26).reduced (0, 2));
-    locatorButtons.removeFromLeft (4);
-    pianoLocatorDeleteButton.setBounds (locatorButtons.removeFromLeft (36).reduced (0, 2));
     right.removeFromTop (4);
 
     deviceView.setBounds (right);
@@ -6911,94 +6891,6 @@ void MainComponent::applyLength()
     model.sendChangeMessage();
 }
 
-void MainComponent::navigatePianoRollLocator (bool forward)
-{
-    auto* placement = project.selectedClip();
-    if (placement == nullptr)
-        return;
-
-    auto& clip = placement->clip;
-    const auto& markers = clip.pianoRollLocators();
-    if (markers.empty())
-        return;
-
-    const auto seekTo = [this, &clip] (double beat, int selectedId)
-    {
-        clip.selectPianoRollLocator (selectedId);
-        project.sendChangeMessage();
-        if (editor.onSeek)
-            editor.onSeek (beat);
-    };
-    auto it = std::find_if (markers.begin(), markers.end(),
-        [&clip] (const auto& marker) { return marker.id == clip.selectedPianoRollLocatorId(); });
-    if (it != markers.end())
-    {
-        if (forward)
-        {
-            if (++it == markers.end())
-            {
-                seekTo (clip.length(), -1);
-                return;
-            }
-        }
-        else
-        {
-            if (it == markers.begin())
-            {
-                seekTo (0.0, -1);
-                return;
-            }
-            --it;
-        }
-    }
-    else
-    {
-        const double currentBeat = std::clamp (transportPosition - model.clipStartBeats, 0.0, clip.length());
-        if (forward)
-        {
-            it = std::upper_bound (markers.begin(), markers.end(), currentBeat,
-                [] (double beat, const auto& marker) { return beat < marker.beat; });
-            if (it == markers.end())
-            {
-                seekTo (clip.length(), -1);
-                return;
-            }
-        }
-        else
-        {
-            it = std::lower_bound (markers.begin(), markers.end(), currentBeat,
-                [] (const auto& marker, double beat) { return marker.beat < beat; });
-            if (it == markers.begin())
-            {
-                seekTo (0.0, -1);
-                return;
-            }
-            --it;
-        }
-    }
-
-    seekTo (it->beat, it->id);
-}
-
-void MainComponent::addPianoRollLocatorAtPlayhead()
-{
-    auto* placement = project.selectedClip();
-    if (placement == nullptr)
-        return;
-
-    auto& clip = placement->clip;
-    const double localBeat = std::clamp (transportPosition - model.clipStartBeats, 0.0, clip.length());
-    const double snappedBeat = std::clamp (model.snapBeats (localBeat), 0.0, clip.length());
-    const bool alreadyExists = std::any_of (clip.pianoRollLocators().begin(), clip.pianoRollLocators().end(),
-        [snappedBeat] (const auto& marker) { return std::abs (marker.beat - snappedBeat) < 1.0e-9; });
-    if (! alreadyExists)
-        project.beginEdit();
-    clip.addPianoRollLocator (snappedBeat);
-    if (! alreadyExists)
-        project.endEdit();
-    project.sendChangeMessage();
-}
-
 void MainComponent::deletePianoRollLocator (int id)
 {
     auto* placement = project.selectedClip();
@@ -7045,11 +6937,6 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* src)
                 locators.emplace_back (marker.id, marker.beat);
         editor.setLocators (std::move (locators),
                             clip != nullptr ? clip->selectedPianoRollLocatorId() : -1);
-        const bool anyLocators = clip != nullptr && ! clip->pianoRollLocators().empty();
-        pianoLocatorPreviousButton.setEnabled (anyLocators);
-        pianoLocatorNextButton.setEnabled (anyLocators);
-        pianoLocatorDeleteButton.setEnabled (anyLocators);
-        pianoLocatorAddButton.setEnabled (clip != nullptr);
         model.clipStartBeats = project.selectedClip() != nullptr ? project.selectedClip()->start : 0.0;
         if (auto* p = project.selectedClip())
             lengthBox.setSelectedId (static_cast<int> (std::lround (p->clip.length() / 4.0)), juce::dontSendNotification);

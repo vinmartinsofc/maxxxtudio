@@ -73,7 +73,7 @@ protected:
 void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
                     double minimum, double maximum, double value,
                     double centreValue, bool bipolar, bool enabled, bool highlighted,
-                    juce::Colour accentColour)
+                    juce::Colour accentColour, double fullScaleValue)
 {
     const float diameter = std::min (bounds.getWidth(), bounds.getHeight()) - 1.0f;
     if (diameter <= 0.0f || maximum <= minimum)
@@ -123,18 +123,25 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
 
     value = std::clamp (value, minimum, maximum);
     centreValue = std::clamp (centreValue, minimum, maximum);
-    const double proportion = bipolar
+    double proportion = bipolar
         ? value <= centreValue
             ? 0.5 * (value - minimum) / std::max (1.0e-9, centreValue - minimum)
             : 0.5 + 0.5 * (value - centreValue) / std::max (1.0e-9, maximum - centreValue)
         : (value - minimum) / (maximum - minimum);
+    bool overFullScale = false;
+    if (std::isfinite (fullScaleValue) && fullScaleValue > minimum)
+    {
+        overFullScale = value > fullScaleValue;
+        proportion = std::clamp ((value - minimum) / (fullScaleValue - minimum), 0.0, 1.0);
+    }
     const float topAngle = startAngle + static_cast<float> (proportion) * rotaryRange;
     const float arcRadius = radius * 0.857f;
     const float trackThickness = std::max (1.0f, diameter * 0.019f);
     const float activeThickness = std::max (diameter < 32.0f ? 2.0f : 1.5f,
                                             diameter * 0.027f)
                                 * (highlighted && enabled ? 1.3f : 1.0f);
-    const juce::Colour activeColour = enabled
+    const juce::Colour activeColour = enabled && overFullScale ? theme::token::red
+        : enabled
         ? highlighted ? accentColour.brighter (0.12f) : accentColour
         : theme::textTertiary();
 
@@ -527,12 +534,19 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
                     : highlighted ? theme::hover()
                     : segmented ? juce::Colours::transparentBlack : backgroundColour;
     const float radius = theme::controlRadius;
-    g.setColour (fill);
-    g.fillRoundedRectangle (bounds, radius);
+    if (segmented)
+    {
+        g.setColour (fill);
+        g.fillRoundedRectangle (bounds, radius);
+    }
+    else
+    {
+        theme::drawChromeSurface (g, bounds, radius, fill);
+    }
 
     if (button.hasKeyboardFocus (true) && ! segmented)
     {
-        g.setColour (theme::textTertiary().withAlpha (0.65f));
+        g.setColour (theme::accent().withAlpha (0.65f));
         g.drawRoundedRectangle (bounds.expanded (1.5f), radius + 1.5f, 1.5f);
     }
 }
@@ -796,7 +810,7 @@ void MaxxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
                             static_cast<float> (width), static_cast<float> (height) },
                        pan->getMinimum(), pan->getMaximum(), pan->getValue(), 0.0,
                        true, slider.isEnabled(), slider.isMouseOverOrDragging(),
-                       pan->getTrackColour());
+                       pan->getTrackColour(), std::numeric_limits<double>::quiet_NaN());
         return;
     }
 
@@ -804,9 +818,11 @@ void MaxxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
     const double maximum = slider.getMaximum();
     double centreValue = minimum + (maximum - minimum) * 0.5;
     bool bipolar = minimum < 0.0 && maximum > 0.0;
+    double fullScaleValue = std::numeric_limits<double>::quiet_NaN();
     if (const auto* themed = dynamic_cast<const ThemeKnobSlider*> (&slider))
     {
         bipolar = themed->bipolar;
+        fullScaleValue = themed->rotaryFullScaleValue;
         if (std::isfinite (themed->centreValue))
             centreValue = themed->centreValue;
         else if (bipolar)
@@ -817,5 +833,6 @@ void MaxxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
                                               static_cast<float> (width), static_cast<float> (height)),
                    minimum, maximum, slider.getValue(), centreValue, bipolar,
                    slider.isEnabled(), slider.isMouseOverOrDragging(),
-                   slider.findColour (juce::Slider::rotarySliderFillColourId));
+                   slider.findColour (juce::Slider::rotarySliderFillColourId),
+                   fullScaleValue);
 }

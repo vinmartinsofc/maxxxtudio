@@ -17,23 +17,25 @@ void IconButton::setIcon (icons::Icon i)
 
 void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
-    auto r = getLocalBounds().toFloat().reduced (1.0f);
-    const bool active = icon == icons::Icon::Pause;
-    const auto fill = down ? theme::pressed()
-                    : active ? theme::panel().interpolatedWith (theme::accent(), 0.12f)
-                    : over ? theme::hover() : theme::control();
-    g.setColour (fill);
-    g.fillRoundedRectangle (r, 5.0f);
-    if (hasKeyboardFocus (true))
+    const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+    const bool isPlayControl = icon == icons::Icon::Play || icon == icons::Icon::Pause;
+    const auto fill = ! isEnabled() ? theme::token::raised.darker (0.08f)
+                    : down && isPlayControl ? theme::accent().darker (0.12f)
+                    : down ? theme::pressed()
+                    : isPlayControl ? theme::accent()
+                    : over ? theme::token::raisedHover : theme::token::raised;
+    theme::drawChromeSurface (g, bounds, 6.0f, fill);
+    if (hasKeyboardFocus (true) && ! isPlayControl)
     {
-        g.setColour (theme::textTertiary().withAlpha (0.65f));
-        g.drawRoundedRectangle (r.expanded (1.0f), 5.5f, 1.0f);
+        g.setColour (theme::accent().withAlpha (0.7f));
+        g.drawRoundedRectangle (bounds.expanded (1.0f), 6.5f, 1.0f);
     }
 
     const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
-                              : active ? theme::accent() : theme::text();
+                              : isPlayControl ? theme::panel()
+                              : over || down ? theme::text() : theme::textDim();
     if (const auto* drawable = icons::get (icon, iconColour, 20))
-        drawable->drawWithin (g, r.reduced (9.0f, 7.0f),
+        drawable->drawWithin (g, bounds.reduced (isPlayControl ? 8.0f : 6.0f),
                               juce::RectanglePlacement::centred, 1.0f);
 }
 
@@ -42,23 +44,37 @@ void IconToggleButton::paintButton (juce::Graphics& g, bool over, bool down)
     const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     const bool active = getToggleState();
     const bool isRecordControl = icon == icons::Icon::Record;
-    const auto fill = active && isRecordControl ? theme::recording().withAlpha (0.18f)
+    const auto fill = ! isEnabled() ? theme::token::raised.darker (0.08f)
                     : down ? theme::pressed()
-                    : active ? theme::panel().interpolatedWith (theme::accent(), 0.12f)
-                    : over ? theme::hover() : theme::control();
-    g.setColour (fill);
-    g.fillRoundedRectangle (bounds, 5.0f);
+                    : active ? theme::token::raised.interpolatedWith (
+                          isRecordControl ? theme::recording() : theme::accent(), 0.24f)
+                    : over ? theme::token::raisedHover : theme::token::raised;
+    theme::drawChromeSurface (g, bounds, 6.0f, fill);
     if (hasKeyboardFocus (true))
     {
-        g.setColour (theme::textTertiary().withAlpha (0.65f));
-        g.drawRoundedRectangle (bounds.expanded (1.0f), 5.5f, 1.0f);
+        g.setColour ((isRecordControl && active ? theme::recording() : theme::accent())
+                         .withAlpha (0.7f));
+        g.drawRoundedRectangle (bounds.expanded (1.0f), 6.5f, 1.0f);
     }
 
-    const auto iconColour = isEnabled() ? (active ? (isRecordControl ? theme::recording() : theme::accent())
-                                                 : theme::textDim())
-                                        : theme::textDim().withAlpha (0.4f);
-    if (const auto* drawable = icons::get (icon, iconColour, 18))
-        drawable->drawWithin (g, bounds.reduced (8.0f, 7.0f),
+    const auto iconColour = ! isEnabled() ? theme::textDim().withAlpha (0.4f)
+        : isRecordControl ? theme::recording()
+        : active ? theme::accent()
+        : over || down ? theme::text() : theme::textDim();
+    if (isRecordControl)
+    {
+        const float diameter = std::min (bounds.getWidth(), bounds.getHeight()) * 0.42f;
+        g.setColour (iconColour);
+        g.fillEllipse (bounds.withSizeKeepingCentre (diameter, diameter));
+    }
+    else if (icon == icons::Icon::Stop)
+    {
+        const float side = std::min (bounds.getWidth(), bounds.getHeight()) * 0.34f;
+        g.setColour (iconColour);
+        g.fillRoundedRectangle (bounds.withSizeKeepingCentre (side, side), side * 0.12f);
+    }
+    else if (const auto* drawable = icons::get (icon, iconColour, 20))
+        drawable->drawWithin (g, bounds.reduced (6.0f),
                               juce::RectanglePlacement::centred, 1.0f);
 }
 
