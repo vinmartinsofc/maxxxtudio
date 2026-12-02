@@ -1501,6 +1501,7 @@ struct MainComponent::RecordingSession
 MainComponent::MainComponent()
 {
     tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 450);
+    tooltipWindow->setOpaque (false);
     tooltipWindow->setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
     tooltipWindow->setColour (juce::TooltipWindow::textColourId, theme::text());
     tooltipWindow->setColour (juce::TooltipWindow::outlineColourId, theme::border());
