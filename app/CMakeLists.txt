@@ -23,6 +23,35 @@ list(APPEND MAXXXTUDIO_ICON_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/app/maxxx-tudio.png")
 juce_add_binary_data(MaXXXtudioIcons SOURCES ${MAXXXTUDIO_ICON_FILES})
 
+set(MAXXXTUDIO_FONT_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Medium.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Bold.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/JetBrainsMono-Medium.ttf")
+
+set(MAXXXTUDIO_FONT_FILES_AVAILABLE TRUE)
+foreach(font_file IN LISTS MAXXXTUDIO_FONT_FILES)
+    if(NOT EXISTS "${font_file}")
+        set(MAXXXTUDIO_FONT_FILES_AVAILABLE FALSE)
+        break()
+    endif()
+endforeach()
+
+add_library(MaXXXtudioTypography STATIC Fonts.cpp)
+target_include_directories(MaXXXtudioTypography PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(MaXXXtudioTypography PUBLIC juce::juce_graphics)
+
+if(MAXXXTUDIO_FONT_FILES_AVAILABLE)
+    juce_add_binary_data(MaXXXtudioFonts SOURCES ${MAXXXTUDIO_FONT_FILES})
+    target_link_libraries(MaXXXtudioTypography PRIVATE MaXXXtudioFonts)
+    target_compile_definitions(MaXXXtudioTypography PRIVATE MAXXXTUDIO_EMBEDDED_FONTS=1)
+else()
+    target_compile_definitions(MaXXXtudioTypography PRIVATE MAXXXTUDIO_EMBEDDED_FONTS=0)
+    message(STATUS
+        "Embedded font files are missing; MaXXXtudio will use JUCE defaults until they are added.")
+endif()
+
 target_sources(MaXXXtudio PRIVATE
     Main.cpp
     Icons.cpp
@@ -68,6 +97,7 @@ target_link_libraries(MaXXXtudio
     PRIVATE
         roll_core
         MaXXXtudioIcons
+        MaXXXtudioTypography
         juce::juce_data_structures
         juce::juce_audio_utils
         juce::juce_audio_devices
@@ -158,6 +188,7 @@ if(ROLL_BUILD_TESTS)
             roll_core
             Catch2::Catch2WithMain
             MaXXXtudioIcons
+            MaXXXtudioTypography
             juce::juce_gui_basics
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
@@ -195,6 +226,7 @@ if(ROLL_BUILD_TESTS)
         PRIVATE
             roll_core
             MaXXXtudioIcons
+            MaXXXtudioTypography
             Catch2::Catch2WithMain
             juce::juce_gui_basics
             juce::juce_recommended_config_flags
@@ -223,6 +255,7 @@ if(ROLL_BUILD_TESTS)
         PRIVATE
             roll_core
             Catch2::Catch2WithMain
+            MaXXXtudioTypography
             juce::juce_audio_utils
             juce::juce_audio_devices
             juce::juce_audio_processors

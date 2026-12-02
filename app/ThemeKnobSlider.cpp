@@ -256,7 +256,7 @@ KnobWithLabel::KnobWithLabel()
     valueLabel.setColour (juce::Label::textColourId, theme::text());
     valueLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
     valueLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
-    valueLabel.setFont (theme::fontOptions (9.5f));
+    valueLabel.setFont (Fonts::mono (9.5f));
     valueLabel.setEditable (true, true, false);
     valueLabel.setVisible (false);
     valueLabel.onEditorHide = [this]
@@ -430,7 +430,10 @@ void MixerFaderSlider::updateScaleCache()
 
 MaxxLookAndFeel::MaxxLookAndFeel()
 {
-    setDefaultSansSerifTypefaceName ("Inter");
+    const auto bodyTypeface = Fonts::body (14.0f).getTypeface();
+    if (bodyTypeface != nullptr)
+        setDefaultSansSerifTypeface (bodyTypeface);
+
     setColourScheme ({ theme::background(), theme::panel(), theme::panel(),
                        theme::border(), theme::text(), theme::control(),
                        theme::text(), theme::accent(), theme::text() });
@@ -462,6 +465,81 @@ MaxxLookAndFeel::MaxxLookAndFeel()
     setColour (juce::Slider::thumbColourId, theme::accent());
     setColour (juce::Slider::trackColourId, theme::accent());
     setColour (juce::Slider::rotarySliderOutlineColourId, theme::controlBorder());
+}
+
+juce::Font MaxxLookAndFeel::getTextButtonFont (juce::TextButton& button, int buttonHeight)
+{
+    const auto height = juce::LookAndFeel_V4::getTextButtonFont (button, buttonHeight).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::label (height)));
+}
+
+juce::Font MaxxLookAndFeel::getAlertWindowTitleFont()
+{
+    const auto height = juce::LookAndFeel_V4::getAlertWindowTitleFont().getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::heading (height)));
+}
+
+juce::Font MaxxLookAndFeel::getAlertWindowMessageFont()
+{
+    const auto height = juce::LookAndFeel_V4::getAlertWindowMessageFont().getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::body (height)));
+}
+
+juce::Font MaxxLookAndFeel::getAlertWindowFont()
+{
+    const auto height = juce::LookAndFeel_V4::getAlertWindowFont().getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::body (height)));
+}
+
+juce::Font MaxxLookAndFeel::getPopupMenuFont()
+{
+    const auto height = juce::LookAndFeel_V4::getPopupMenuFont().getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::body (height)));
+}
+
+juce::Font MaxxLookAndFeel::getMenuBarFont (juce::MenuBarComponent& menuBar, int itemIndex,
+                                            const juce::String& itemText)
+{
+    const auto height = juce::LookAndFeel_V4::getMenuBarFont (menuBar, itemIndex, itemText).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::label (height)));
+}
+
+juce::Font MaxxLookAndFeel::getComboBoxFont (juce::ComboBox& box)
+{
+    const auto height = juce::LookAndFeel_V4::getComboBoxFont (box).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::label (height)));
+}
+
+juce::Font MaxxLookAndFeel::getLabelFont (juce::Label& label)
+{
+    const auto currentFont = label.getFont();
+    const auto size = currentFont.getHeight();
+    const auto monoTypeface = Fonts::mono (size).getTypeface();
+    if (monoTypeface != nullptr && currentFont.getTypefacePtr() == monoTypeface)
+        return currentFont;
+
+    const auto style = currentFont.getStyleFlags();
+    const auto options = (style & juce::Font::bold) != 0
+        ? Fonts::strong (size) : Fonts::label (size);
+    return juce::Font (withDefaultMetrics (options));
+}
+
+juce::Font MaxxLookAndFeel::getSliderPopupFont (juce::Slider& slider)
+{
+    const auto height = juce::LookAndFeel_V4::getSliderPopupFont (slider).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::mono (height)));
+}
+
+juce::Font MaxxLookAndFeel::getTabButtonFont (juce::TabBarButton& button, float height)
+{
+    const auto fontHeight = juce::LookAndFeel_V4::getTabButtonFont (button, height).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::label (fontHeight)));
+}
+
+juce::Font MaxxLookAndFeel::getSidePanelTitleFont (juce::SidePanel& panel)
+{
+    const auto height = juce::LookAndFeel_V4::getSidePanelTitleFont (panel).getHeight();
+    return juce::Font (withDefaultMetrics (Fonts::heading (height)));
 }
 
 juce::Slider::SliderLayout MaxxLookAndFeel::getSliderLayout (juce::Slider& slider)
@@ -766,6 +844,7 @@ juce::Label* MaxxLookAndFeel::createSliderTextBox (juce::Slider& slider)
     auto* label = new SelectAllSliderLabel();
     label->setJustificationType (juce::Justification::centred);
     label->setKeyboardType (juce::TextInputTarget::decimalKeyboard);
+    label->setFont (juce::Font (withDefaultMetrics (Fonts::mono (label->getFont().getHeight()))));
 
     const bool isLinearBar = slider.getSliderStyle() == juce::Slider::LinearBar
                           || slider.getSliderStyle() == juce::Slider::LinearBarVertical;

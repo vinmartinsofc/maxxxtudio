@@ -74,6 +74,19 @@ class MaxxLookAndFeel final : public juce::LookAndFeel_V4
 public:
     MaxxLookAndFeel();
 
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+    juce::Font getAlertWindowTitleFont() override;
+    juce::Font getAlertWindowMessageFont() override;
+    juce::Font getAlertWindowFont() override;
+    juce::Font getPopupMenuFont() override;
+    juce::Font getMenuBarFont (juce::MenuBarComponent&, int itemIndex,
+                               const juce::String& itemText) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+    juce::Font getLabelFont (juce::Label&) override;
+    juce::Font getSliderPopupFont (juce::Slider&) override;
+    juce::Font getTabButtonFont (juce::TabBarButton&, float height) override;
+    juce::Font getSidePanelTitleFont (juce::SidePanel&) override;
+
     juce::Slider::SliderLayout getSliderLayout (juce::Slider&) override;
     juce::MouseCursor getMouseCursorFor (juce::Component&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,

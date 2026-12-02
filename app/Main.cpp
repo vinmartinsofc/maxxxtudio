@@ -4,6 +4,7 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Fonts.h"
 #include "Icons.h"
 #include "MainComponent.h"
 #include "Theme.h"
@@ -68,6 +69,7 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        Fonts::initialise();
         static MaxxLookAndFeel maxxLookAndFeel;
         juce::LookAndFeel::setDefaultLookAndFeel (&maxxLookAndFeel);
 #if defined(_WIN32)

@@ -257,7 +257,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     bpmLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     bpmLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     bpmLabel.setColour (juce::Label::textColourId, theme::text());
-    bpmLabel.setFont (theme::fontOptions (13.0f, juce::Font::bold));
+    bpmLabel.setFont (Fonts::mono (13.0f));
     bpmLabel.onEditorShow = [this]
     {
         if (auto* editor = bpmLabel.getCurrentTextEditor())
@@ -288,7 +288,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     positionLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
     positionLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     positionLabel.setColour (juce::Label::textColourId, theme::text());
-    positionLabel.setFont (theme::monoFontOptions (14.0f, juce::Font::bold));
+    positionLabel.setFont (Fonts::mono (14.0f));
 
     startTimerHz (30);
     timerCallback();
@@ -589,7 +589,7 @@ void TransportBar::paint (juce::Graphics& g)
             cpuIcon->drawWithin (g, iconBounds, juce::RectanglePlacement::centred, 1.0f);
         }
         g.setColour (theme::text());
-        g.setFont (theme::fontOptions (11.5f));
+        g.setFont (Fonts::mono (11.5f));
         const auto cpuText = juce::String (
             static_cast<int> (std::lround (displayedCpuAverage * 100.0))) + "%";
         g.drawText (cpuText,

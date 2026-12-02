@@ -1,4 +1,5 @@
 #include "PianoRollEditor.h"
+#include "Icons.h"
 #include "ZoomCursor.h"
 #include <algorithm>
 #include <cmath>
@@ -292,7 +293,7 @@ void NoteGrid::paint (juce::Graphics& g)
             g.setColour (theme::accent());
             g.drawRoundedRectangle (hint.toFloat(), 5.0f, 1.0f);
             g.setColour (theme::text());
-            g.setFont (theme::fontOptions (12.0f, juce::Font::bold));
+            g.setFont (Fonts::mono (12.0f));
             g.drawText (message, hint.reduced (6, 0), juce::Justification::centredLeft, true);
         }
 
@@ -748,7 +749,7 @@ void KeyColumn::paint (juce::Graphics& g)
         g.setColour (lit || (showScale && tonic) ? theme::text()
             : showScale && ! inScale ? theme::textDim()
             : black ? theme::textDim() : juce::Colours::black);
-        g.setFont (theme::fontOptions (fontSize, pitch % 12 == 0 ? juce::Font::bold : juce::Font::plain));
+        g.setFont (Fonts::mono (fontSize));
         g.drawFittedText (pitchName (pitch, model.noteSpelling, model.scale.root(), model.scaleOn),
                           juce::Rectangle<int> (4, y, getWidth() - zoomStripWidth - 10, model.rowHeight),
                           juce::Justification::centredRight, 1);
@@ -859,7 +860,7 @@ void RulerBar::paint (juce::Graphics& g)
     g.setColour (theme::accent().withAlpha (0.22f));
     g.fillRect (0.0f, 0.0f, static_cast<float> (model.gridWidthPixels()), 4.0f);   // Clip/loop range.
 
-    g.setFont (theme::fontOptions (12.5f));
+    g.setFont (Fonts::mono (12.5f));
     for (int b = 0; b <= totalBeats; ++b)
     {
         const float x = static_cast<float> (b * ppb);
@@ -893,7 +894,7 @@ void RulerBar::paint (juce::Graphics& g)
         flag.closeSubPath();
         g.fillPath (flag);
         g.setColour (theme::panelLight());
-        g.setFont (theme::fontOptions (8.0f, juce::Font::bold));
+        g.setFont (Fonts::mono (8.0f));
         g.drawText (juce::String (static_cast<int> (index + 1)),
                     juce::Rectangle<int> (static_cast<int> (x) + 1, 0, 10, 11),
                     juce::Justification::centred, true);
@@ -1184,31 +1185,14 @@ void PianoRollOverview::paint (juce::Graphics& g)
     {
         const auto button = juce::Rectangle<float> (static_cast<float> (getWidth() - 28), 1.0f,
                                                      26.0f, static_cast<float> (getHeight() - 2));
-        g.setColour (speakerHovered ? theme::accent().withAlpha (0.8f)
+        g.setColour (transportButtonHovered ? theme::accent().withAlpha (0.8f)
                                    : theme::panel().brighter (0.12f));
         g.fillRoundedRectangle (button, 3.0f);
-        g.setColour (theme::text());
-        const float centreY = button.getCentreY();
-        juce::Path speaker;
-        speaker.addTriangle (button.getX() + 6.0f, centreY - 3.0f,
-                             button.getX() + 10.0f, centreY - 3.0f,
-                             button.getX() + 14.0f, centreY - 7.0f);
-        speaker.addTriangle (button.getX() + 6.0f, centreY + 3.0f,
-                             button.getX() + 10.0f, centreY + 3.0f,
-                             button.getX() + 14.0f, centreY + 7.0f);
-        g.fillPath (speaker);
-        g.fillRect (button.getX() + 6.0f, centreY - 3.0f, 4.0f, 6.0f);
-        juce::Path waves;
-        waves.addCentredArc (button.getX() + 12.0f, centreY, 5.0f, 5.0f,
-                             0.0f, -0.8f, 0.8f, true);
-        waves.addCentredArc (button.getX() + 12.0f, centreY, 8.0f, 8.0f,
-                             0.0f, -0.8f, 0.8f, true);
-        g.strokePath (waves, juce::PathStrokeType (1.4f));
-        if (isTransportPlaying && isTransportPlaying())
-        {
-            g.fillRect (button.getX() + 18.0f, centreY - 4.0f, 2.0f, 8.0f);
-            g.fillRect (button.getX() + 22.0f, centreY - 4.0f, 2.0f, 8.0f);
-        }
+        const auto icon = isTransportPlaying && isTransportPlaying()
+            ? icons::Icon::Pause : icons::Icon::Play;
+        if (const auto* drawable = icons::get (icon, theme::text(), 16))
+            drawable->drawWithin (g, button.reduced (5.0f),
+                                  juce::RectanglePlacement::centred, 1.0f);
     }
 }
 
@@ -1255,19 +1239,19 @@ void PianoRollOverview::mouseMove (const juce::MouseEvent& e)
     {
         hovered = true;
     }
-    const bool overSpeaker = e.x >= getWidth() - 28;
-    if (speakerHovered != overSpeaker)
+    const bool overTransportButton = e.x >= getWidth() - 28;
+    if (transportButtonHovered != overTransportButton)
     {
-        speakerHovered = overSpeaker;
+        transportButtonHovered = overTransportButton;
         repaint();
     }
-    setMouseCursor (overSpeaker ? juce::MouseCursor::PointingHandCursor : ui::zoomCursor());
+    setMouseCursor (overTransportButton ? juce::MouseCursor::PointingHandCursor : ui::zoomCursor());
 }
 
 void PianoRollOverview::mouseExit (const juce::MouseEvent&)
 {
     hovered = false;
-    speakerHovered = false;
+    transportButtonHovered = false;
     repaint();
     setMouseCursor (dragging ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
 }
@@ -1295,7 +1279,7 @@ void PianoRollOverview::mouseDrag (const juce::MouseEvent& e)
 void PianoRollOverview::mouseUp (const juce::MouseEvent&)
 {
     dragging = false;
-    setMouseCursor (speakerHovered ? juce::MouseCursor::PointingHandCursor
+    setMouseCursor (transportButtonHovered ? juce::MouseCursor::PointingHandCursor
                                    : hovered ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
 }
 

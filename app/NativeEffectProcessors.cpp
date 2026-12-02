@@ -1260,7 +1260,7 @@ private:
         const float reductionDb = compressor.gainReductionDb();
         drawReductionMeter (g, reduction, reductionDb);
         g.setColour (theme::text());
-        g.setFont (theme::fontOptions (10.5f, juce::Font::bold));
+        g.setFont (Fonts::mono (10.5f));
         g.drawText (juce::String (reductionDb, 1) + " dB",
                     reduction.withY (meterBounds.getY() + 4).withHeight (24).toFloat(),
                     juce::Justification::centred, true);
@@ -1270,7 +1270,7 @@ private:
 
         const bool clipping = compressor.outputPeakHold() >= 1.0f;
         g.setColour (clipping ? theme::recording() : theme::textDim());
-        g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
+        g.setFont (Fonts::mono (9.0f));
         g.drawText ("PEAK  " + peakHoldText(),
                     meterBounds.reduced (12, 0).withY (meterBounds.getBottom() - 21)
                         .withHeight (16),
@@ -1294,7 +1294,7 @@ private:
         const int channelGap = 4;
         const int startX = meterArea.getX()
                          + (meterArea.getWidth() - trackWidth * 2 - channelGap) / 2;
-        g.setFont (theme::fontOptions (8.0f));
+        g.setFont (Fonts::mono (8.0f));
         for (int tick = 0; tick >= -48; tick -= 6)
         {
             const float proportion = static_cast<float> (tick + 48) / 48.0f;
@@ -1397,7 +1397,7 @@ private:
             g.drawHorizontalLine (juce::roundToInt (point.y), static_cast<float> (graph.getX()),
                                   static_cast<float> (graph.getRight()));
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (8.0f));
+            g.setFont (Fonts::mono (8.0f));
             g.drawText (juce::String (db), juce::roundToInt (point.x) - 13,
                         graph.getBottom() + 2, 26, 12, juce::Justification::centred, false);
         }
@@ -2043,7 +2043,7 @@ private:
             g.setColour (theme::border().withAlpha (0.42f));
             g.drawVerticalLine (juce::roundToInt (x), graph.getY(), graph.getBottom());
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (9.5f));
+            g.setFont (Fonts::mono (9.5f));
             const auto label = frequency >= 1000.0
                 ? juce::String (frequency / 1000.0, frequency >= 10000.0 ? 0 : 1) + "k"
                 : juce::String (static_cast<int> (frequency));
@@ -2058,7 +2058,7 @@ private:
                                  : theme::border().withAlpha (0.42f));
             g.drawHorizontalLine (juce::roundToInt (y), graph.getX(), graph.getRight());
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (9.5f));
+            g.setFont (Fonts::mono (9.5f));
             g.drawText (juce::String (db),
                         juce::Rectangle<int> (juce::roundToInt (graph.getX() + 2.0f),
                                                juce::roundToInt (y - 7.0f), 28, 14),
@@ -2130,7 +2130,7 @@ private:
                 g.drawEllipse (juce::Rectangle<float> (centre.x - 9.0f, centre.y - 9.0f, 18.0f, 18.0f), 1.5f);
             }
             g.setColour (theme::text());
-            g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
+            g.setFont (Fonts::mono (9.0f));
             g.drawText (juce::String (band + 1),
                         juce::Rectangle<int> (juce::roundToInt (centre.x + 5.0f),
                                                juce::roundToInt (centre.y - 17.0f), 18, 14),

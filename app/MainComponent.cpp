@@ -312,7 +312,7 @@ public:
         g.strokePath (spectrum, juce::PathStrokeType (1.5f));
 
         g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (9.5f));
+        g.setFont (Fonts::mono (9.5f));
         g.drawText ("25 Hz", static_cast<int> (plot.getX()), static_cast<int> (plot.getBottom()),
                     42, 12, juce::Justification::centredLeft);
         g.drawText ("1 kHz", static_cast<int> (plot.getCentreX()) - 20,
@@ -488,7 +488,7 @@ public:
             g.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
         }
         g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (7.5f));
+        g.setFont (Fonts::mono (7.5f));
         g.drawText ("0", levelAxis.withY (plot.getY()).withHeight (10.0f),
                     juce::Justification::centredLeft);
         g.drawText ("-30", levelAxis.withY (plot.getCentreY() - 5.0f).withHeight (10.0f),
@@ -707,7 +707,7 @@ class MainComponent::MixerView final : public juce::Component
 
             volumeDb.setColour (juce::Label::textColourId, theme::text());
             volumeDb.setJustificationType (juce::Justification::centred);
-            volumeDb.setFont (theme::fontOptions (9.5f));
+            volumeDb.setFont (Fonts::mono (9.5f));
             addAndMakeVisible (volumeDb);
 
             volume.setNormalisableRange (MixerFaderSlider::decibelRange (

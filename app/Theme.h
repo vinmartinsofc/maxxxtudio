@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Fonts.h"
 #include <juce_graphics/juce_graphics.h>
 #include <algorithm>
 #include <array>
@@ -53,12 +54,7 @@ inline constexpr int spacingLarge = 8;
 
 inline juce::FontOptions fontOptions (float size, int style = juce::Font::plain)
 {
-    return juce::FontOptions ("Inter", size, style);
-}
-
-inline juce::FontOptions monoFontOptions (float size, int style = juce::Font::plain)
-{
-    return juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, style);
+    return (style & juce::Font::bold) != 0 ? Fonts::strong (size) : Fonts::body (size);
 }
 
 inline juce::Colour background()    { return token::window; }

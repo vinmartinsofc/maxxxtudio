@@ -611,7 +611,7 @@ public:
                         if (r.getWidth() >= 96.0f)
                         {
                             g.setColour (juce::Colours::white.withAlpha (0.85f));
-                            g.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+                            g.setFont (Fonts::mono (9.5f));
                             g.drawText (
                                 juce::String ("Source ") + juce::String (clip->sourceOffsetSeconds, 2) + " s",
                                 r.toNearestInt().withTrimmedLeft (7).withTrimmedTop (15).withHeight (14),
@@ -2705,7 +2705,7 @@ private:
             g.setColour (theme::accent());
             g.drawRoundedRectangle (valueBounds, 4.0f, 1.0f);
             g.setColour (theme::text());
-            g.setFont (theme::fontOptions (10.5f, juce::Font::bold));
+            g.setFont (Fonts::mono (10.5f));
             g.drawText (automationPointValueText, valueBounds.reduced (5.0f, 0.0f),
                         juce::Justification::centred, true);
         }
@@ -4927,7 +4927,7 @@ public:
         panLabel.setText ("Pan", juce::dontSendNotification);
         panLabel.setFont (theme::fontOptions (11.5f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (theme::fontOptions (11.5f));
+        panValue.setFont (Fonts::mono (11.5f));
         panValue.setColour (juce::Label::textColourId, theme::textDim());
         panValue.setJustificationType (juce::Justification::centredRight);
         pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -4975,7 +4975,7 @@ public:
         volumeLabel.setText ("Vol", juce::dontSendNotification);
         volumeLabel.setFont (theme::fontOptions (11.5f));
         volumeLabel.setColour (juce::Label::textColourId, theme::text());
-        volumeDb.setFont (theme::fontOptions (11.5f));
+        volumeDb.setFont (Fonts::mono (11.5f));
         volumeDb.setColour (juce::Label::textColourId, theme::text());
         volumeDb.setJustificationType (juce::Justification::centredRight);
         volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
@@ -5585,7 +5585,7 @@ public:
         volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
         volume.setColour (juce::Slider::textBoxBackgroundColourId, theme::panel());
         volume.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
-        masterVolumeDbLabel.setFont (theme::fontOptions (12.5f, juce::Font::bold));
+        masterVolumeDbLabel.setFont (Fonts::mono (12.5f));
         masterVolumeDbLabel.setColour (juce::Label::textColourId, theme::text());
         masterVolumeDbLabel.setJustificationType (juce::Justification::centredRight);
         updateMasterVolumeDbText (0.0f);
@@ -5600,7 +5600,7 @@ public:
         panLabel.setText ("Pan", juce::dontSendNotification);
         panLabel.setFont (theme::fontOptions (11.5f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (theme::fontOptions (11.5f));
+        panValue.setFont (Fonts::mono (11.5f));
         panValue.setColour (juce::Label::textColourId, theme::textDim());
         panValue.setJustificationType (juce::Justification::centredRight);
         pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -5644,7 +5644,7 @@ public:
             project.endEdit();
         };
 
-        peakDbLabel.setFont (theme::fontOptions (10.5f));
+        peakDbLabel.setFont (Fonts::mono (10.5f));
         peakDbLabel.setColour (juce::Label::textColourId, theme::textDim());
         peakDbLabel.setJustificationType (juce::Justification::centredLeft);
         peakDbLabel.setTooltip (theme::ui ("Master peak; click the meter to reset it."));
@@ -5838,7 +5838,7 @@ public:
         const int leftX = getWidth() - 47, rightX = getWidth() - 28;
         const int scaleX = getWidth() - 78;
         g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
+        g.setFont (Fonts::mono (9.0f));
         g.drawText ("L", leftX, 20, 13, 10, juce::Justification::centred, true);
         g.drawText ("R", rightX, 20, 13, 10, juce::Justification::centred, true);
         const juce::Rectangle<float> leftMeter (
@@ -6255,7 +6255,7 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     timeRulerHolder.addAndMakeVisible (*timeRuler);
     timeReadout.setColour (juce::Label::backgroundColourId, theme::panelLight());
     timeReadout.setColour (juce::Label::textColourId, theme::text());
-    timeReadout.setFont (theme::fontOptions (11.5f));
+    timeReadout.setFont (Fonts::mono (11.5f));
     timeReadout.setJustificationType (juce::Justification::centred);
     timeReadout.setTooltip ("Current project position");
     headerToggleButton.onClick = [this] { toggleTrackHeaders(); };

@@ -105,9 +105,9 @@ public:
             metric->setColour (juce::Label::textColourId, theme::text());
             addAndMakeVisible (*metric);
         }
-        bpm.setFont (theme::fontOptions (26.0f, juce::Font::bold));
+        bpm.setFont (Fonts::mono (26.0f));
         key.setFont (theme::fontOptions (26.0f, juce::Font::bold));
-        duration.setFont (theme::fontOptions (22.0f, juce::Font::bold));
+        duration.setFont (Fonts::mono (22.0f));
 
         halveBpmButton.setButtonText ("/2");
         halveBpmButton.onClick = [this] { adjustBpm (0.5); };
@@ -157,7 +157,7 @@ public:
         addAndMakeVisible (seekSlider);
 
         timeReadout.setText ("00:00 / 00:00", juce::dontSendNotification);
-        timeReadout.setFont (theme::fontOptions (12.0f, juce::Font::bold));
+        timeReadout.setFont (Fonts::mono (12.0f));
         timeReadout.setColour (juce::Label::textColourId, theme::text());
         timeReadout.setJustificationType (juce::Justification::centred);
         addAndMakeVisible (timeReadout);
@@ -514,7 +514,7 @@ private:
             const double interval = (normalized <= 1.0 ? 1.0 : normalized <= 2.0 ? 2.0
                                       : normalized <= 5.0 ? 5.0 : 10.0) * power;
             const double first = std::ceil (viewStartSeconds / interval) * interval;
-            g.setFont (theme::fontOptions (10.0f));
+            g.setFont (Fonts::mono (10.0f));
             for (double seconds = first;
                  seconds <= viewStartSeconds + range && interval > 0.0;
                  seconds += interval)
@@ -645,7 +645,7 @@ private:
             }
 
             g.setColour (theme::textDim().withAlpha (0.8f));
-            g.setFont (theme::fontOptions (9.5f));
+            g.setFont (Fonts::mono (9.5f));
             g.drawText ("8 kHz", labels.withY (labels.getY()).withHeight (14),
                         juce::Justification::centredLeft);
             g.drawText ("1 kHz", labels.withY (heatmap.getY()
