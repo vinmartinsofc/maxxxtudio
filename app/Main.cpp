@@ -157,11 +157,37 @@ private:
             options.osxLibrarySubFolder = "Application Support";
             appProperties.setStorageParameters (options);
             userSettings = appProperties.getUserSettings();
+            const int themeIndex = userSettings != nullptr
+                ? userSettings->getIntValue ("themeVariant", 0) : 0;
+            theme::ThemeColors::setVariant (
+                theme::ThemeColors::variantFromIndex (themeIndex));
+            auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
+                juce::LookAndFeel::getDefaultLookAndFeel());
+            defaultLookAndFeel.refreshThemeColors();
+            setColour (juce::DocumentWindow::backgroundColourId,
+                       theme::ThemeColors::bg_canvas);
 
-            setUsingNativeTitleBar (true);
+            setUsingNativeTitleBar (false);
             setResizable (true, true);
             setIcon (icons::appIcon());
-            mainComponent = new MainComponent();
+            setColour (juce::DocumentWindow::textColourId,
+                       theme::ThemeColors::text_primary);
+            mainComponent = new MainComponent (
+                [this] (theme::ThemeColors::Variant variant)
+                {
+                    if (userSettings != nullptr)
+                    {
+                        userSettings->setValue ("themeVariant",
+                            theme::ThemeColors::variantIndex (variant));
+                        appProperties.saveIfNeeded();
+                    }
+
+                    setColour (juce::DocumentWindow::backgroundColourId,
+                               theme::ThemeColors::bg_canvas);
+                    setColour (juce::DocumentWindow::textColourId,
+                               theme::ThemeColors::text_primary);
+                    repaint();
+                });
             setContentOwned (mainComponent, true);
             mainComponent->setMainWindow (this);
             restoreSavedBounds();

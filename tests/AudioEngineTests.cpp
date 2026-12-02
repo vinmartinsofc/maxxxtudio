@@ -242,19 +242,33 @@ bool hasEditableKnobEntry (const juce::Component& component)
 
 TEST_CASE ("MaXXXtudio uses a single dark palette")
 {
-    CHECK (theme::background() == juce::Colour (0xff151721));
-    CHECK (theme::panel() == juce::Colour (0xff1d202a));
-    CHECK (theme::panelLight() == juce::Colour (0xff272a36));
-    CHECK (theme::work() == juce::Colour (0xff171923));
-    CHECK (theme::control() == juce::Colour (0xff11131c));
-    CHECK (theme::accent() == juce::Colour (0xffffad40));
-    CHECK (theme::midiTrack() == juce::Colour (0xff4d9dff));
-    CHECK (theme::audioTrack() == juce::Colour (0xff29c58e));
-    CHECK (theme::meterColour (0.0f) == theme::token::accentGreen);
+    CHECK (theme::background() == theme::ThemeColors::bg_canvas);
+    CHECK (theme::panel() == theme::ThemeColors::bg_panel);
+    CHECK (theme::panelLight() == theme::ThemeColors::bg_surface);
+    CHECK (theme::work() == theme::ThemeColors::bg_panel);
+    CHECK (theme::control() == theme::ThemeColors::bg_surface);
+    CHECK (theme::accent() == theme::ThemeColors::accent_neutral);
+    CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
+    CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
+    CHECK (theme::pressed() != theme::hover());
+
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::deepCarbonSilver);
+    CHECK (theme::ThemeColors::bg_canvas
+           == theme::ThemeColors::paletteFor (
+               theme::ThemeColors::Variant::deepCarbonSilver).bg_canvas);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumAsh);
+    CHECK (theme::ThemeColors::bg_panel
+           == theme::ThemeColors::paletteFor (
+               theme::ThemeColors::Variant::darkTitaniumAsh).bg_panel);
+    theme::ThemeColors::setVariant (originalVariant);
+
+    CHECK (theme::meterColour (0.0f) == theme::ThemeColors::transport_play);
     CHECK (theme::meterColour (0.5f)
-           == theme::token::accentGreen.interpolatedWith (theme::token::accentYellow, 0.5f));
-    CHECK (theme::meterColour (1.0f) == theme::token::accentYellow);
-    CHECK (theme::meterColour (1.0f, true) == theme::token::red);
+           == theme::ThemeColors::transport_play.interpolatedWith (
+               theme::ThemeColors::meter_yellow, 0.5f));
+    CHECK (theme::meterColour (1.0f) == theme::ThemeColors::meter_yellow);
+    CHECK (theme::meterColour (1.0f, true) == theme::ThemeColors::transport_record);
     CHECK (theme::meterAmount (1.0f) == 1.0f);
     CHECK (theme::meterAmount (juce::Decibels::decibelsToGain (1.0f)) > 1.0f);
 }

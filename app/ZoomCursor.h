@@ -12,11 +12,11 @@ inline const juce::MouseCursor& zoomCursor()
         juce::Image image (juce::Image::ARGB, 32, 32, true);
         juce::Graphics g (image);
 
-        g.setColour (juce::Colours::black);
+        g.setColour (theme::ThemeColors::bg_canvas);
         g.drawEllipse (2.0f, 2.0f, 17.0f, 17.0f, 4.0f);
         g.drawLine (16.0f, 16.0f, 28.0f, 28.0f, 4.0f);
 
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::ThemeColors::text_primary);
         g.drawEllipse (3.0f, 3.0f, 15.0f, 15.0f, 2.0f);
         g.drawLine (16.0f, 16.0f, 27.0f, 27.0f, 2.0f);
 

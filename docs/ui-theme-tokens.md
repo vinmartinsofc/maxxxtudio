@@ -18,5 +18,12 @@
 
 ## 3. Implementation Target
 - Centralize all tokens in a single `ThemeColors` struct/namespace.
+- Provide runtime selection of Neutral Studio Graphite, Deep Carbon & Silver, and Dark Titanium & Ash in Preferences, and persist the selected variant.
 - Update custom `juce::LookAndFeel` methods (`drawRotarySlider`, `drawButtonBackground`, `drawComboBox`, `drawTabButton`) and custom component `paint()` methods to reference `ThemeColors` exclusively.
 - Build strictly with CMake, Ninja, C++, and JUCE.
+
+## 4. Note
+
+Audit and list all `.h` and `.cpp` files in the repository that still contain hardcoded colors (such as `Colours::orange` or old hexadecimal values) before editing any files.
+
+Only after that, replace them with the `ThemeColors` struct. This ensures that no isolated component (such as the loop bar or the Master border) remains stuck with the old theme, and allows switching among the three neutral variants by changing only nine lines of code.

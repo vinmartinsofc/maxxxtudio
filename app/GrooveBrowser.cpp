@@ -39,7 +39,7 @@ public:
         searchEditor.setTextToShowWhenEmpty ("Search grooves...", theme::textDim());
         searchEditor.setColour (juce::TextEditor::backgroundColourId, theme::panel());
         searchEditor.setColour (juce::TextEditor::outlineColourId,
-                                juce::Colours::transparentBlack);
+                                theme::ThemeColors::transparent);
         searchEditor.setColour (juce::TextEditor::textColourId, theme::text());
         searchEditor.onTextChange = [this] { updateSearchResults(); };
         autoPreviewButton.setButtonText ("Auto preview");
@@ -97,7 +97,7 @@ public:
         tabs.setTabBarDepth (28);
         tabs.setColour (juce::TabbedComponent::backgroundColourId, theme::background());
         tabs.setColour (juce::TabbedComponent::outlineColourId,
-                        juce::Colours::transparentBlack);
+                        theme::ThemeColors::transparent);
 
         importButton.onClick = [this] { importGrooves(); };
         autoPreviewButton.onClick = [this]
@@ -229,7 +229,7 @@ private:
             listBox.setRowHeight (24);
             listBox.setColour (juce::ListBox::backgroundColourId, theme::panel());
             listBox.setColour (juce::ListBox::outlineColourId,
-                               juce::Colours::transparentBlack);
+                               theme::ThemeColors::transparent);
             setSearchQuery ({});
         }
 
@@ -446,12 +446,13 @@ private:
 GrooveBrowserWindow::GrooveBrowserWindow()
     : juce::DocumentWindow ("Grooves", theme::background(), juce::DocumentWindow::closeButton)
 {
-    setUsingNativeTitleBar (true);
+    setUsingNativeTitleBar (false);
     setResizable (true, true);
     content = new Content (*this);
     addTransportKeyListenerRecursively (*content);
     addKeyListener (this);
     setContentOwned (content, true);
+    setColour (juce::DocumentWindow::textColourId, theme::text());
     centreWithSize (620, 480);
 }
 

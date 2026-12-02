@@ -783,7 +783,7 @@ void AudioClipEditor::paint (juce::Graphics& g)
                     continue;
                 g.setColour (theme::text().withAlpha (0.85f));
                 g.fillRect (x - 2.5f, static_cast<float> (waveformArea.getY()), 5.0f, 8.0f);
-                g.setColour (juce::Colours::black);
+                g.setColour (theme::ThemeColors::bg_canvas);
                 g.fillRect (x - 1.0f, static_cast<float> (waveformArea.getY() + 1), 2.0f, 6.0f);
                 juce::Path marker;
                 marker.addTriangle (x - 3.0f, static_cast<float> (waveformArea.getY() + 1),

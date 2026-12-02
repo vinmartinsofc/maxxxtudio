@@ -10,7 +10,8 @@ class OptionsWindow final : public juce::DocumentWindow
 public:
     OptionsWindow (juce::AudioDeviceManager&, PluginScanner&, bool createEdgeFades,
                    std::function<void (bool)> onCreateEdgeFadesChanged,
-                   std::function<std::pair<float, float>()> audioInputLevelProvider);
+                   std::function<std::pair<float, float>()> audioInputLevelProvider,
+                   std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged);
 
     void closeButtonPressed() override;
 };

@@ -42,16 +42,18 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
     {
         juce::Colour fill;
         bool drawFill = true;
-        if (playControl && active)
-            fill = theme::emerald().withAlpha (0.16f);
-        else if (recordControl && active)
-            fill = theme::recording().withAlpha (0.16f);
-        else if (buttonDown)
+        if (buttonDown)
             fill = theme::pressed();
+        else if (playControl && active)
+            fill = theme::emerald().withAlpha (mouseOver ? 0.24f : 0.16f);
+        else if (recordControl && active)
+            fill = theme::recording().withAlpha (mouseOver ? 0.24f : 0.16f);
         else if (active && ! semanticControl)
-            fill = theme::accent().withAlpha (0.08f);
+            fill = theme::accent().withAlpha (mouseOver ? 0.16f : 0.08f);
         else if (mouseOver)
             fill = theme::hover();
+        else if (active)
+            fill = theme::accent().withAlpha (0.08f);
         else
             drawFill = false;
 
@@ -86,7 +88,7 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
         static_cast<float> (theme::toolbarIconSize),
         static_cast<float> (theme::toolbarIconSize));
     const auto iconAccent = enabled && active
-        ? theme::accent().withAlpha (0.72f)
+        ? semanticControl ? theme::accent().withAlpha (0.72f) : theme::text()
         : enabled ? theme::accent() : theme::textTertiary();
     icons::draw (graphics, icon, iconBounds, iconColour, iconAccent, active && enabled);
 
@@ -97,7 +99,7 @@ void ToolbarIconButton::paintButton (juce::Graphics& graphics, bool mouseOver, b
             bounds.getBottom() - static_cast<float> (theme::toolbarActiveIndicatorHeight) - 2.0f,
             static_cast<float> (theme::toolbarActiveIndicatorWidth),
             static_cast<float> (theme::toolbarActiveIndicatorHeight));
-        graphics.setColour (theme::accent().withAlpha (0.72f));
+        graphics.setColour (theme::text());
         graphics.fillRoundedRectangle (indicator, 1.0f);
     }
 }

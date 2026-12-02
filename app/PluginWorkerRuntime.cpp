@@ -1,4 +1,5 @@
 #include "PluginWorkerRuntime.h"
+#include "Theme.h"
 
 #if defined(_WIN32)
 
@@ -185,7 +186,7 @@ public:
     PluginWorkerEditorWindow (const juce::String& name,
                               std::unique_ptr<juce::AudioProcessorEditor> editor,
                               DWORD parentProcessId, int editorX, int editorY, bool hasPosition)
-        : DocumentWindow (name, juce::Colours::black, DocumentWindow::allButtons)
+        : DocumentWindow (name, theme::ThemeColors::bg_canvas, DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
         const int editorWidth = std::max (1, editor->getWidth());

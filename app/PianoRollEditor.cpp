@@ -268,7 +268,7 @@ void NoteGrid::paint (juce::Graphics& g)
 
         g.setColour (c);
         g.fillRoundedRectangle (r, 2.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.55f));
         g.drawRoundedRectangle (r, 2.0f, 1.0f);
     }
 
@@ -729,7 +729,7 @@ void KeyColumn::paint (juce::Graphics& g)
         const bool inScale = model.scale.contains (pitch);
         const bool tonic = pitch % 12 == model.scale.root();
         const bool lit = model.isKeyLit (pitch);
-        auto keyColour = black ? juce::Colours::black : juce::Colours::white;
+        auto keyColour = black ? theme::ThemeColors::bg_canvas : theme::ThemeColors::text_primary;
         if (showScale)
         {
             keyColour = inScale
@@ -748,7 +748,7 @@ void KeyColumn::paint (juce::Graphics& g)
         const float fontSize = std::min (11.0f, std::max (7.0f, static_cast<float> (model.rowHeight - 1)));
         g.setColour (lit || (showScale && tonic) ? theme::text()
             : showScale && ! inScale ? theme::textDim()
-            : black ? theme::textDim() : juce::Colours::black);
+            : black ? theme::textDim() : theme::ThemeColors::bg_canvas);
         g.setFont (Fonts::mono (fontSize));
         g.drawFittedText (pitchName (pitch, model.noteSpelling, model.scale.root(), model.scaleOn),
                           juce::Rectangle<int> (4, y, getWidth() - zoomStripWidth - 10, model.rowHeight),

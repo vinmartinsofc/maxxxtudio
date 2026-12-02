@@ -286,7 +286,7 @@ public:
                     control->choice->setColour (juce::ComboBox::backgroundColourId, theme::control());
                     control->choice->setColour (juce::ComboBox::textColourId, theme::text());
                     control->choice->setColour (juce::ComboBox::outlineColourId,
-                                                juce::Colours::transparentBlack);
+                                                theme::ThemeColors::transparent);
                     control->choice->onChange = [parameter, choice = control->choice.get(), count]
                     {
                         parameter->beginChangeGesture();
@@ -1542,7 +1542,7 @@ public:
         channelMode.setColour (juce::ComboBox::backgroundColourId, theme::control());
         channelMode.setColour (juce::ComboBox::textColourId, theme::text());
         channelMode.setColour (juce::ComboBox::outlineColourId,
-                               juce::Colours::transparentBlack);
+                               theme::ThemeColors::transparent);
         addAndMakeVisible (channelMode);
 
         analyzerMode.addItem ("Analyzer: Pre", 1);
@@ -1559,7 +1559,7 @@ public:
         analyzerMode.setColour (juce::ComboBox::backgroundColourId, theme::control());
         analyzerMode.setColour (juce::ComboBox::textColourId, theme::text());
         analyzerMode.setColour (juce::ComboBox::outlineColourId,
-                                juce::Colours::transparentBlack);
+                                theme::ThemeColors::transparent);
         addAndMakeVisible (analyzerMode);
 
         resetAnalyzerButton.setButtonText ("Reset");

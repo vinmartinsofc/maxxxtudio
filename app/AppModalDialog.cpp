@@ -54,7 +54,7 @@ public:
         const auto fill = isButtonDown ? theme::pressed()
             : isMouseOver ? theme::accent()
             : style == ButtonStyle::Primary ? theme::panel()
-            : style == ButtonStyle::Tertiary ? juce::Colours::transparentBlack : theme::panel();
+            : style == ButtonStyle::Tertiary ? theme::ThemeColors::transparent : theme::panel();
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 6.0f);
 
@@ -170,9 +170,9 @@ void AppModalDialog::showInput (juce::Component& parent,
 
 void AppModalDialog::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff101012).withAlpha (0.58f));
+    g.fillAll (theme::ThemeColors::bg_canvas.withAlpha (0.58f));
 
-    juce::DropShadow shadow (juce::Colours::black.withAlpha (0.60f), 24, { 0, 10 });
+    juce::DropShadow shadow (theme::ThemeColors::bg_canvas.withAlpha (0.60f), 24, { 0, 10 });
     shadow.drawForRectangle (g, dialogBounds);
 
     const auto panel = dialogBounds.toFloat();
@@ -199,7 +199,7 @@ void AppModalDialog::paint (juce::Graphics& g)
             const auto iconBounds = juce::Rectangle<float> (78.0f, 78.0f)
                                         .withCentre ({ panel.getX() + 54.0f, panel.getY() + 61.0f });
             drawWarningTriangle (g, iconBounds,
-                                 icon == Icon::Error ? theme::recording() : theme::accent(),
+                                 icon == Icon::Error ? theme::textDim() : theme::accent(),
                                  4.0f, false);
         }
     }

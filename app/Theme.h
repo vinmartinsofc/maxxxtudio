@@ -7,44 +7,219 @@
 #include <cmath>
 #include <cstdint>
 
+namespace juce { class Component; }
+
 namespace theme
 {
 inline juce::String ui (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
-namespace token
+struct ThemeColors final
 {
-inline const juce::Colour window       { 0xff151721 };
-inline const juce::Colour panel        { 0xff1d202a };
-inline const juce::Colour cardTop      { 0xff272a36 };
-inline const juce::Colour cardBottom   { 0xff20232e };
-inline const juce::Colour raised       { 0xff2d3140 };
-inline const juce::Colour raisedHover  { 0xff383d4d };
-inline const juce::Colour inset        { 0xff11131c };
-inline const juce::Colour lcd          { 0xff0d0f17 };
-inline const juce::Colour divider      { 0xff343847 };
-inline const juce::Colour work         { 0xff171923 };
-inline const juce::Colour workAlternate{ 0xff1c1e2a };
-inline const juce::Colour trackDivider { 0xff2b2e3b };
-inline const juce::Colour grid         { 0x40464a5c };
-inline const juce::Colour textPrimary  { 0xffedeaf2 };
-inline const juce::Colour textSecondary{ 0xffb3b0be };
-inline const juce::Colour textTertiary { 0xff8c8999 };
-inline const juce::Colour orange       { 0xffff8738 };
-inline const juce::Colour orangeHover  { 0xffffab66 };
-inline const juce::Colour accentBlue   { 0xff559bff };
-inline const juce::Colour accentBlueHover { 0xff82b4ff };
-inline const juce::Colour accentViolet { 0xffaa78ff };
-inline const juce::Colour accentMagenta{ 0xffff639e };
-inline const juce::Colour accentGreen  { 0xff40d98a };
-inline const juce::Colour accentYellow { 0xffffd747 };
-inline const juce::Colour accentAmber   { 0xffffad40 };
-inline const juce::Colour playhead      { 0xffd8dde3 };
-inline const juce::Colour soloYellow   { 0xffffe45e };
-inline const juce::Colour midiBlue     { 0xff4d9dff };
-inline const juce::Colour audioBlue    { 0xff29c58e };
-inline const juce::Colour cream        { 0xfff4d28a };
-inline const juce::Colour red          { 0xffff5757 };
-}
+    enum class Variant
+    {
+        neutralStudioGraphite,
+        deepCarbonSilver,
+        darkTitaniumAsh
+    };
+
+    struct Palette
+    {
+        juce::Colour bg_canvas;
+        juce::Colour bg_panel;
+        juce::Colour bg_surface;
+        juce::Colour bg_surface_active;
+        juce::Colour border_subtle;
+        juce::Colour border_active;
+        juce::Colour accent_neutral;
+        juce::Colour text_primary;
+        juce::Colour text_secondary;
+    };
+
+    inline static const std::array<Palette, 3> palettes {{
+        {
+            juce::Colour (0xff0c0c0e), juce::Colour (0xff151518),
+            juce::Colour (0xff1f1f24), juce::Colour (0xff2e2e36),
+            juce::Colour (0xff2b2b32), juce::Colour (0xff5a5a66),
+            juce::Colour (0xffd4d4dc), juce::Colour (0xffececef),
+            juce::Colour (0xff858592)
+        },
+        {
+            juce::Colour (0xff07090d), juce::Colour (0xff0c0f15),
+            juce::Colour (0xff11151c), juce::Colour (0xff171c24),
+            juce::Colour (0xff242a33), juce::Colour (0xff525760),
+            juce::Colour (0xffc7ccd6), juce::Colour (0xffe7eaf0),
+            juce::Colour (0xff838b99)
+        },
+        {
+            juce::Colour (0xff11100f), juce::Colour (0xff1a1816),
+            juce::Colour (0xff1f1d1a), juce::Colour (0xff2b2924),
+            juce::Colour (0xff302e29), juce::Colour (0xff5a554d),
+            juce::Colour (0xffd8d0c2), juce::Colour (0xffe6e0d4),
+            juce::Colour (0xff918a7e)
+        }
+    }};
+
+    inline static Variant activeVariant = Variant::neutralStudioGraphite;
+    inline static juce::Colour bg_canvas = palettes[0].bg_canvas;
+    inline static juce::Colour bg_panel = palettes[0].bg_panel;
+    inline static juce::Colour bg_surface = palettes[0].bg_surface;
+    inline static juce::Colour bg_surface_active = palettes[0].bg_surface_active;
+    inline static juce::Colour border_subtle = palettes[0].border_subtle;
+    inline static juce::Colour border_active = palettes[0].border_active;
+    inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
+    inline static juce::Colour text_primary = palettes[0].text_primary;
+    inline static juce::Colour text_secondary = palettes[0].text_secondary;
+
+    inline static const juce::Colour transport_play   { 0xff34d399 };
+    inline static const juce::Colour transport_record { 0xffef4444 };
+    inline static const juce::Colour mute             { 0xffd97706 };
+    inline static const juce::Colour solo             { 0xff38bdf8 };
+    inline static const juce::Colour meter_yellow     { 0xfffacc15 };
+    inline static const juce::Colour transparent      { 0x00000000 };
+
+    inline static const std::array<juce::Colour, 8> default_track_colors {{
+        juce::Colour (0xff4d9dff), juce::Colour (0xffaa78ff),
+        juce::Colour (0xffff639e), juce::Colour (0xffff8738),
+        juce::Colour (0xffffd747), juce::Colour (0xff29c58e),
+        juce::Colour (0xff40d98a), juce::Colour (0xff559bff)
+    }};
+    inline static constexpr std::array<std::uint32_t, 9> track_color_options {
+        0xffffad40, 0xffff8738, 0xffffd747, 0xff40d98a, 0xff29c58e,
+        0xff4d9dff, 0xffaa78ff, 0xffff639e, 0xffff5757
+    };
+    inline static const std::array<juce::Colour, 7> browser_folder_colors {{
+        juce::Colour (0xfff44336), juce::Colour (0xffff9800), juce::Colour (0xffffeb3b),
+        juce::Colour (0xff4caf50), juce::Colour (0xff2196f3), juce::Colour (0xff9c27b0),
+        juce::Colour (0xff9e9e9e)
+    }};
+
+    static int variantIndex (Variant variant)
+    {
+        return std::clamp (static_cast<int> (variant), 0,
+                           static_cast<int> (palettes.size()) - 1);
+    }
+
+    static Variant variantFromIndex (int index)
+    {
+        return static_cast<Variant> (std::clamp (index, 0,
+            static_cast<int> (palettes.size()) - 1));
+    }
+
+    static const char* variantName (Variant variant)
+    {
+        switch (variant)
+        {
+            case Variant::deepCarbonSilver: return "Deep Carbon & Silver";
+            case Variant::darkTitaniumAsh: return "Dark Titanium & Ash";
+            default: return "Neutral Studio Graphite";
+        }
+    }
+
+    static const Palette& paletteFor (Variant variant)
+    {
+        return palettes[static_cast<std::size_t> (variantIndex (variant))];
+    }
+
+    static const Palette& activePalette()
+    {
+        return paletteFor (activeVariant);
+    }
+
+    static void setVariant (Variant variant)
+    {
+        activeVariant = variantFromIndex (variantIndex (variant));
+        const auto& palette = activePalette();
+        bg_canvas = palette.bg_canvas;
+        bg_panel = palette.bg_panel;
+        bg_surface = palette.bg_surface;
+        bg_surface_active = palette.bg_surface_active;
+        border_subtle = palette.border_subtle;
+        border_active = palette.border_active;
+        accent_neutral = palette.accent_neutral;
+        text_primary = palette.text_primary;
+        text_secondary = palette.text_secondary;
+    }
+
+    static juce::Colour background()    { return bg_canvas; }
+    static juce::Colour panel()         { return bg_panel; }
+    static juce::Colour panelLight()    { return bg_surface; }
+    static juce::Colour work()          { return bg_panel; }
+    static juce::Colour workAlternate() { return bg_surface; }
+    static juce::Colour control()       { return bg_surface; }
+    static juce::Colour hover()         { return bg_surface_active; }
+    static juce::Colour pressed()       { return bg_surface_active.darker (0.12f); }
+    static juce::Colour border()        { return border_subtle; }
+    static juce::Colour controlBorder() { return border_subtle; }
+    static juce::Colour gridLine()      { return border_subtle.withAlpha (0.55f); }
+    static juce::Colour text()          { return text_primary; }
+    static juce::Colour textDim()       { return text_secondary; }
+    static juce::Colour textTertiary()  { return text_secondary; }
+    static juce::Colour accent()        { return accent_neutral; }
+    static juce::Colour accentHover()   { return accent_neutral; }
+    static juce::Colour midiTrack()     { return default_track_colors[0]; }
+    static juce::Colour audioTrack()    { return default_track_colors[5]; }
+    static juce::Colour taskActive()    { return text_secondary; }
+    static juce::Colour soloActive()    { return solo; }
+    static juce::Colour recording()     { return transport_record; }
+    static juce::Colour warning()       { return text_secondary; }
+    static juce::Colour cyan()          { return accent_neutral; }
+    static juce::Colour violet()        { return accent_neutral; }
+    static juce::Colour magenta()       { return accent_neutral; }
+    static juce::Colour amber()         { return accent_neutral; }
+    static juce::Colour emerald()       { return transport_play; }
+    static juce::Colour noteFill()      { return accent_neutral; }
+    static juce::Colour noteSelected()  { return accent_neutral.brighter (0.12f); }
+    static juce::Colour rowWhite()      { return bg_panel; }
+    static juce::Colour rowBlack()      { return bg_canvas; }
+    static juce::Colour rowInScale()    { return bg_surface_active; }
+    static juce::Colour playhead()      { return accent_neutral; }
+
+    static juce::Colour meterColour (float amount, bool overZeroDb = false)
+    {
+        if (overZeroDb)
+            return transport_record;
+
+        return transport_play.interpolatedWith (
+            meter_yellow, juce::jlimit (0.0f, 1.0f, amount));
+    }
+};
+
+void refreshComponentColors (juce::Component&, const ThemeColors::Palette& previous,
+                            const ThemeColors::Palette& current);
+
+inline juce::Colour background()    { return ThemeColors::background(); }
+inline juce::Colour panel()         { return ThemeColors::panel(); }
+inline juce::Colour panelLight()    { return ThemeColors::panelLight(); }
+inline juce::Colour work()          { return ThemeColors::work(); }
+inline juce::Colour workAlternate() { return ThemeColors::workAlternate(); }
+inline juce::Colour control()       { return ThemeColors::control(); }
+inline juce::Colour hover()         { return ThemeColors::hover(); }
+inline juce::Colour pressed()       { return ThemeColors::pressed(); }
+inline juce::Colour border()        { return ThemeColors::border(); }
+inline juce::Colour controlBorder() { return ThemeColors::controlBorder(); }
+inline juce::Colour gridLine()      { return ThemeColors::gridLine(); }
+inline juce::Colour text()          { return ThemeColors::text(); }
+inline juce::Colour textDim()       { return ThemeColors::textDim(); }
+inline juce::Colour textTertiary()  { return ThemeColors::textTertiary(); }
+inline juce::Colour accent()        { return ThemeColors::accent(); }
+inline juce::Colour accentHover()   { return ThemeColors::accentHover(); }
+inline juce::Colour midiTrack()     { return ThemeColors::midiTrack(); }
+inline juce::Colour audioTrack()    { return ThemeColors::audioTrack(); }
+inline juce::Colour taskActive()    { return ThemeColors::taskActive(); }
+inline juce::Colour soloActive()    { return ThemeColors::soloActive(); }
+inline juce::Colour recording()     { return ThemeColors::recording(); }
+inline juce::Colour warning()       { return ThemeColors::warning(); }
+inline juce::Colour cyan()          { return ThemeColors::cyan(); }
+inline juce::Colour violet()        { return ThemeColors::violet(); }
+inline juce::Colour magenta()       { return ThemeColors::magenta(); }
+inline juce::Colour amber()         { return ThemeColors::amber(); }
+inline juce::Colour emerald()       { return ThemeColors::emerald(); }
+inline juce::Colour noteFill()      { return ThemeColors::noteFill(); }
+inline juce::Colour noteSelected()  { return ThemeColors::noteSelected(); }
+inline juce::Colour rowWhite()      { return ThemeColors::rowWhite(); }
+inline juce::Colour rowBlack()      { return ThemeColors::rowBlack(); }
+inline juce::Colour rowInScale()    { return ThemeColors::rowInScale(); }
+inline juce::Colour playhead()      { return ThemeColors::playhead(); }
 
 inline constexpr float controlRadius = 6.0f;
 inline constexpr float cardRadius = 8.0f;
@@ -71,40 +246,6 @@ inline juce::FontOptions fontOptions (float size, int style = juce::Font::plain)
     return (style & juce::Font::bold) != 0 ? Fonts::strong (size) : Fonts::body (size);
 }
 
-inline juce::Colour background()    { return token::window; }
-inline juce::Colour panel()         { return token::panel; }
-inline juce::Colour panelLight()    { return token::cardTop; }
-inline juce::Colour work()          { return token::work; }
-inline juce::Colour workAlternate() { return token::workAlternate; }
-inline juce::Colour control()       { return token::inset; }
-inline juce::Colour hover()         { return token::raisedHover; }
-inline juce::Colour pressed()       { return token::raised; }
-inline juce::Colour border()        { return token::divider; }
-inline juce::Colour controlBorder() { return token::divider; }
-inline juce::Colour gridLine()      { return token::grid; }
-inline juce::Colour text()          { return token::textPrimary; }
-inline juce::Colour textDim()       { return token::textSecondary; }
-inline juce::Colour textTertiary()  { return token::textTertiary; }
-inline juce::Colour accent()        { return token::accentAmber; }
-inline juce::Colour accentHover()   { return token::orangeHover; }
-inline juce::Colour midiTrack()     { return token::midiBlue; }
-inline juce::Colour audioTrack()    { return token::audioBlue; }
-inline juce::Colour taskActive()    { return token::accentAmber; }
-inline juce::Colour soloActive()    { return token::soloYellow; }
-inline juce::Colour recording()     { return token::red; }
-inline juce::Colour warning()       { return token::cream; }
-inline juce::Colour cyan()          { return token::accentBlue; }
-inline juce::Colour violet()        { return token::accentViolet; }
-inline juce::Colour magenta()       { return token::accentMagenta; }
-inline juce::Colour amber()         { return token::accentYellow; }
-inline juce::Colour emerald()       { return token::accentGreen; }
-inline juce::Colour noteFill()      { return token::midiBlue; }
-inline juce::Colour noteSelected()  { return token::midiBlue.brighter (0.2f); }
-inline juce::Colour rowWhite()      { return token::work; }
-inline juce::Colour rowBlack()      { return token::workAlternate; }
-inline juce::Colour rowInScale()    { return token::raised; }
-inline juce::Colour playhead()      { return token::playhead; }
-
 inline void drawChromeSurface (juce::Graphics& g, juce::Rectangle<float> bounds,
                                float cornerRadius, juce::Colour fill)
 {
@@ -128,11 +269,7 @@ inline float meterAmount (float gain)
 
 inline juce::Colour meterColour (float amount, bool overZeroDb = false)
 {
-    if (overZeroDb)
-        return token::red;
-
-    return token::accentGreen.interpolatedWith (
-        token::accentYellow, juce::jlimit (0.0f, 1.0f, amount));
+    return ThemeColors::meterColour (amount, overZeroDb);
 }
 
 inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> bounds,
@@ -171,7 +308,7 @@ inline void drawMeter (juce::Graphics& g, juce::Rectangle<float> bounds,
             continue;
         g.setColour (index < activeSegments
             ? meterColour (level, overZeroDb && index == segmentCount - 1)
-            : control().brighter (0.12f));
+            : ThemeColors::bg_surface);
         g.fillRoundedRectangle (segment, radius);
     }
 }

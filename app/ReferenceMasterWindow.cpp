@@ -28,31 +28,9 @@ juce::String formatTime (double seconds)
 
 juce::Colour spectrumColour (float frequencyRatio, float intensity)
 {
-    juce::Colour colour;
-    if (frequencyRatio < 0.18f)
-    {
-        const float band = frequencyRatio / 0.18f;
-        colour = juce::Colour::fromRGB (255,
-            static_cast<juce::uint8> (55 + band * 75),
-            static_cast<juce::uint8> (20 + band * 5));
-    }
-    else if (frequencyRatio < 0.42f)
-    {
-        const float band = (frequencyRatio - 0.18f) / 0.24f;
-        colour = juce::Colour::fromRGB (
-            static_cast<juce::uint8> (255 - band * 40),
-            static_cast<juce::uint8> (32 + band * 95),
-            static_cast<juce::uint8> (128 + band * 95));
-    }
-    else
-    {
-        const float band = (frequencyRatio - 0.42f) / 0.58f;
-        colour = juce::Colour::fromHSV (juce::jmap (band, 0.70f, 0.56f),
-                                         juce::jmap (band, 0.82f, 0.68f),
-                                         1.0f, 1.0f);
-    }
+    juce::ignoreUnused (frequencyRatio);
     const float brightness = juce::jlimit (0.18f, 1.0f, 0.18f + intensity * 0.82f);
-    return colour.withBrightness (brightness);
+    return theme::ThemeColors::accent_neutral.withBrightness (brightness);
 }
 }
 
@@ -1127,12 +1105,13 @@ ReferenceMasterWindow::ReferenceMasterWindow()
     : juce::DocumentWindow ("Reference Master", theme::background(),
                             juce::DocumentWindow::closeButton)
 {
-    setUsingNativeTitleBar (true);
+    setUsingNativeTitleBar (false);
     setResizable (true, true);
     auto windowContent = std::make_unique<Content> (*this);
     content = windowContent.get();
     setContentOwned (windowContent.release(), true);
     setColour (juce::DocumentWindow::backgroundColourId, theme::background());
+    setColour (juce::DocumentWindow::textColourId, theme::text());
     centreWithSize (1080, 700);
 }
 

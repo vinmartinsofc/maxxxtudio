@@ -17,12 +17,9 @@ juce::Colour ArrangementView::colourFor (int trackId)
     if (trackId == 0)
         return theme::accent();
 
-    static const std::array<juce::Colour, 8> trackColours {{
-        theme::midiTrack(), theme::violet(), theme::magenta(), theme::token::orange,
-        theme::amber(), theme::audioTrack(), theme::emerald(), theme::cyan()
-    }};
-    const auto index = static_cast<std::size_t> (trackId - 1) % trackColours.size();
-    return trackColours[index];
+    const auto index = static_cast<std::size_t> (trackId - 1)
+                     % theme::ThemeColors::default_track_colors.size();
+    return theme::ThemeColors::default_track_colors[index];
 }
 
 namespace
@@ -49,10 +46,7 @@ bool parseDeviceDragDescription (const juce::String& description, int& sourceTra
     return sourceTrackId >= 0 && sourceDeviceId > 0;
 }
 
-constexpr std::array<std::uint32_t, 9> trackColours {
-    0xffffad40, 0xffff8738, 0xffffd747, 0xff40d98a, 0xff29c58e,
-    0xff4d9dff, 0xffaa78ff, 0xffff639e, 0xffff5757
-};
+constexpr auto& trackColours = theme::ThemeColors::track_color_options;
 constexpr std::array<const char*, trackColours.size()> trackColourNames {
     "Amber", "Orange", "Yellow", "Green", "Teal",
     "Blue", "Violet", "Magenta", "Red"
@@ -463,7 +457,7 @@ public:
                 g.setColour (colourFor (*project.tracks[i]).withAlpha (0.10f));
                 g.fillRect (cb.getX(), y, cb.getWidth(), height);
             }
-            g.setColour (theme::token::trackDivider);
+            g.setColour (theme::ThemeColors::border_subtle);
             g.drawHorizontalLine (y + height - 1, static_cast<float> (cb.getX()), static_cast<float> (cb.getRight()));
         }
 
@@ -528,7 +522,7 @@ public:
                     g.setColour (theme::work().interpolatedWith (
                         clipColour, selected ? 0.3f : 0.2f));
                     g.fillRoundedRectangle (r, 4.0f);
-                    g.setColour (selected ? juce::Colours::white : clipColour.withAlpha (0.72f));
+                    g.setColour (selected ? theme::ThemeColors::text_primary : clipColour.withAlpha (0.72f));
                     g.drawRoundedRectangle (r, 4.0f, selected ? 1.6f : 0.8f);
                     if (r.getWidth() > 10.0f)
                     {
@@ -569,12 +563,12 @@ public:
                                     juce::Justification::centredLeft, true);
                         if (! clip->enabled)
                         {
-                            g.setColour (juce::Colours::black.withAlpha (0.62f));
+                            g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
                             g.fillRoundedRectangle (r, 4.0f);
                         }
                         if (selected)
                         {
-                            g.setColour (juce::Colours::white);
+                            g.setColour (theme::ThemeColors::text_primary);
                             g.drawRoundedRectangle (r, 4.0f, 1.6f);
                         }
                         continue;
@@ -619,7 +613,7 @@ public:
                             std::max (4.0f, r.getHeight() - 15.0f)));
                         if (r.getWidth() >= 96.0f)
                         {
-                            g.setColour (juce::Colours::white.withAlpha (0.85f));
+                            g.setColour (theme::ThemeColors::text_primary.withAlpha (0.85f));
                             g.setFont (Fonts::mono (9.5f));
                             g.drawText (
                                 juce::String ("Source ") + juce::String (clip->sourceOffsetSeconds, 2) + " s",
@@ -647,7 +641,7 @@ public:
                                 const float markerX = r.getX() + static_cast<float> (beat * ppb);
                                 g.setColour (theme::text().withAlpha (0.85f));
                                 g.fillRect (markerX - 2.5f, waveformArea.getY(), 5.0f, 8.0f);
-                                g.setColour (juce::Colours::black);
+                                g.setColour (theme::ThemeColors::bg_canvas);
                                 g.fillRect (markerX - 1.0f, waveformArea.getY() + 1.0f, 2.0f, 6.0f);
                                 juce::Path marker;
                                 marker.addTriangle (markerX - 3.0f, waveformArea.getY() + 1.0f,
@@ -715,9 +709,9 @@ public:
                         g.fillEllipse (fadeOutCurveX - 4.0f, fadeOutCurveY - 4.0f, 8.0f, 8.0f);
                     if (! clip->enabled)
                     {
-                        g.setColour (juce::Colours::black.withAlpha (0.62f));
+                        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
                         g.fillRect (r);
-                        g.setColour (juce::Colours::white.withAlpha (0.9f));
+                        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.9f));
                         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
                         g.drawText (theme::ui ("Disabled"), r.toNearestInt().reduced (3),
                                     juce::Justification::centred, true);
@@ -725,7 +719,7 @@ public:
                     g.restoreState();
                     if (selected)
                     {
-                        g.setColour (juce::Colours::white);
+                        g.setColour (theme::ThemeColors::text_primary);
                         g.drawRoundedRectangle (r, 4.0f, 1.6f);
                     }
                     else
@@ -761,12 +755,12 @@ public:
                     g.drawText (name, r.toNearestInt().reduced (5), juce::Justification::centredLeft, true);
                     if (! p->enabled)
                     {
-                        g.setColour (juce::Colours::black.withAlpha (0.62f));
+                        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
                         g.fillRoundedRectangle (r, 4.0f);
                     }
                     if (sel)
                     {
-                        g.setColour (juce::Colours::white);
+                        g.setColour (theme::ThemeColors::text_primary);
                         g.drawRoundedRectangle (r, 4.0f, 1.6f);
                     }
                     continue;
@@ -809,9 +803,9 @@ public:
                 }
                 if (! p->enabled)
                 {
-                    g.setColour (juce::Colours::black.withAlpha (0.62f));
+                    g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
                     g.fillRect (r);
-                    g.setColour (juce::Colours::white.withAlpha (0.9f));
+                    g.setColour (theme::ThemeColors::text_primary.withAlpha (0.9f));
                     g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
                     g.drawText (theme::ui ("Disabled"), r.toNearestInt().reduced (3),
                                 juce::Justification::centred, true);
@@ -820,7 +814,7 @@ public:
 
                 if (sel)
                 {
-                    g.setColour (juce::Colours::white);
+                    g.setColour (theme::ThemeColors::text_primary);
                     g.drawRoundedRectangle (r, 4.0f, 1.6f);
                 }
                 else
@@ -979,7 +973,7 @@ public:
 
         if (dragTrackIndex >= 0)
         {
-            const auto colour = dragDropAllowed ? theme::accent() : juce::Colours::red;
+            const auto colour = dragDropAllowed ? theme::accent() : theme::textDim();
             const int y = owner.rowTop (dragTrackIndex);
             const int height = owner.rowHeight (dragTrackIndex);
             g.setColour (colour.withAlpha (0.18f));
@@ -2653,7 +2647,7 @@ private:
 
         g.setColour (selected ? theme::accent() : colourFor (track).brighter (0.65f).withAlpha (0.58f));
         g.strokePath (path, juce::PathStrokeType (selected ? 2.8f : 1.5f));
-        g.setColour (selected ? juce::Colours::white : theme::text().withAlpha (0.72f));
+        g.setColour (selected ? theme::ThemeColors::text_primary : theme::text().withAlpha (0.72f));
         for (const auto& point : points)
         {
             const float x = static_cast<float> (point.beat * owner.pixelsPerBeat);
@@ -4013,14 +4007,14 @@ private:
                     static_cast<float> (item.start * ppb), static_cast<float> (rowTop + 3),
                     static_cast<float> (item.length * ppb),
                     static_cast<float> (std::max (1, rowHeight - 6)));
-                const auto colour = movePreviewAllowed ? theme::accent() : juce::Colours::red;
+                const auto colour = movePreviewAllowed ? theme::accent() : theme::textDim();
                 g.setColour (colour.withAlpha (0.32f));
                 g.fillRoundedRectangle (preview, 4.0f);
                 g.setColour (colour);
                 g.drawRoundedRectangle (preview, 4.0f, 2.0f);
                 if (preview.getWidth() >= 42.0f)
                 {
-                    g.setColour (juce::Colours::white);
+                    g.setColour (theme::ThemeColors::text_primary);
                     g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
                     g.drawText (movePreviewAllowed
                                     ? (movePreviewIsCopy ? (item.replacesSource ? "REPLACE" : "COPY")
@@ -4058,14 +4052,14 @@ private:
             static_cast<float> (rowTop + 3),
             static_cast<float> (length * ppb),
             static_cast<float> (std::max (1, rowHeight - 6)));
-        const auto colour = movePreviewAllowed ? theme::accent() : juce::Colours::red;
+        const auto colour = movePreviewAllowed ? theme::accent() : theme::textDim();
         g.setColour (colour.withAlpha (0.32f));
         g.fillRoundedRectangle (preview, 4.0f);
         g.setColour (colour);
         g.drawRoundedRectangle (preview, 4.0f, 2.0f);
         if (preview.getWidth() >= 42.0f)
         {
-            g.setColour (juce::Colours::white);
+            g.setColour (theme::ThemeColors::text_primary);
             g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
             g.drawText (movePreviewAllowed
                             ? (movePreviewReplacesSource ? "REPLACE" : movePreviewIsCopy ? "COPY" : "MOVE")
@@ -4204,7 +4198,7 @@ public:
                                : owner.loopEnabled ? theme::accent() : theme::textDim().withAlpha (0.6f);
         g.setColour (braceColour);
         g.fillRect (lx0, 0.0f, lx1 - lx0, 8.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.4f));
         g.fillRect (lx0, 0.0f, 3.0f, 8.0f);
         g.fillRect (lx1 - 3.0f, 0.0f, 3.0f, 8.0f);
 
@@ -4281,7 +4275,7 @@ public:
         const bool rightActive = mode == Mode::LoopRight || (mode == Mode::Seek && hoverMode == Mode::LoopRight);
         if (leftActive || rightActive)
         {
-            g.setColour (juce::Colours::white);
+            g.setColour (theme::ThemeColors::text_primary);
             if (leftActive)
                 g.fillRoundedRectangle (lx0 - 2.0f, 0.0f, 5.0f, 10.0f, 2.0f);
             if (rightActive)
@@ -4903,10 +4897,10 @@ public:
 
         mute.setComponentID ("track-mute");
         solo.setComponentID ("track-solo");
-        solo.setColour (juce::TextButton::buttonOnColourId, theme::soloActive());
-        mute.setColour (juce::TextButton::buttonOnColourId, juce::Colours::white);
-        mute.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-        solo.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        solo.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::solo);
+        mute.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::mute);
+        mute.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
+        solo.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
         mute.setTooltip (theme::ui ("Track enable: disables MIDI/audio output."));
         solo.setTooltip (theme::ui ("Click for exclusive solo; Ctrl-click to add or remove solo. "
                                     "With multiple tracks selected, click to apply to all."));
@@ -5162,7 +5156,7 @@ public:
             g.drawLine (connectorX, middleY, connectorX + 6.0f, middleY, 2.0f);
             g.fillEllipse (connectorX + 4.0f, middleY - 2.0f, 4.0f, 4.0f);
         }
-        g.setColour (theme::token::trackDivider);
+        g.setColour (theme::ThemeColors::border_subtle);
         g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
 
         if (recordingIndicatorState != ArrangementView::RecordingIndicatorState::None)
@@ -5837,7 +5831,7 @@ public:
             return;
 
         const int clipX = getWidth() - 50;
-        g.setColour (clipHeld ? theme::recording() : juce::Colours::black.withAlpha (0.45f));
+        g.setColour (clipHeld ? theme::recording() : theme::ThemeColors::bg_canvas.withAlpha (0.45f));
         g.fillRoundedRectangle (static_cast<float> (clipX), 7.0f, 44.0f, 8.0f, 2.0f);
         g.setColour (theme::border());
         g.drawRoundedRectangle (static_cast<float> (clipX), 7.0f, 44.0f, 8.0f, 2.0f, 1.0f);
@@ -5865,7 +5859,7 @@ public:
         theme::drawMeter (g, leftMeter, theme::meterAmount (leftPeak), true);
         theme::drawMeter (g, rightMeter, theme::meterAmount (rightPeak), true);
 
-        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.9f));
         const float leftHoldY = leftMeter.getBottom()
             - leftMeter.getHeight() * theme::meterAmount (leftPeakHold);
         const float rightHoldY = rightMeter.getBottom()
@@ -6082,7 +6076,7 @@ public:
         g.drawRect (view, 1.5f);
 
         const float playheadX = static_cast<float> (owner.playhead * beatsToPixels);
-        g.setColour (juce::Colours::white.withAlpha (0.85f));
+        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.85f));
         g.drawVerticalLine (static_cast<int> (playheadX), 1.0f,
                             static_cast<float> (bounds.getBottom() - 1));
     }

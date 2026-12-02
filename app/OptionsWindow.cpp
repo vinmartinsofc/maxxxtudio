@@ -9,7 +9,7 @@ void removeGroupOutlines (juce::Component& component)
 {
     if (auto* group = dynamic_cast<juce::GroupComponent*> (&component))
         group->setColour (juce::GroupComponent::outlineColourId,
-                          juce::Colours::transparentBlack);
+                          theme::ThemeColors::transparent);
 
     for (int index = 0; index < component.getNumChildComponents(); ++index)
         removeGroupOutlines (*component.getChildComponent (index));
@@ -304,6 +304,67 @@ private:
     juce::ToggleButton edgeFades;
 };
 
+class AppearancePreferencesPage final : public juce::Component
+{
+public:
+    explicit AppearancePreferencesPage (
+        std::function<void (theme::ThemeColors::Variant)> onChanged)
+        : changed (std::move (onChanged))
+    {
+        title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
+        title.setColour (juce::Label::textColourId, theme::text());
+        title.setText ("Appearance", juce::dontSendNotification);
+        addAndMakeVisible (title);
+
+        description.setText ("Choose the neutral studio palette used throughout MaXXXtudio.",
+                             juce::dontSendNotification);
+        description.setColour (juce::Label::textColourId, theme::textDim());
+        addAndMakeVisible (description);
+
+        for (int index = 0; index < 3; ++index)
+        {
+            const auto variant = theme::ThemeColors::variantFromIndex (index);
+            variants.addItem (theme::ui (theme::ThemeColors::variantName (variant)), index + 1);
+        }
+        variants.setSelectedId (theme::ThemeColors::variantIndex (
+            theme::ThemeColors::activeVariant) + 1, juce::dontSendNotification);
+        variants.onChange = [this]
+        {
+            const int selectedId = variants.getSelectedId();
+            if (selectedId <= 0 || ! changed)
+                return;
+
+            const auto variant = theme::ThemeColors::variantFromIndex (selectedId - 1);
+            if (variant == theme::ThemeColors::activeVariant)
+                return;
+
+            const auto previous = theme::ThemeColors::activePalette();
+            changed (variant);
+            if (auto* tabs = findParentComponentOfClass<juce::TabbedComponent>())
+                for (int index = 0; index < tabs->getNumTabs(); ++index)
+                    tabs->setTabBackgroundColour (index, theme::ThemeColors::bg_panel);
+            if (auto* topLevel = getTopLevelComponent())
+                theme::refreshComponentColors (*topLevel, previous,
+                                               theme::ThemeColors::activePalette());
+        };
+        addAndMakeVisible (variants);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (18);
+        title.setBounds (area.removeFromTop (28));
+        description.setBounds (area.removeFromTop (32));
+        area.removeFromTop (10);
+        variants.setBounds (area.removeFromTop (30).removeFromLeft (300));
+    }
+
+private:
+    std::function<void (theme::ThemeColors::Variant)> changed;
+    juce::Label title, description;
+    juce::ComboBox variants;
+};
+
 class OptionsTabs final : public juce::TabbedComponent
 {
 public:
@@ -317,7 +378,8 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               PluginScanner& scanner,
                               bool createEdgeFades,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
-                              std::function<std::pair<float, float>()> audioInputLevelProvider)
+                              std::function<std::pair<float, float>()> audioInputLevelProvider,
+                              std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
 {
@@ -327,13 +389,16 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     tabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
     tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
+    tabs->addTab (theme::ui ("Appearance"), theme::panel(),
+                  new AppearancePreferencesPage (std::move (onThemeVariantChanged)), true);
     tabs->setColour (juce::TabbedComponent::outlineColourId,
-                     juce::Colours::transparentBlack);
+                     theme::ThemeColors::transparent);
 
-    setUsingNativeTitleBar (true);
+    setUsingNativeTitleBar (false);
     setResizable (true, true);
     setContentOwned (tabs.release(), true);
     setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
+    setColour (juce::DocumentWindow::textColourId, theme::text());
     centreWithSize (760, 600);
     setVisible (true);
 }

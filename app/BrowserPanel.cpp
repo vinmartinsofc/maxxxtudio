@@ -252,7 +252,7 @@ void BrowserPanel::NativeToolCard::paintButton (juce::Graphics& graphics,
 
     if (isMouseOverButton)
     {
-        graphics.setColour (juce::Colours::white.withAlpha (0.08f));
+        graphics.setColour (theme::ThemeColors::text_primary.withAlpha (0.08f));
         graphics.fillRoundedRectangle (bounds, 4.0f);
     }
 
@@ -311,7 +311,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     search.setTextToShowWhenEmpty ("Search (name or vendor)", theme::textDim());
     search.setColour (juce::TextEditor::backgroundColourId, theme::control());
     search.setColour (juce::TextEditor::textColourId, theme::text());
-    search.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    search.setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::transparent);
     search.onTextChange = [this] { refresh(); };
     search.addKeyListener (this);
     addAndMakeVisible (search);

@@ -54,6 +54,17 @@ public:
         repaint();
     }
 
+    void refreshThemeColors (const theme::ThemeColors::Palette& previous,
+                             const theme::ThemeColors::Palette& current)
+    {
+        if (accentLineColour.withAlpha (1.0f) == previous.accent_neutral.withAlpha (1.0f))
+            accentLineColour = current.accent_neutral.withAlpha (accentLineColour.getFloatAlpha());
+
+        backgroundValid = false;
+        rebuildBackground();
+        repaint();
+    }
+
     void paint (juce::Graphics& g) override
     {
         paintCardSurface (g);
@@ -103,8 +114,8 @@ private:
 
         juce::Path surface;
         surface.addRoundedRectangle (bounds.reduced (0.5f), theme::cardRadius);
-        juce::ColourGradient gradient (theme::token::cardTop, bounds.getX(), bounds.getY(),
-                                       theme::token::cardBottom, bounds.getX(),
+        juce::ColourGradient gradient (theme::ThemeColors::bg_panel, bounds.getX(), bounds.getY(),
+                                       theme::ThemeColors::bg_surface, bounds.getX(),
                                        bounds.getBottom(), false);
         g.setGradientFill (gradient);
         g.fillPath (surface);

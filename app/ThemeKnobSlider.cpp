@@ -87,23 +87,23 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     constexpr float rotaryRange = 270.0f * radiansPerDegree;
     const float bodyRadius = radius * 0.70f;
     const float rimRadius = bodyRadius * 1.08f;
-    juce::ColourGradient rimGradient (theme::token::raised, centre,
-                                      theme::token::window,
+    juce::ColourGradient rimGradient (theme::ThemeColors::bg_surface_active, centre,
+                                      theme::ThemeColors::bg_canvas,
                                       { centre.x, centre.y + rimRadius }, true);
     g.setGradientFill (rimGradient);
     g.fillEllipse (centre.x - rimRadius, centre.y - rimRadius,
                    rimRadius * 2.0f, rimRadius * 2.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.055f));
+    g.setColour (theme::ThemeColors::text_primary.withAlpha (0.055f));
     g.drawEllipse (centre.x - rimRadius, centre.y - rimRadius,
                    rimRadius * 2.0f, rimRadius * 2.0f, 0.8f);
 
-    juce::ColourGradient bodyGradient (theme::token::raisedHover, centre,
-                                       theme::token::raised,
+    juce::ColourGradient bodyGradient (theme::ThemeColors::bg_surface_active, centre,
+                                       theme::ThemeColors::bg_surface,
                                        { centre.x, centre.y + bodyRadius }, true);
     g.setGradientFill (bodyGradient);
     g.fillEllipse (centre.x - bodyRadius, centre.y - bodyRadius,
                    bodyRadius * 2.0f, bodyRadius * 2.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.setColour (theme::ThemeColors::text_primary.withAlpha (0.08f));
     g.drawEllipse (centre.x - bodyRadius, centre.y - bodyRadius,
                    bodyRadius * 2.0f, bodyRadius * 2.0f, 0.8f);
 
@@ -114,7 +114,7 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
                           * static_cast<float> (index) / static_cast<float> (knurlCount);
         const float innerRadius = rimRadius * 0.88f;
         const float outerRadius = rimRadius * 0.97f;
-        const auto colour = juce::Colours::white.withAlpha (index % 2 == 0 ? 0.075f : 0.025f);
+        const auto colour = theme::ThemeColors::text_primary.withAlpha (index % 2 == 0 ? 0.075f : 0.025f);
         g.setColour (colour);
         g.drawLine (centre.x + std::sin (angle) * innerRadius,
                     centre.y - std::cos (angle) * innerRadius,
@@ -140,7 +140,8 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     const float trackThickness = std::max (2.0f, diameter * 0.052f);
     const float activeThickness = std::max (2.2f, diameter * 0.058f)
                                 * (highlighted && enabled ? 1.3f : 1.0f);
-    const juce::Colour activeColour = enabled && overFullScale ? theme::token::red
+    const juce::Colour activeColour = enabled && overFullScale
+        ? theme::ThemeColors::transport_record
         : enabled
         ? highlighted ? accentColour.brighter (0.12f) : accentColour
         : theme::textTertiary();
@@ -255,8 +256,8 @@ KnobWithLabel::KnobWithLabel()
 
     valueLabel.setJustificationType (juce::Justification::centred);
     valueLabel.setColour (juce::Label::textColourId, theme::text());
-    valueLabel.setColour (juce::Label::backgroundColourId, theme::token::lcd);
-    valueLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    valueLabel.setColour (juce::Label::backgroundColourId, theme::ThemeColors::bg_surface);
+    valueLabel.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
     valueLabel.setFont (Fonts::mono (9.5f));
     valueLabel.setEditable (true, true, false);
     valueLabel.setVisible (false);
@@ -420,28 +421,33 @@ MaxxLookAndFeel::MaxxLookAndFeel()
     if (bodyTypeface != nullptr)
         setDefaultSansSerifTypeface (bodyTypeface);
 
+    refreshThemeColors();
+}
+
+void MaxxLookAndFeel::refreshThemeColors()
+{
     setColourScheme ({ theme::background(), theme::panel(), theme::panel(),
                        theme::border(), theme::text(), theme::control(),
                        theme::text(), theme::accent(), theme::text() });
     setColour (juce::ResizableWindow::backgroundColourId, theme::background());
     setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
-    setColour (juce::BubbleComponent::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::BubbleComponent::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::TextButton::buttonColourId, theme::control());
     setColour (juce::TextButton::buttonOnColourId, theme::accent());
     setColour (juce::TextButton::textColourOffId, theme::text());
     setColour (juce::TextButton::textColourOnId, theme::text());
     setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
     setColour (juce::TooltipWindow::textColourId, theme::text());
-    setColour (juce::TooltipWindow::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::TooltipWindow::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::AlertWindow::backgroundColourId, theme::panel());
     setColour (juce::AlertWindow::textColourId, theme::text());
-    setColour (juce::AlertWindow::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::AlertWindow::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::ComboBox::backgroundColourId, theme::control());
     setColour (juce::ComboBox::textColourId, theme::text());
-    setColour (juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::ComboBox::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::TextEditor::backgroundColourId, theme::control());
     setColour (juce::TextEditor::textColourId, theme::text());
-    setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
     setColour (juce::TextEditor::highlightColourId, theme::accent().withAlpha (0.35f));
     setColour (juce::PopupMenu::backgroundColourId, theme::panel());
@@ -595,14 +601,15 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
     const bool muteButton = button.getComponentID() == "track-mute";
     const auto accent = button.findColour (juce::TextButton::buttonOnColourId, true);
     const auto fill = ! button.isEnabled() ? backgroundColour
-                    : down ? soloButton && active ? theme::soloActive().darker (0.1f)
-                                                 : muteButton && active ? juce::Colours::white.darker (0.1f)
+                    : down ? soloButton && active ? theme::ThemeColors::solo.darker (0.1f)
+                                                 : muteButton && active ? theme::ThemeColors::mute.darker (0.1f)
                                                  : theme::pressed()
-                    : soloButton && active ? theme::soloActive()
-                    : muteButton && active ? juce::Colours::white
-                    : active ? theme::panel().interpolatedWith (accent, 0.14f)
+                    : soloButton && active ? theme::ThemeColors::solo.brighter (highlighted ? 0.12f : 0.0f)
+                    : muteButton && active ? theme::ThemeColors::mute.brighter (highlighted ? 0.12f : 0.0f)
+                    : active ? theme::panel().interpolatedWith (
+                        accent, highlighted ? 0.22f : 0.14f)
                     : highlighted ? theme::hover()
-                    : segmented ? juce::Colours::transparentBlack : backgroundColour;
+                    : segmented ? theme::ThemeColors::transparent : backgroundColour;
     const float radius = theme::controlRadius;
     if (segmented)
     {
@@ -614,6 +621,11 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
         theme::drawChromeSurface (g, bounds, radius, fill);
     }
 
+    if (active && button.isEnabled())
+    {
+        g.setColour (theme::ThemeColors::border_active);
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+    }
 }
 
 void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
@@ -689,19 +701,19 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
         g.fillRoundedRectangle (cap.translated (0.0f, 2.0f), 3.0f);
 
         const bool highlighted = slider.isMouseOverOrDragging();
-        const auto capFill = highlighted ? theme::token::textPrimary.brighter (0.04f)
-                                         : theme::token::textSecondary;
+        const auto capFill = highlighted ? theme::ThemeColors::text_primary.brighter (0.04f)
+                                         : theme::ThemeColors::text_secondary;
         juce::ColourGradient capGradient (capFill.brighter (0.08f), cap.getX(), cap.getY(),
                                           capFill.darker (0.16f), cap.getX(), cap.getBottom(), false);
         g.setGradientFill (capGradient);
         g.fillRoundedRectangle (cap, 3.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.09f));
+        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.09f));
         g.drawRoundedRectangle (cap, 3.0f, 0.7f);
 
-        g.setColour (theme::token::raised.withAlpha (0.55f));
+        g.setColour (theme::ThemeColors::bg_surface_active.withAlpha (0.55f));
         g.fillRoundedRectangle (cap.reduced (capWidth * 0.12f, capHeight * 0.28f),
                                 1.0f);
-        g.setColour (theme::token::textPrimary.withAlpha (0.68f));
+        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.68f));
         g.fillRect (cap.getX() + capWidth * 0.12f, cap.getCentreY() - 0.55f,
                     capWidth * 0.76f, 1.1f);
         return;
@@ -835,7 +847,7 @@ juce::Label* MaxxLookAndFeel::createSliderTextBox (juce::Slider& slider)
     label->setColour (juce::Label::textColourId,
                       slider.findColour (juce::Slider::textBoxTextColourId));
     label->setColour (juce::Label::backgroundColourId,
-                      isLinearBar ? juce::Colours::transparentBlack
+                      isLinearBar ? theme::ThemeColors::transparent
                                   : slider.findColour (juce::Slider::textBoxBackgroundColourId));
     label->setColour (juce::Label::outlineColourId,
                       slider.findColour (juce::Slider::textBoxOutlineColourId));

@@ -228,7 +228,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
 
     bpmLabel.setEditable (false, true, false);
     bpmLabel.setJustificationType (juce::Justification::centred);
-    bpmLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    bpmLabel.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
     bpmLabel.setColour (juce::Label::outlineColourId, theme::control().withAlpha (0.0f));
     bpmLabel.setColour (juce::Label::textColourId, theme::text());
     bpmLabel.setFont (Fonts::mono (theme::toolbarBpmFontSize));
@@ -259,7 +259,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     positionLabel.setName ("Current Project Time");
     positionLabel.setTooltip ("Current position in project time (minutes:seconds)");
     positionLabel.setJustificationType (juce::Justification::centred);
-    positionLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    positionLabel.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
     positionLabel.setColour (juce::Label::outlineColourId,
                              theme::control().withAlpha (0.0f));
     positionLabel.setColour (juce::Label::textColourId, theme::text());
@@ -545,7 +545,7 @@ void TransportBar::paint (juce::Graphics& g)
     if (positionLabel.isVisible())
     {
         const auto clock = positionLabel.getBounds().toFloat().reduced (0.5f);
-        g.setColour (theme::token::lcd);
+        g.setColour (theme::ThemeColors::bg_surface);
         g.fillRoundedRectangle (clock, 4.0f);
         g.setColour (theme::border().withAlpha (0.55f));
         g.drawRoundedRectangle (clock, 4.0f, 1.0f);
@@ -554,7 +554,7 @@ void TransportBar::paint (juce::Graphics& g)
     if (! bpmDisplayBounds.isEmpty())
     {
         const auto display = bpmDisplayBounds.toFloat();
-        g.setColour (theme::token::lcd);
+        g.setColour (theme::ThemeColors::bg_surface);
         g.fillRoundedRectangle (display, 4.0f);
     }
 
@@ -563,9 +563,9 @@ void TransportBar::paint (juce::Graphics& g)
         const auto meter = cpuMeterBounds.toFloat().reduced (1.0f);
         const auto bar = meter.withTrimmedLeft (3.0f).withTrimmedRight (3.0f)
                              .withY (meter.getBottom() - 5.0f).withHeight (3.0f);
-        const auto loadColour = displayedCpuAverage >= 1.0 ? theme::recording()
-                               : displayedCpuAverage >= 0.75 ? theme::warning()
-                                                             : theme::emerald();
+        const auto loadColour = displayedCpuAverage >= 1.0 ? theme::ThemeColors::text_primary
+                               : displayedCpuAverage >= 0.75 ? theme::ThemeColors::text_secondary
+                                                             : theme::ThemeColors::accent_neutral;
 
         g.setColour (theme::control());
         g.fillRoundedRectangle (meter, 4.0f);
@@ -591,7 +591,7 @@ void TransportBar::paint (juce::Graphics& g)
     {
         if (x > 0 && x < getWidth())
         {
-            g.setColour (theme::token::trackDivider);
+            g.setColour (theme::ThemeColors::border_subtle);
             g.drawVerticalLine (x, 7.0f, static_cast<float> (getHeight() - 7));
         }
     };

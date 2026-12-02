@@ -76,6 +76,7 @@ target_sources(MaXXXtudio PRIVATE
     BrowserPanel.cpp
     TransportBar.cpp
     ToolbarIconButton.cpp
+    Theme.cpp
     ThemeBackground.cpp
     TaskRegistry.cpp
     ActivityIndicator.cpp
@@ -251,7 +252,8 @@ if(ROLL_BUILD_TESTS)
         DrumRackEditor.cpp
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
-        NativeEffectProcessors.cpp)
+        NativeEffectProcessors.cpp
+        Icons.cpp)
     target_include_directories(audio_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(audio_engine_tests PRIVATE
         JUCE_MODAL_LOOPS_PERMITTED=1
@@ -264,6 +266,7 @@ if(ROLL_BUILD_TESTS)
         PRIVATE
             roll_core
             Catch2::Catch2WithMain
+            MaXXXtudioIcons
             MaXXXtudioTypography
             juce::juce_audio_utils
             juce::juce_audio_devices

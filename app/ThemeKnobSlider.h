@@ -73,6 +73,7 @@ class MaxxLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
     MaxxLookAndFeel();
+    void refreshThemeColors();
 
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     juce::Font getAlertWindowTitleFont() override;

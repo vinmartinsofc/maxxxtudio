@@ -688,10 +688,10 @@ class MainComponent::MixerView final : public juce::Component
             solo.setComponentID ("track-solo");
             solo.setTooltip ("Solo channel");
             solo.setVisible (! master);
-            mute.setColour (juce::TextButton::buttonOnColourId, juce::Colours::white);
-            mute.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-            solo.setColour (juce::TextButton::buttonOnColourId, theme::soloActive());
-            solo.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+            mute.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::mute);
+            mute.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
+            solo.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::solo);
+            solo.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
             solo.onClick = [this] { updateSolo(); };
 
             volumeDb.setColour (juce::Label::textColourId, theme::text());
@@ -1299,8 +1299,10 @@ public:
         , automationDeviceId (automationDeviceId)
         , onPluginParameterGesture (std::move (onPluginParameterGesture))
     {
-        setUsingNativeTitleBar (true);
+        setUsingNativeTitleBar (false);
         setIcon (icons::appIcon());
+        setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
+        setColour (juce::DocumentWindow::textColourId, theme::text());
         editorComponent = editor.get();
         if (automationTrackId >= 0 && automationDeviceId > 0 && onPluginParameterGesture)
             if (auto* processor = editor->getAudioProcessor())
@@ -1487,7 +1489,9 @@ struct MainComponent::RecordingSession
     std::atomic<bool> overflow { false }, inputLost { false };
 };
 
-MainComponent::MainComponent()
+MainComponent::MainComponent (
+    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChangedToUse)
+    : onThemeVariantChanged (std::move (onThemeVariantChangedToUse))
 {
     tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 450);
     tooltipWindow->setOpaque (false);
@@ -5826,11 +5830,50 @@ void MainComponent::showOptionsWindow()
                     liveAudioInputPeaks[0].load (std::memory_order_relaxed),
                     liveAudioInputPeaks[1].load (std::memory_order_relaxed)
                 };
+            },
+            [this] (theme::ThemeColors::Variant variant)
+            {
+                applyThemeVariant (variant);
             });
     }
 
     optionsWindow->setVisible (true);
     optionsWindow->toFront (true);
+}
+
+void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)
+{
+    const auto previous = theme::ThemeColors::activePalette();
+    theme::ThemeColors::setVariant (variant);
+    const auto& current = theme::ThemeColors::activePalette();
+
+    auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
+        juce::LookAndFeel::getDefaultLookAndFeel());
+    defaultLookAndFeel.refreshThemeColors();
+
+    if (onThemeVariantChanged)
+        onThemeVariantChanged (variant);
+
+    if (mainWindow != nullptr)
+        theme::refreshComponentColors (*mainWindow, previous, current);
+    else
+        theme::refreshComponentColors (*this, previous, current);
+
+    themeBackground.refresh();
+    if (tooltipWindow != nullptr)
+        theme::refreshComponentColors (*tooltipWindow, previous, current);
+    for (auto& [windowId, pluginWindow] : windows)
+    {
+        juce::ignoreUnused (windowId);
+        if (pluginWindow != nullptr)
+            theme::refreshComponentColors (*pluginWindow, previous, current);
+    }
+    if (referenceMasterWindow != nullptr)
+        theme::refreshComponentColors (*referenceMasterWindow, previous, current);
+    if (grooveBrowserWindow != nullptr)
+        theme::refreshComponentColors (*grooveBrowserWindow, previous, current);
+    if (optionsWindow != nullptr)
+        theme::refreshComponentColors (*optionsWindow, previous, current);
 }
 
 void MainComponent::chooseWavExportFile()

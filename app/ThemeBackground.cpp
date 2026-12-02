@@ -2,12 +2,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-constexpr std::uint32_t spotlightCentre = 0xe61b2027;     // Soft top-centred spotlight.
-constexpr std::uint32_t spotlightEdge = 0x001b2027;       // Fully transparent spotlight edge.
-}
-
 ThemeBackground::ThemeBackground()
 {
     setOpaque (true);
