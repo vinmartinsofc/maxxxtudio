@@ -13,8 +13,6 @@
 class RollModel : public juce::ChangeBroadcaster
 {
 public:
-    enum class NoteSpelling { Auto, Sharps, Flats, Both };
-
     RollModel();
 
     int rowHeight = 16;                         // zoom vertical
@@ -29,13 +27,12 @@ public:
     roll::Scale   scale { 0, roll::Mode::Major };
 
     bool   scaleOn   = false;    // "Scale Mode": choose the clip's root/scale.
-    bool   highlight = true;     // K key: highlight scale rows (only when scaleOn is enabled).
+    bool   highlight = true;     // K key: highlight selected scale rows.
     bool   fold      = false;    // Fold: only rows that contain notes.
-    bool   foldScale = false;    // Scale button by Fold: scale rows plus rows containing notes.
+    bool   foldScale = false;    // Scale Fold: show only pitches in the selected scale.
     bool   drawMode  = false;
     bool   snap      = true;
     bool   previewOn = true;     // Preview notes when selecting/moving them.
-    NoteSpelling noteSpelling = NoteSpelling::Auto;
     bool   triplet   = false;
     double baseGrid      = 0.25;   // 1/16
     double gridBeats     = 0.25;   // Effective grid (baseGrid, or 2/3 of it for triplets).

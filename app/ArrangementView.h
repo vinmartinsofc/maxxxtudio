@@ -161,7 +161,6 @@ private:
     void zoomToTimeSelection (double startBeat, double endBeat);
     void zoomToProject();
     void undoZoom();
-    void fitTrackHeight();
     void updateAdaptiveGrid();
     void updateGridSelection();
     void setAutomationMode (bool enabled);
@@ -194,8 +193,7 @@ private:
     juce::Point<int> followRequestedPosition;
     bool followScrollPending = false;
     bool zoomedToTimeSelection = false;
-    int fittedTrackHeight = 0;
-    struct ZoomSnapshot { double pixelsPerBeat = 0.0; int x = 0, y = 0, trackHeight = 0; };
+    struct ZoomSnapshot { double pixelsPerBeat = 0.0; int x = 0, y = 0; };
     std::vector<ZoomSnapshot> zoomHistory;
     bool restoringZoom = false;
     std::function<const AudioFileData* (const std::string&)> audioDataProvider;

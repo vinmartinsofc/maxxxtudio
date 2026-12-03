@@ -17,16 +17,18 @@ void RollModel::setClip (roll::Clip* c)
 
 void RollModel::rebuildRows()
 {
-    const bool folding = fold || (foldScale && scaleOn);
+    const bool folding = fold || foldScale;
     std::vector<bool> show (128, ! folding);
 
-    if (folding)
+    if (foldScale)
+    {
+        for (int p = 0; p < 128; ++p)
+            show[static_cast<size_t> (p)] = scale.contains (p);
+    }
+    else if (fold)
     {
         for (const auto& n : clip().notes())
             show[static_cast<size_t> (n.pitch)] = true;
-        if (foldScale && scaleOn)
-            for (int p = 0; p < 128; ++p)
-                if (scale.contains (p)) show[static_cast<size_t> (p)] = true;
         if (std::none_of (show.begin(), show.end(), [] (bool b) { return b; }))
             std::fill (show.begin(), show.end(), true);
     }

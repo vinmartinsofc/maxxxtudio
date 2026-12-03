@@ -80,6 +80,7 @@ struct ThemeColors final
     inline static const juce::Colour mute             { 0xffd97706 };
     inline static const juce::Colour solo             { 0xff38bdf8 };
     inline static const juce::Colour meter_yellow     { 0xfffacc15 };
+    inline static const juce::Colour scale_highlight  { 0xff8279a8 };
     inline static const juce::Colour transparent      { 0x00000000 };
 
     inline static const std::array<juce::Colour, 8> default_track_colors {{

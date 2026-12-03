@@ -61,6 +61,25 @@ TEST_CASE ("Piano keys select notes by pitch and Ctrl+D duplicates the selection
     REQUIRE (clip.notes().size() == 6);
 }
 
+TEST_CASE ("Scale Fold shows only pitches in the selected scale")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    roll::Clip clip (4.0);
+    clip.addNote ({ 61, 0.0, 1.0, 100 });
+
+    RollModel model;
+    model.setClip (&clip);
+    model.scale = roll::Scale (9, roll::Mode::NaturalMinor);
+    model.scaleOn = false;
+    model.foldScale = true;
+    model.rebuildRows();
+
+    REQUIRE (model.pitchToRow (57) >= 0);
+    REQUIRE (model.pitchToRow (61) == -1);
+    for (int pitch = 0; pitch < 128; ++pitch)
+        CHECK ((model.pitchToRow (pitch) >= 0) == model.scale.contains (pitch));
+}
+
 TEST_CASE ("Shift arrow transposes every selected MIDI note by an octave")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

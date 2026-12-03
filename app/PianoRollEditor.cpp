@@ -18,19 +18,11 @@ juce::Colour selectedNoteColour()
 }
 
 // MIDI convention: note 60 = C3.
-juce::String pitchName (int pitch, RollModel::NoteSpelling spelling, int root, bool scaleOn)
+juce::String pitchName (int pitch)
 {
     static const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    static const char* flats[]  = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
-    const int pitchClass = pitch % 12;
-    const bool automaticFlatKey = scaleOn
-        && (root == 1 || root == 3 || root == 5 || root == 6 || root == 8 || root == 10);
-    const bool useFlats = spelling == RollModel::NoteSpelling::Flats
-        || (spelling == RollModel::NoteSpelling::Auto && automaticFlatKey);
-    juce::String name (useFlats ? flats[pitchClass] : sharps[pitchClass]);
-    if (spelling == RollModel::NoteSpelling::Both && isBlackKey (pitch))
-        name = juce::String (sharps[pitchClass]) + "/" + flats[pitchClass];
-    return name + juce::String (pitch / 12 - 2);
+    const int pitchClass = ((pitch % 12) + 12) % 12;
+    return juce::String (sharps[pitchClass]) + juce::String (pitch / 12 - 2);
 }
 
 bool isLetter (const juce::KeyPress& k, char c)
@@ -75,7 +67,7 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
 {
     const bool hasSelection = ! model.selection.empty();
     const bool canSelectNotes = ! model.clip().notes().empty();
-    juce::PopupMenu editMenu, noteMenu, gridMenu, viewMenu, spellingMenu, menu;
+    juce::PopupMenu editMenu, noteMenu, gridMenu, viewMenu, menu;
     editMenu.addItem (1, "Undo", model.canGlobalUndo ? model.canGlobalUndo() : model.history.canUndo());
     editMenu.addItem (2, "Redo", model.canGlobalRedo ? model.canGlobalRedo() : model.history.canRedo());
     editMenu.addSeparator();
@@ -127,17 +119,11 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
     viewMenu.addSeparator();
     viewMenu.addItem (36, "Snap to Grid", true, model.snap);
 
-    spellingMenu.addItem (201, "Automatic", true, model.noteSpelling == RollModel::NoteSpelling::Auto);
-    spellingMenu.addItem (202, "Sustenidos", true, model.noteSpelling == RollModel::NoteSpelling::Sharps);
-    spellingMenu.addItem (203, "Bemois", true, model.noteSpelling == RollModel::NoteSpelling::Flats);
-    spellingMenu.addItem (204, "Sustenidos e bemois", true, model.noteSpelling == RollModel::NoteSpelling::Both);
-
     menu.addSubMenu ("Edit Notes", editMenu);
     menu.addSubMenu ("Note Actions", noteMenu);
     menu.addSubMenu ("Grid", gridMenu);
     menu.addItem (10, "Triplet Grid", true, model.triplet);
     menu.addSubMenu ("Visualizacao", viewMenu);
-    menu.addSubMenu ("Note Spelling", spellingMenu);
 
     juce::Component::SafePointer<NoteGrid> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (
@@ -192,10 +178,6 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
                 case 110: m.setGrid (0.25, true); break;
                 case 111: m.setGrid (0.125, true); break;
                 case 112: m.setGrid (0.0625, true); break;
-                case 201: m.noteSpelling = RollModel::NoteSpelling::Auto; m.sendChangeMessage(); break;
-                case 202: m.noteSpelling = RollModel::NoteSpelling::Sharps; m.sendChangeMessage(); break;
-                case 203: m.noteSpelling = RollModel::NoteSpelling::Flats; m.sendChangeMessage(); break;
-                case 204: m.noteSpelling = RollModel::NoteSpelling::Both; m.sendChangeMessage(); break;
                 default: break;
             }
         });
@@ -220,24 +202,12 @@ void NoteGrid::paint (juce::Graphics& g)
     {
         const int pitch = model.rowToPitch (r);
         juce::Colour bg = isBlackKey (pitch) ? theme::rowBlack() : theme::rowWhite();
-        const bool showScale = model.scaleOn && model.highlight;
+        const bool showScale = model.highlight;
         const bool inScale = model.scale.contains (pitch);
-        const bool tonic = pitch % 12 == model.scale.root();
-        if (showScale)
-        {
-            if (inScale)
-                bg = bg.interpolatedWith (theme::accent(), tonic ? 0.30f : 0.19f);
-            else
-                bg = bg.darker (0.30f);
-        }
+        if (showScale && inScale)
+            bg = bg.interpolatedWith (theme::ThemeColors::scale_highlight, 0.24f);
         g.setColour (bg);
         g.fillRect (clipBox.getX(), r * model.rowHeight, clipBox.getWidth(), model.rowHeight);
-
-        if (showScale && tonic)
-        {
-            g.setColour (theme::accent());
-            g.fillRect (clipBox.getX(), r * model.rowHeight, 3, model.rowHeight - 1);
-        }
 
         g.setColour (pitch % 12 == 0 ? theme::gridLine().brighter (0.3f) : theme::gridLine().withAlpha (0.45f));
         g.drawHorizontalLine ((r + 1) * model.rowHeight - 1, static_cast<float> (clipBox.getX()), static_cast<float> (clipBox.getRight()));
@@ -730,33 +700,16 @@ void KeyColumn::paint (juce::Graphics& g)
         const int pitch = model.rowToPitch (r);
         const int y = r * model.rowHeight;
         const bool black = isBlackKey (pitch);
-        const bool showScale = model.scaleOn && model.highlight;
-        const bool inScale = model.scale.contains (pitch);
-        const bool tonic = pitch % 12 == model.scale.root();
         const bool lit = model.isKeyLit (pitch);
         auto keyColour = black ? theme::ThemeColors::bg_canvas : theme::ThemeColors::text_primary;
-        if (showScale)
-        {
-            keyColour = inScale
-                ? keyColour.interpolatedWith (theme::accent(), tonic ? 0.48f : 0.30f)
-                : keyColour.interpolatedWith (black ? theme::rowBlack() : theme::rowWhite(), 0.32f);
-        }
         g.setColour (lit ? keyColour.interpolatedWith (theme::recording(), 0.58f)
                          : keyColour);
         g.fillRect (0, y, getWidth(), model.rowHeight - 1);
 
-        if (showScale && inScale)
-        {
-            g.setColour (theme::accent().withAlpha (tonic ? 1.0f : 0.72f));
-            g.fillRect (getWidth() - zoomStripWidth - 6, y, 6, model.rowHeight - 1);
-        }
-
         const float fontSize = std::min (11.0f, std::max (7.0f, static_cast<float> (model.rowHeight - 1)));
-        g.setColour (lit || (showScale && tonic) ? theme::text()
-            : showScale && ! inScale ? theme::textDim()
-            : black ? theme::textDim() : theme::ThemeColors::bg_canvas);
+        g.setColour (lit ? theme::text() : black ? theme::textDim() : theme::ThemeColors::bg_canvas);
         g.setFont (Fonts::mono (fontSize));
-        g.drawFittedText (pitchName (pitch, model.noteSpelling, model.scale.root(), model.scaleOn),
+        g.drawFittedText (pitchName (pitch),
                           juce::Rectangle<int> (4, y, getWidth() - zoomStripWidth - 10, model.rowHeight),
                           juce::Justification::centredRight, 1);
     }

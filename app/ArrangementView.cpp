@@ -213,7 +213,9 @@ class ArrangementView::Lanes : public juce::Component, public juce::DragAndDropT
 public:
     enum class Mode { None, Move, Slip, Resize, ResizeLeft, TimeStretch, TimeStretchLeft,
                       AutomationEdit, FadeIn, FadeOut, FadeInCurve, FadeOutCurve,
-                      RangeSelect, EmptyClickPending, ClipTimeSelectPending, ShiftPending, CtrlPending };
+                      RangeSelect, EmptyClickPending, ClipTimeSelectPending, ShiftPending,
+                      CtrlPending, CtrlMarqueePending };
+    enum class MoveAxisLock { None, Time, Track };
 
     struct ClipSelection
     {
@@ -326,14 +328,37 @@ public:
     {
         const double beat = position.x / owner.pixelsPerBeat;
         const double requestedStart = origStart + (beat - downBeat);
-        const double newStart = moveClipBeat (requestedStart, modifiers);
-        const int ti = std::clamp (owner.rowAt (juce::roundToInt (position.y)),
-                                   0, static_cast<int> (project.tracks.size()) - 1);
+        double newStart = moveClipBeat (requestedStart, modifiers);
+        int ti = std::clamp (owner.rowAt (juce::roundToInt (position.y)),
+                             0, static_cast<int> (project.tracks.size()) - 1);
+        const int anchorTrack = ! multiDragSources.empty()
+            ? multiDragAnchorTrackIndex : project.trackIndex (curTrack);
+        if (modifiers.isShiftDown() && anchorTrack >= 0)
+        {
+            if (moveAxisLock == MoveAxisLock::None)
+            {
+                const double horizontalDistance = std::abs (requestedStart - origStart)
+                                                * owner.pixelsPerBeat;
+                const double verticalDistance = std::abs (
+                    owner.rowTop (ti) - owner.rowTop (anchorTrack));
+                if (std::max (horizontalDistance, verticalDistance) >= 4.0)
+                    moveAxisLock = horizontalDistance >= verticalDistance
+                        ? MoveAxisLock::Time : MoveAxisLock::Track;
+            }
+
+            if (moveAxisLock == MoveAxisLock::Time)
+                ti = anchorTrack;
+            else if (moveAxisLock == MoveAxisLock::Track)
+                newStart = origStart;
+        }
+        else
+            moveAxisLock = MoveAxisLock::None;
+
+        movePreviewIsCopy = modifiers.isCtrlDown();
         const auto* targetTrack = project.tracks[static_cast<std::size_t> (ti)].get();
         movePreviewActive = true;
         movePreviewStart = newStart;
         movePreviewTrackIndex = ti;
-        movePreviewIsCopy = movePreviewIsCopy || modifiers.isCtrlDown();
         multiMovePreviewItems.clear();
         if (! multiDragSources.empty())
         {
@@ -1336,6 +1361,8 @@ public:
         resizeReplacedContent = false;
         timeStretchRejected = false;
         movePreviewActive = movePreviewIsCopy = false;
+        moveAxisLock = MoveAxisLock::None;
+        clipMarqueeSelection = false;
         movePreviewAllowed = true;
         movePreviewReplacesSource = false;
         multiDragSources.clear();
@@ -1396,30 +1423,6 @@ public:
             return;
         }
 
-        if (e.mods.isCtrlDown() && hasRangeSelection && rangeSelectionContains (e.position))
-        {
-            const int trackIndex = std::clamp (
-                h.trackIndex, 0, static_cast<int> (project.tracks.size()) - 1);
-            pendingSelection = h.audioClip != nullptr
-                ? ClipSelection { trackId, h.audioClip->id, true }
-                : h.clip != nullptr ? ClipSelection { trackId, h.clip->id, false }
-                                    : ClipSelection { trackId, -1, false };
-            selectionDownPosition = e.position;
-            curTrack = trackId;
-            curClip = pendingSelection.audio ? -1 : pendingSelection.clipId;
-            curAudioClipId = pendingSelection.audio ? pendingSelection.clipId : -1;
-            downBeat = e.position.x / owner.pixelsPerBeat;
-            origStart = std::max (0.0, downBeat);
-            origLen = std::abs (rangeEndBeat - rangeStartBeat);
-            captureMultiDragSources (pendingSelection, trackIndex);
-            if (multiDragSources.empty() && pendingSelection.clipId < 0)
-                return;
-            mode = Mode::CtrlPending;
-            setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-            notifyInteraction (true);
-            return;
-        }
-
         if (e.mods.isCtrlDown() && e.mods.isShiftDown() && h.audioClip != nullptr)
         {
             const float left = static_cast<float> (h.audioClip->start * owner.pixelsPerBeat);
@@ -1457,6 +1460,14 @@ public:
 
         if (h.clip == nullptr && h.audioClip == nullptr)
         {
+            if (e.mods.isCtrlDown())
+            {
+                selectionDownPosition = e.position;
+                mode = Mode::CtrlMarqueePending;
+                notifyInteraction (true);
+                return;
+            }
+
             if (e.mods.isShiftDown())
             {
                 pendingSelection = { trackId, -1, false };
@@ -1620,6 +1631,8 @@ public:
         juce::PopupMenu menu, gridMenu;
         const bool isAudio = h.audioClip != nullptr;
         const int clipId = isAudio ? h.audioClip->id : (h.clip != nullptr ? h.clip->id : -1);
+        const bool hasSelection = ! selectedClips.empty() || hasRangeSelection;
+        const bool hasClipboardContent = ! clipboard.empty() || ! clipboardAutomation.empty();
         menu.addItem (6, theme::ui ("Select All (Ctrl+A)"));
         menu.addSeparator();
 
@@ -1675,24 +1688,42 @@ public:
                               midiClip != nullptr && std::any_of (
                                   midiClip->clip.notes().begin(), midiClip->clip.notes().end(),
                                   [] (const auto& note) { return ! note.muted; }));
-                menu.addItem (2, theme::ui ("Delete (Del)"));
-            const double clipStart = isAudio ? (audioClip != nullptr ? audioClip->start : 0.0)
-                                             : (midiClip != nullptr ? midiClip->start : 0.0);
-            const double clipEnd = isAudio ? (audioClip != nullptr ? audioClip->end() : 0.0)
-                                           : (midiClip != nullptr ? midiClip->end() : 0.0);
-            const bool canSplit = owner.playhead > clipStart + 1.0e-9
-                               && owner.playhead < clipEnd - 1.0e-9;
-                menu.addItem (3, theme::ui ("Split at Playhead (Ctrl+E)"), canSplit);
-            menu.addSeparator();
-                menu.addItem (11, theme::ui ("Cut (Ctrl+X)"));
-                menu.addItem (12, theme::ui ("Copy (Ctrl+C)"));
-                menu.addItem (13, theme::ui ("Paste (Ctrl+V)"), ! clipboard.empty());
-                menu.addItem (14, theme::ui ("Duplicate (Ctrl+D)"));
-                menu.addItem (15, theme::ui ("Split Selection (Ctrl+E)"), canSplit);
-                menu.addItem (16, theme::ui ("Consolidate (Ctrl+J)"),
-                              hasRangeSelection && owner.onConsolidateRequested != nullptr);
-                menu.addItem (17, theme::ui ("Rename (F2)"));
         }
+
+        menu.addSeparator();
+        menu.addItem (11, theme::ui ("Cut (Ctrl+X)"), hasSelection);
+        menu.addItem (12, theme::ui ("Copy (Ctrl+C)"), hasSelection);
+        menu.addItem (13, theme::ui ("Paste (Ctrl+V)"), hasClipboardContent);
+        menu.addItem (14, theme::ui ("Duplicate (Ctrl+D)"), hasSelection);
+        bool canSplitSelection = false;
+        for (const auto& selected : selectedClips)
+        {
+            double start = 0.0, end = 0.0;
+            if (getClipBounds (selected, start, end)
+                && owner.playhead > start + 1.0e-9 && owner.playhead < end - 1.0e-9)
+            {
+                canSplitSelection = true;
+                break;
+            }
+        }
+        if (! canSplitSelection && clipId >= 0)
+        {
+            const auto* selectedTrack = project.track (trackId);
+            if (isAudio && selectedTrack != nullptr)
+                if (const auto* clip = selectedTrack->findAudioClip (clipId))
+                    canSplitSelection = owner.playhead > clip->start + 1.0e-9
+                                     && owner.playhead < clip->end() - 1.0e-9;
+            if (! isAudio && selectedTrack != nullptr)
+                if (const auto* clip = selectedTrack->find (clipId))
+                    canSplitSelection = owner.playhead > clip->start + 1.0e-9
+                                     && owner.playhead < clip->end() - 1.0e-9;
+        }
+        menu.addItem (3, theme::ui ("Split at Playhead (Ctrl+E)"), canSplitSelection);
+        menu.addItem (16, theme::ui ("Consolidate (Ctrl+J)"),
+                      hasRangeSelection && owner.onConsolidateRequested != nullptr);
+        menu.addItem (17, theme::ui ("Rename (F2)"),
+                      clipId >= 0 || selectedClips.size() == 1);
+        menu.addItem (2, theme::ui ("Delete (Del)"), hasSelection);
 
         const auto* contextTrack = project.track (trackId);
         if (contextTrack != nullptr && contextTrack->type != roll::TrackType::Group)
@@ -1766,7 +1797,6 @@ public:
                 return;
             }
 
-            if (clipId < 0) return;
             if (result == 11)
             {
                 safeThis->copySelection (true);
@@ -1787,24 +1817,6 @@ public:
                 safeThis->duplicateSelectedClips();
                 return;
             }
-            if (result == 15)
-            {
-                const auto selection = safeThis->selectedClips.empty()
-                    ? std::vector<ClipSelection> { { trackId, clipId, isAudio } }
-                    : safeThis->selectedClips;
-                safeThis->project.beginEdit();
-                for (const auto& selected : selection)
-                {
-                    if (selected.audio)
-                        safeThis->project.splitAudioClip (
-                            selected.trackId, selected.clipId, splitBeat);
-                    else
-                        safeThis->project.splitClip (
-                            selected.trackId, selected.clipId, splitBeat);
-                }
-                safeThis->project.endEdit();
-                return;
-            }
             if (result == 16 && safeThis->hasRangeSelection
                 && safeThis->owner.onConsolidateRequested)
             {
@@ -1815,11 +1827,59 @@ public:
                     std::max (safeThis->rangeStartTrack, safeThis->rangeEndTrack));
                 return;
             }
-            if (result == 17)
+            if (result == 2)
             {
-                safeThis->startClipRename (trackId, clipId, isAudio);
+                if (! safeThis->selectedClips.empty())
+                    safeThis->deleteSelectedClips();
+                else if (safeThis->hasRangeSelection)
+                    safeThis->deleteRangeSelection();
+                else if (clipId >= 0)
+                {
+                    if (isAudio)
+                        safeThis->project.deleteAudioClip (trackId, clipId);
+                    else
+                        safeThis->project.deleteClip (trackId, clipId);
+                }
                 return;
             }
+            if (result == 3)
+            {
+                auto selection = safeThis->selectedClips;
+                if (selection.empty() && clipId >= 0)
+                    selection.push_back ({ trackId, clipId, isAudio });
+                safeThis->project.beginEdit();
+                bool changed = false;
+                for (const auto& selected : selection)
+                {
+                    double start = 0.0, end = 0.0;
+                    if (! safeThis->getClipBounds (selected, start, end)
+                        || splitBeat <= start + 1.0e-9 || splitBeat >= end - 1.0e-9)
+                        continue;
+                    changed |= selected.audio
+                        ? safeThis->project.splitAudioClip (
+                            selected.trackId, selected.clipId, splitBeat) >= 0
+                        : safeThis->project.splitClip (
+                            selected.trackId, selected.clipId, splitBeat) >= 0;
+                }
+                if (changed)
+                    safeThis->project.endEdit();
+                else
+                    safeThis->project.cancelEdit();
+                return;
+            }
+            if (result == 17)
+            {
+                if (safeThis->selectedClips.size() == 1)
+                {
+                    const auto& selected = safeThis->selectedClips.front();
+                    safeThis->startClipRename (
+                        selected.trackId, selected.clipId, selected.audio);
+                }
+                else if (clipId >= 0)
+                    safeThis->startClipRename (trackId, clipId, isAudio);
+                return;
+            }
+            if (clipId < 0) return;
             if (result == 4)
                 safeThis->project.setClipEnabled (trackId, clipId, isAudio, enableClip);
             else if (result == 5 && isAudio && safeThis->owner.onLocateAudioFileRequested)
@@ -1853,20 +1913,6 @@ public:
                         safeThis->owner.onLoopToggleRequested (true);
                 }
             }
-            else if (result == 2)
-            {
-                if (isAudio)
-                    safeThis->project.deleteAudioClip (trackId, clipId);
-                else
-                    safeThis->project.deleteClip (trackId, clipId);
-            }
-            else if (result == 3)
-            {
-                if (isAudio)
-                    safeThis->project.splitAudioClip (trackId, clipId, splitBeat);
-                else
-                    safeThis->project.splitClip (trackId, clipId, splitBeat);
-            }
         });
     }
 
@@ -1895,6 +1941,34 @@ public:
             length = clip->clip.length();
         }
 
+        const int row = project.trackIndex (trackId);
+        const int rowTop = owner.rowTop (row);
+        const int rowHeight = owner.rowHeight (row);
+        const bool collapsed = track->collapsed;
+        const int clipX = juce::roundToInt (start * owner.pixelsPerBeat);
+        const int clipWidth = juce::roundToInt (length * owner.pixelsPerBeat);
+        const int visibleClipWidth = std::max (
+            0, std::min (clipWidth, getWidth() - clipX));
+        if (visibleClipWidth < 96)
+        {
+            juce::Component::SafePointer<Lanes> safeThis (this);
+            AppModalDialog::showInput (
+                *this, theme::ui ("Rename Clip"), theme::ui ("Enter a name for this clip."),
+                juce::String::fromUTF8 (currentName.c_str()), theme::ui ("Clip name"),
+                { { theme::ui ("Rename"), 1, AppModalDialog::ButtonStyle::Primary },
+                  { theme::ui ("Cancel"), 0, AppModalDialog::ButtonStyle::Tertiary } },
+                [safeThis, trackId, clipId, audio] (int result, juce::String name)
+                {
+                    if (safeThis != nullptr && result == 1)
+                    {
+                        safeThis->commitClipRename (trackId, clipId, audio, name);
+                        safeThis->repaint();
+                        safeThis->grabKeyboardFocus();
+                    }
+                });
+            return;
+        }
+
         clipRenameFinishing = false;
         clipRenameTrackId = trackId;
         clipRenameId = clipId;
@@ -1911,17 +1985,13 @@ public:
         editor.setText (juce::String::fromUTF8 (currentName.c_str()), false);
         editor.setSelectAllWhenFocused (true);
 
-        const int row = project.trackIndex (trackId);
-        const int rowTop = owner.rowTop (row);
-        const int rowHeight = owner.rowHeight (row);
-        const int x = std::clamp (juce::roundToInt (start * owner.pixelsPerBeat) + 3,
-                                  0, std::max (0, getWidth() - 48));
-        const int desiredWidth = std::max (
-            96, juce::roundToInt (length * owner.pixelsPerBeat) - 6);
-        const int width = std::max (48, std::min (desiredWidth, getWidth() - x));
-        const int y = rowTop + (audio && ! track->collapsed
-            ? 4 : std::max (2, (rowHeight - 24) / 2));
-        editor.setBounds (x, y, width, std::min (24, std::max (18, rowHeight - 2)));
+        const int clipTop = rowTop + (collapsed ? 3 : 4);
+        const int clipHeight = rowHeight - (collapsed ? 6 : 9);
+        const int editorHeight = collapsed ? clipHeight : 14;
+        const int inset = 5;
+        editor.setBounds (clipX + inset,
+                          clipTop + std::max (0, (clipHeight - editorHeight) / 2),
+                          visibleClipWidth - inset * 2, editorHeight);
 
         juce::Component::SafePointer<Lanes> safeThis (this);
         editor.onReturnKey = [safeThis]
@@ -1939,6 +2009,33 @@ public:
         addAndMakeVisible (editor);
         editor.grabKeyboardFocus();
         editor.selectAll();
+    }
+
+    void commitClipRename (int trackId, int clipId, bool audio, juce::String name)
+    {
+        name = name.trim();
+        if (name.isEmpty())
+            return;
+
+        auto* track = project.track (trackId);
+        if (track == nullptr)
+            return;
+
+        if (audio)
+        {
+            auto* clip = track->findAudioClip (clipId);
+            if (clip == nullptr) return;
+            project.beginEdit();
+            clip->name = name.toStdString();
+        }
+        else
+        {
+            auto* clip = track->find (clipId);
+            if (clip == nullptr) return;
+            project.beginEdit();
+            clip->name = name.toStdString();
+        }
+        project.endEdit();
     }
 
     void renameFocusedClip()
@@ -1970,20 +2067,8 @@ public:
 
             const auto name = safeThis->clipRenameEditor->getText().trim();
             if (commit && name.isNotEmpty())
-            {
-                if (auto* track = safeThis->project.track (safeThis->clipRenameTrackId))
-                {
-                    safeThis->project.beginEdit();
-                    if (safeThis->clipRenameIsAudio)
-                    {
-                        if (auto* clip = track->findAudioClip (safeThis->clipRenameId))
-                            clip->name = name.toStdString();
-                    }
-                    else if (auto* clip = track->find (safeThis->clipRenameId))
-                        clip->name = name.toStdString();
-                    safeThis->project.endEdit();
-                }
-            }
+                safeThis->commitClipRename (safeThis->clipRenameTrackId,
+                    safeThis->clipRenameId, safeThis->clipRenameIsAudio, name);
 
             safeThis->removeChildComponent (safeThis->clipRenameEditor.get());
             safeThis->clipRenameEditor.reset();
@@ -2019,12 +2104,36 @@ public:
             return;
         }
 
+        if (mode == Mode::CtrlMarqueePending)
+        {
+            if (e.position.getDistanceFrom (selectionDownPosition) < 4.0f)
+                return;
+
+            mode = Mode::RangeSelect;
+            clipMarqueeSelection = true;
+            dragActive = true;
+            hasRangeSelection = true;
+            const double startBeat = std::max (0.0, selectionDownPosition.x / owner.pixelsPerBeat);
+            const double endBeat = std::max (0.0, e.position.x / owner.pixelsPerBeat);
+            rangeStartBeat = e.mods.isAltDown() ? startBeat : owner.snapBeat (startBeat);
+            rangeEndBeat = e.mods.isAltDown() ? endBeat : owner.snapBeat (endBeat);
+            rangeStartTrack = std::clamp (
+                owner.rowAt (juce::roundToInt (selectionDownPosition.y)),
+                0, static_cast<int> (project.tracks.size()) - 1);
+            rangeEndTrack = std::clamp (owner.rowAt (juce::roundToInt (e.position.y)),
+                                        0, static_cast<int> (project.tracks.size()) - 1);
+            notifyInteraction (true, 0, true);
+            repaint();
+            return;
+        }
+
         if (mode == Mode::EmptyClickPending)
         {
             if (e.position.getDistanceFrom (selectionDownPosition) < 4.0f)
                 return;
 
             mode = Mode::RangeSelect;
+            clipMarqueeSelection = true;
             dragActive = true;
             selectedClips.clear();
             selectionAnchor = {};
@@ -2371,6 +2480,14 @@ public:
             return;
         }
 
+        if (mode == Mode::CtrlMarqueePending)
+        {
+            mode = Mode::None;
+            notifyInteraction (false, 0);
+            repaint();
+            return;
+        }
+
         if (mode == Mode::EmptyClickPending)
         {
             const double rawBeat = std::max (0.0, e.position.x / owner.pixelsPerBeat);
@@ -2582,30 +2699,20 @@ public:
             }
             else
             {
-                const double beat = e.position.x / owner.pixelsPerBeat;
-                const double requestedStart = origStart + (beat - downBeat);
-                const double start = moveClipBeat (requestedStart, e.mods);
-                movePreviewTrackIndex = std::clamp (
-                    owner.rowAt (juce::roundToInt (e.position.y)), 0,
-                    static_cast<int> (project.tracks.size()) - 1);
-                movePreviewStart = start;
-                movePreviewIsCopy = movePreviewIsCopy || e.mods.isCtrlDown();
-                const auto* targetTrack = project.tracks[static_cast<std::size_t> (movePreviewTrackIndex)].get();
-                const auto* sourceTrack = project.track (curTrack);
-                movePreviewReplacesSource = movePreviewIsCopy && curTrack == targetTrack->id
-                    && start < origStart + origLen - 1.0e-9
-                    && start + origLen > origStart + 1.0e-9;
-                movePreviewAllowed = targetTrack != nullptr && sourceTrack != nullptr
-                    && targetTrack->type == sourceTrack->type;
-                const int trackId = targetTrack->id;
+                updateMovePreview (e.position, e.mods);
+                if (! movePreviewAllowed)
+                {
+                    moveFailed = true;
+                }
+                const int trackId = project.tracks[static_cast<std::size_t> (movePreviewTrackIndex)]->id;
                 const bool copy = movePreviewIsCopy;
                 int newId = -1;
-                if (curAudioClipId >= 0)
-                    newId = copy ? project.copyAudioClip (curTrack, curAudioClipId, trackId, start)
-                                 : project.moveAudioClip (curTrack, curAudioClipId, trackId, start);
-                else
-                    newId = copy ? project.copyClip (curTrack, curClip, trackId, start)
-                                 : project.moveClip (curTrack, curClip, trackId, start);
+                if (! moveFailed && curAudioClipId >= 0)
+                    newId = copy ? project.copyAudioClip (curTrack, curAudioClipId, trackId, movePreviewStart)
+                                 : project.moveAudioClip (curTrack, curAudioClipId, trackId, movePreviewStart);
+                else if (! moveFailed)
+                    newId = copy ? project.copyClip (curTrack, curClip, trackId, movePreviewStart)
+                                 : project.moveClip (curTrack, curClip, trackId, movePreviewStart);
 
                 if (newId >= 0)
                 {
@@ -2618,7 +2725,6 @@ public:
                     selectionAnchor = selectedClips.front();
                     hasRangeSelection = false;
                     setProjectSelection (selectionAnchor);
-                    movePreviewStart = start;
                     movePreviewIsCopy = copy;
                 }
                 else
@@ -2626,6 +2732,53 @@ public:
                     moveFailed = true;
                 }
             }
+        }
+
+        if (mode == Mode::RangeSelect && clipMarqueeSelection)
+        {
+            const double start = std::min (rangeStartBeat, rangeEndBeat);
+            const double end = std::max (rangeStartBeat, rangeEndBeat);
+            const int firstTrack = std::min (rangeStartTrack, rangeEndTrack);
+            const int lastTrack = std::max (rangeStartTrack, rangeEndTrack);
+            for (int row = firstTrack; row <= lastTrack
+                 && row < static_cast<int> (project.tracks.size()); ++row)
+            {
+                const auto* track = project.tracks[static_cast<std::size_t> (row)].get();
+                if (track == nullptr || track->frozen)
+                    continue;
+
+                const auto addIfIntersecting = [this, track, start, end] (
+                    int clipId, bool audio, double clipStart, double clipEnd)
+                {
+                    if (clipStart >= end || clipEnd <= start)
+                        return;
+                    const bool alreadySelected = std::any_of (
+                        selectedClips.begin(), selectedClips.end(),
+                        [trackId = track->id, clipId, audio] (const auto& selected)
+                        {
+                            return selected.trackId == trackId && selected.clipId == clipId
+                                && selected.audio == audio;
+                        });
+                    if (! alreadySelected)
+                        selectedClips.push_back ({ track->id, clipId, audio });
+                };
+                if (track->type == roll::TrackType::Audio)
+                    for (const auto& clip : track->audioClips)
+                        addIfIntersecting (clip->id, true, clip->start, clip->end());
+                else
+                    for (const auto& clip : track->clips)
+                        addIfIntersecting (clip->id, false, clip->start, clip->end());
+            }
+
+            expandLinkedClipSelection (selectedClips);
+            if (! selectedClips.empty())
+            {
+                if (selectionAnchor.trackId < 0)
+                    selectionAnchor = selectedClips.front();
+                setProjectSelection (selectedClips.back());
+                updateRangeFromSelection (true);
+            }
+            clipMarqueeSelection = false;
         }
 
         if (mode != Mode::RangeSelect && e.getDistanceFromDragStart() < 4.0f)
@@ -2703,6 +2856,8 @@ public:
                 project.cancelEdit();
             mode = Mode::None;
             dragActive = movePreviewActive = false;
+            clipMarqueeSelection = false;
+            moveAxisLock = MoveAxisLock::None;
             resizeTrackSnapshot.reset();
             multiDragSources.clear();
             multiMovePreviewItems.clear();
@@ -2785,11 +2940,6 @@ public:
         if (! ctrl && ! shift && ! alt && key == 'X')
         {
             owner.undoZoom();
-            return true;
-        }
-        if (! ctrl && ! shift && ! alt && key == 'H')
-        {
-            owner.fitTrackHeight();
             return true;
         }
         if (! ctrl && ! shift && ! alt && key == 'W')
@@ -3811,6 +3961,7 @@ private:
             case Mode::ClipTimeSelectPending: message = "Focusing clip region"; icon = icons::Icon::SelectRegion; break;
             case Mode::ShiftPending:  message = active ? "Dragging clip selection" : "Clip selected"; break;
             case Mode::CtrlPending:   message = active ? "Dragging clip selection" : "Selection updated"; break;
+            case Mode::CtrlMarqueePending: message = active ? "Adding to selection" : "Selection retained"; icon = icons::Icon::SelectRegion; break;
             case Mode::None:          return;
         }
         notifyAction (message, icon, active, holdMilliseconds);
@@ -3909,17 +4060,6 @@ private:
         start = clip->start;
         end = clip->end();
         return true;
-    }
-
-    bool rangeSelectionContains (juce::Point<float> position) const
-    {
-        const int row = owner.rowAt (juce::roundToInt (position.y));
-        const double beat = position.x / owner.pixelsPerBeat;
-        return hasRangeSelection
-            && row >= std::min (rangeStartTrack, rangeEndTrack)
-            && row <= std::max (rangeStartTrack, rangeEndTrack)
-            && beat >= std::min (rangeStartBeat, rangeEndBeat)
-            && beat <= std::max (rangeStartBeat, rangeEndBeat);
     }
 
     bool isCopyDragPending() const
@@ -5430,6 +5570,8 @@ private:
     int automationEditTrackId = -1, automationPointIndex = -1, automationEditRow = -1;
     bool automationPointWasExisting = false, automationWasDragged = false, automationDoubleClick = false;
     Mode mode = Mode::None;
+    MoveAxisLock moveAxisLock = MoveAxisLock::None;
+    bool clipMarqueeSelection = false;
     bool dragActive = false, movePreviewActive = false, movePreviewIsCopy = false, movePreviewAllowed = true;
     bool movePreviewReplacesSource = false;
     int movePreviewTrackIndex = -1;
@@ -7698,7 +7840,7 @@ void ArrangementView::zoomAt (double factor, double anchorBeat, int anchorScreen
         && std::abs (factor - 1.0) > 1.0e-9)
     {
         zoomHistory.push_back ({ pixelsPerBeat, viewport.getViewPositionX(),
-                                 viewport.getViewPositionY(), fittedTrackHeight });
+                                 viewport.getViewPositionY() });
         if (zoomHistory.size() > 32)
             zoomHistory.erase (zoomHistory.begin());
     }
@@ -7727,7 +7869,7 @@ void ArrangementView::zoomToTimeSelection (double startBeat, double endBeat)
     }
     if (zoomedToTimeSelection)
     {
-        fitTrackHeight();
+        zoomToProject();
         zoomedToTimeSelection = false;
         return;
     }
@@ -7755,7 +7897,6 @@ void ArrangementView::undoZoom()
     const auto previous = zoomHistory.back();
     zoomHistory.pop_back();
     restoringZoom = true;
-    fittedTrackHeight = previous.trackHeight;
     pixelsPerBeat = previous.pixelsPerBeat;
     updateSizes();
     viewport.setViewPosition (previous.x, previous.y);
@@ -7764,18 +7905,6 @@ void ArrangementView::undoZoom()
     ruler->repaint();
     restoringZoom = false;
     zoomedToTimeSelection = false;
-}
-
-void ArrangementView::fitTrackHeight()
-{
-    if (project.tracks.empty())
-        return;
-    const int available = std::max (1, viewport.getMaximumVisibleHeight());
-    fittedTrackHeight = std::clamp (
-        (available - 4) / static_cast<int> (project.tracks.size()), 28, trackHeight);
-    updateSizes();
-    syncPositions();
-    lanes->repaint();
 }
 
 double ArrangementView::snapBeat (double beat) const
@@ -7818,7 +7947,7 @@ int ArrangementView::rowHeight (int row) const
         if (track->collapsed)
             return collapsedTrackHeight;
     }
-    return fittedTrackHeight > 0 ? fittedTrackHeight : trackHeight;
+    return trackHeight;
 }
 
 int ArrangementView::rowAt (int y) const
