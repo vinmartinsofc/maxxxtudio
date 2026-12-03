@@ -456,7 +456,7 @@ void MaxxLookAndFeel::refreshThemeColors()
     setColour (juce::TextEditor::highlightColourId, theme::accent().withAlpha (0.35f));
     setColour (juce::PopupMenu::backgroundColourId, theme::panel());
     setColour (juce::PopupMenu::textColourId, theme::text());
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, theme::accent());
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, theme::hover());
     setColour (juce::PopupMenu::highlightedTextColourId, theme::text());
     setColour (juce::Slider::thumbColourId, theme::accent());
     setColour (juce::Slider::trackColourId, theme::accent());

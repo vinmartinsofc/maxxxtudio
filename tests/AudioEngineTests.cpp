@@ -247,6 +247,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (graphite.bg_canvas == juce::Colour (0xff0c0c0e));
     CHECK (graphite.bg_panel == juce::Colour (0xff151518));
     CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1f1f24));
+    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2e2e36));
     CHECK (graphite.pill_inactive_border == juce::Colour (0xff2b2b32));
     CHECK (graphite.pill_inactive_fg == juce::Colour (0xffececef));
     CHECK (graphite.pill_active_bg == juce::Colour (0xff2e2e36));
@@ -260,6 +261,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (carbon.bg_canvas == juce::Colour (0xff080809));
     CHECK (carbon.bg_panel == juce::Colour (0xff111113));
     CHECK (carbon.pill_inactive_bg == juce::Colour (0xff1a1a1e));
+    CHECK (carbon.bg_surface_hover == juce::Colour (0xff2b2b30));
     CHECK (carbon.pill_inactive_border == juce::Colour (0xff26262c));
     CHECK (carbon.pill_inactive_fg == juce::Colour (0xfff2f2f5));
     CHECK (carbon.pill_active_bg == juce::Colour (0xffe4e4e8));
@@ -273,6 +275,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (titanium.bg_canvas == juce::Colour (0xff100f0e));
     CHECK (titanium.bg_panel == juce::Colour (0xff181716));
     CHECK (titanium.pill_inactive_bg == juce::Colour (0xff232220));
+    CHECK (titanium.bg_surface_hover == juce::Colour (0xff33312e));
     CHECK (titanium.pill_inactive_border == juce::Colour (0xff312f2c));
     CHECK (titanium.pill_inactive_fg == juce::Colour (0xffeae7e1));
     CHECK (titanium.pill_active_bg == juce::Colour (0xff33312e));
@@ -286,6 +289,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::panelLight() == theme::ThemeColors::bg_surface);
     CHECK (theme::work() == theme::ThemeColors::bg_panel);
     CHECK (theme::control() == theme::ThemeColors::bg_surface);
+    CHECK (theme::hover() == theme::ThemeColors::bg_surface_hover);
     CHECK (theme::accent() == theme::ThemeColors::accent_neutral);
     CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
     CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
@@ -296,6 +300,8 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::ThemeColors::bg_canvas
            == theme::ThemeColors::paletteFor (
                theme::ThemeColors::Variant::deepCarbonCoolSilver).bg_canvas);
+    CHECK (theme::hover() == carbon.bg_surface_hover);
+    CHECK (theme::hover() != carbon.pill_active_bg);
     CHECK (theme::ThemeColors::buttonBackground (true) == carbon.pill_active_bg);
     CHECK (theme::ThemeColors::buttonBorder (false) == carbon.pill_inactive_border);
     CHECK (theme::ThemeColors::buttonForeground (true) == carbon.pill_active_fg);
@@ -303,6 +309,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::ThemeColors::bg_panel
            == theme::ThemeColors::paletteFor (
                theme::ThemeColors::Variant::darkTitaniumWarmAsh).bg_panel);
+    CHECK (theme::hover() == titanium.bg_surface_hover);
     theme::ThemeColors::setVariant (originalVariant);
 
     CHECK (theme::meterColour (0.0f) == theme::ThemeColors::transport_play);
@@ -336,6 +343,29 @@ TEST_CASE ("Theme refresh maps ambiguous colors by semantic token")
            == current.pill_active_bg);
     CHECK (rotarySlider.findColour (juce::Slider::rotarySliderFillColourId, false)
            == current.accent_neutral);
+}
+
+TEST_CASE ("Popup menu highlight stays readable across themes")
+{
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    MaxxLookAndFeel lookAndFeel;
+    const auto checkPopupMenuColours = [&] (theme::ThemeColors::Variant variant)
+    {
+        theme::ThemeColors::setVariant (variant);
+        lookAndFeel.refreshThemeColors();
+        const auto& palette = theme::ThemeColors::paletteFor (variant);
+        CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedBackgroundColourId)
+               == palette.bg_surface_hover);
+        CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedTextColourId)
+               == palette.pill_inactive_fg);
+    };
+
+    checkPopupMenuColours (theme::ThemeColors::Variant::deepCarbonCoolSilver);
+    checkPopupMenuColours (theme::ThemeColors::Variant::neutralStudioGraphite);
+    checkPopupMenuColours (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
+
+    theme::ThemeColors::setVariant (originalVariant);
+    lookAndFeel.refreshThemeColors();
 }
 
 TEST_CASE ("Track mixer keeps separate left and right peak levels")

@@ -29,6 +29,7 @@ struct ThemeColors final
         juce::Colour bg_canvas;
         juce::Colour bg_panel;
         juce::Colour pill_inactive_bg;
+        juce::Colour bg_surface_hover;
         juce::Colour pill_inactive_border;
         juce::Colour pill_inactive_fg;
         juce::Colour pill_active_bg;
@@ -41,21 +42,24 @@ struct ThemeColors final
     inline static const std::array<Palette, 3> palettes {{
         {
             juce::Colour (0xff0c0c0e), juce::Colour (0xff151518),
-            juce::Colour (0xff1f1f24), juce::Colour (0xff2b2b32),
+            juce::Colour (0xff1f1f24), juce::Colour (0xff2e2e36),
+            juce::Colour (0xff2b2b32),
             juce::Colour (0xffececef), juce::Colour (0xff2e2e36),
             juce::Colour (0xff5a5a66), juce::Colour (0xffffffff),
             juce::Colour (0xffd4d4dc), juce::Colour (0xff858592)
         },
         {
             juce::Colour (0xff080809), juce::Colour (0xff111113),
-            juce::Colour (0xff1a1a1e), juce::Colour (0xff26262c),
+            juce::Colour (0xff1a1a1e), juce::Colour (0xff2b2b30),
+            juce::Colour (0xff26262c),
             juce::Colour (0xfff2f2f5), juce::Colour (0xffe4e4e8),
             juce::Colour (0xffe4e4e8), juce::Colour (0xff0e0e10),
             juce::Colour (0xffe4e4e8), juce::Colour (0xff7a7a85)
         },
         {
             juce::Colour (0xff100f0e), juce::Colour (0xff181716),
-            juce::Colour (0xff232220), juce::Colour (0xff312f2c),
+            juce::Colour (0xff232220), juce::Colour (0xff33312e),
+            juce::Colour (0xff312f2c),
             juce::Colour (0xffeae7e1), juce::Colour (0xff33312e),
             juce::Colour (0xff6e6a63), juce::Colour (0xfff5f3ef),
             juce::Colour (0xffc8c3b8), juce::Colour (0xff8c877e)
@@ -66,6 +70,7 @@ struct ThemeColors final
     inline static juce::Colour bg_canvas = palettes[1].bg_canvas;
     inline static juce::Colour bg_panel = palettes[1].bg_panel;
     inline static juce::Colour pill_inactive_bg = palettes[1].pill_inactive_bg;
+    inline static juce::Colour bg_surface_hover = palettes[1].bg_surface_hover;
     inline static juce::Colour pill_inactive_border = palettes[1].pill_inactive_border;
     inline static juce::Colour pill_inactive_fg = palettes[1].pill_inactive_fg;
     inline static juce::Colour pill_active_bg = palettes[1].pill_active_bg;
@@ -142,6 +147,7 @@ struct ThemeColors final
         bg_canvas = palette.bg_canvas;
         bg_panel = palette.bg_panel;
         pill_inactive_bg = palette.pill_inactive_bg;
+        bg_surface_hover = palette.bg_surface_hover;
         pill_inactive_border = palette.pill_inactive_border;
         pill_inactive_fg = palette.pill_inactive_fg;
         pill_active_bg = palette.pill_active_bg;
@@ -177,8 +183,8 @@ struct ThemeColors final
     static juce::Colour work()          { return bg_panel; }
     static juce::Colour workAlternate() { return bg_surface; }
     static juce::Colour control()       { return bg_surface; }
-    static juce::Colour hover()         { return bg_surface_active; }
-    static juce::Colour pressed()       { return bg_surface_active.darker (0.12f); }
+    static juce::Colour hover()         { return bg_surface_hover; }
+    static juce::Colour pressed()       { return bg_surface_hover.darker (0.12f); }
     static juce::Colour border()        { return border_subtle; }
     static juce::Colour controlBorder() { return border_subtle; }
     static juce::Colour gridLine()      { return border_subtle.withAlpha (0.55f); }
