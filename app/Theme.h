@@ -18,9 +18,7 @@ struct ThemeColors final
     enum class Variant
     {
         neutralStudioGraphite,
-        deepCarbonCoolSilver,
         darkTitaniumWarmAsh,
-        deepCarbonSilver = deepCarbonCoolSilver,
         darkTitaniumAsh = darkTitaniumWarmAsh
     };
 
@@ -39,7 +37,7 @@ struct ThemeColors final
         juce::Colour text_secondary;
     };
 
-    inline static const std::array<Palette, 3> palettes {{
+    inline static const std::array<Palette, 2> palettes {{
         {
             juce::Colour (0xff0c0c0e), juce::Colour (0xff151518),
             juce::Colour (0xff1f1f24), juce::Colour (0xff2e2e36),
@@ -47,14 +45,6 @@ struct ThemeColors final
             juce::Colour (0xffececef), juce::Colour (0xff2e2e36),
             juce::Colour (0xff5a5a66), juce::Colour (0xffffffff),
             juce::Colour (0xffd4d4dc), juce::Colour (0xff858592)
-        },
-        {
-            juce::Colour (0xff080809), juce::Colour (0xff111113),
-            juce::Colour (0xff1a1a1e), juce::Colour (0xff2b2b30),
-            juce::Colour (0xff26262c),
-            juce::Colour (0xfff2f2f5), juce::Colour (0xffe4e4e8),
-            juce::Colour (0xffe4e4e8), juce::Colour (0xff0e0e10),
-            juce::Colour (0xffe4e4e8), juce::Colour (0xff7a7a85)
         },
         {
             juce::Colour (0xff100f0e), juce::Colour (0xff181716),
@@ -66,18 +56,18 @@ struct ThemeColors final
         }
     }};
 
-    inline static Variant activeVariant = Variant::deepCarbonCoolSilver;
-    inline static juce::Colour bg_canvas = palettes[1].bg_canvas;
-    inline static juce::Colour bg_panel = palettes[1].bg_panel;
-    inline static juce::Colour pill_inactive_bg = palettes[1].pill_inactive_bg;
-    inline static juce::Colour bg_surface_hover = palettes[1].bg_surface_hover;
-    inline static juce::Colour pill_inactive_border = palettes[1].pill_inactive_border;
-    inline static juce::Colour pill_inactive_fg = palettes[1].pill_inactive_fg;
-    inline static juce::Colour pill_active_bg = palettes[1].pill_active_bg;
-    inline static juce::Colour pill_active_border = palettes[1].pill_active_border;
-    inline static juce::Colour pill_active_fg = palettes[1].pill_active_fg;
-    inline static juce::Colour accent_neutral = palettes[1].accent_neutral;
-    inline static juce::Colour text_secondary = palettes[1].text_secondary;
+    inline static Variant activeVariant = Variant::neutralStudioGraphite;
+    inline static juce::Colour bg_canvas = palettes[0].bg_canvas;
+    inline static juce::Colour bg_panel = palettes[0].bg_panel;
+    inline static juce::Colour pill_inactive_bg = palettes[0].pill_inactive_bg;
+    inline static juce::Colour bg_surface_hover = palettes[0].bg_surface_hover;
+    inline static juce::Colour pill_inactive_border = palettes[0].pill_inactive_border;
+    inline static juce::Colour pill_inactive_fg = palettes[0].pill_inactive_fg;
+    inline static juce::Colour pill_active_bg = palettes[0].pill_active_bg;
+    inline static juce::Colour pill_active_border = palettes[0].pill_active_border;
+    inline static juce::Colour pill_active_fg = palettes[0].pill_active_fg;
+    inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
+    inline static juce::Colour text_secondary = palettes[0].text_secondary;
 
     inline static juce::Colour bg_surface = pill_inactive_bg;
     inline static juce::Colour bg_surface_active = pill_active_bg;
@@ -124,7 +114,6 @@ struct ThemeColors final
     {
         switch (variant)
         {
-            case Variant::deepCarbonCoolSilver: return "Deep Carbon & Cool Silver";
             case Variant::darkTitaniumWarmAsh: return "Dark Titanium & Warm Ash";
             default: return "Neutral Studio Graphite";
         }

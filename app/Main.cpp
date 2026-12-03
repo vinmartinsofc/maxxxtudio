@@ -158,7 +158,7 @@ private:
             appProperties.setStorageParameters (options);
             userSettings = appProperties.getUserSettings();
             const int themeIndex = userSettings != nullptr
-                ? userSettings->getIntValue ("themeVariant", 1) : 1;
+                ? userSettings->getIntValue ("themeVariant", 0) : 0;
             theme::ThemeColors::setVariant (
                 theme::ThemeColors::variantFromIndex (themeIndex));
             auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (

@@ -321,7 +321,7 @@ public:
         description.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (description);
 
-        for (int index = 0; index < 3; ++index)
+        for (int index = 0; index < static_cast<int> (theme::ThemeColors::palettes.size()); ++index)
         {
             const auto variant = theme::ThemeColors::variantFromIndex (index);
             variants.addItem (theme::ui (theme::ThemeColors::variantName (variant)), index + 1);

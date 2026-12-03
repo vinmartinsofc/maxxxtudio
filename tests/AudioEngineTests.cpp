@@ -240,7 +240,7 @@ bool hasEditableKnobEntry (const juce::Component& component)
 }
 }
 
-TEST_CASE ("MaXXXtudio uses a single dark palette")
+TEST_CASE ("MaXXXtudio exposes two dark palettes")
 {
     const auto& graphite = theme::ThemeColors::paletteFor (
         theme::ThemeColors::Variant::neutralStudioGraphite);
@@ -255,20 +255,6 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (graphite.pill_active_fg == juce::Colour (0xffffffff));
     CHECK (graphite.accent_neutral == juce::Colour (0xffd4d4dc));
     CHECK (graphite.text_secondary == juce::Colour (0xff858592));
-
-    const auto& carbon = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::deepCarbonCoolSilver);
-    CHECK (carbon.bg_canvas == juce::Colour (0xff080809));
-    CHECK (carbon.bg_panel == juce::Colour (0xff111113));
-    CHECK (carbon.pill_inactive_bg == juce::Colour (0xff1a1a1e));
-    CHECK (carbon.bg_surface_hover == juce::Colour (0xff2b2b30));
-    CHECK (carbon.pill_inactive_border == juce::Colour (0xff26262c));
-    CHECK (carbon.pill_inactive_fg == juce::Colour (0xfff2f2f5));
-    CHECK (carbon.pill_active_bg == juce::Colour (0xffe4e4e8));
-    CHECK (carbon.pill_active_border == juce::Colour (0xffe4e4e8));
-    CHECK (carbon.pill_active_fg == juce::Colour (0xff0e0e10));
-    CHECK (carbon.accent_neutral == juce::Colour (0xffe4e4e8));
-    CHECK (carbon.text_secondary == juce::Colour (0xff7a7a85));
 
     const auto& titanium = theme::ThemeColors::paletteFor (
         theme::ThemeColors::Variant::darkTitaniumWarmAsh);
@@ -294,17 +280,17 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
     CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
     CHECK (theme::pressed() != theme::hover());
+    CHECK (theme::ThemeColors::palettes.size() == 2);
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::deepCarbonCoolSilver);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     CHECK (theme::ThemeColors::bg_canvas
            == theme::ThemeColors::paletteFor (
-               theme::ThemeColors::Variant::deepCarbonCoolSilver).bg_canvas);
-    CHECK (theme::hover() == carbon.bg_surface_hover);
-    CHECK (theme::hover() != carbon.pill_active_bg);
-    CHECK (theme::ThemeColors::buttonBackground (true) == carbon.pill_active_bg);
-    CHECK (theme::ThemeColors::buttonBorder (false) == carbon.pill_inactive_border);
-    CHECK (theme::ThemeColors::buttonForeground (true) == carbon.pill_active_fg);
+               theme::ThemeColors::Variant::neutralStudioGraphite).bg_canvas);
+    CHECK (theme::hover() == graphite.bg_surface_hover);
+    CHECK (theme::ThemeColors::buttonBackground (true) == graphite.pill_active_bg);
+    CHECK (theme::ThemeColors::buttonBorder (false) == graphite.pill_inactive_border);
+    CHECK (theme::ThemeColors::buttonForeground (true) == graphite.pill_active_fg);
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
     CHECK (theme::ThemeColors::bg_panel
            == theme::ThemeColors::paletteFor (
@@ -325,7 +311,7 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
 TEST_CASE ("Theme refresh maps ambiguous colors by semantic token")
 {
     const auto& previous = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::deepCarbonCoolSilver);
+        theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto& current = theme::ThemeColors::paletteFor (
         theme::ThemeColors::Variant::darkTitaniumWarmAsh);
 
@@ -360,7 +346,7 @@ TEST_CASE ("Popup menu highlight stays readable across themes")
                == palette.pill_inactive_fg);
     };
 
-    checkPopupMenuColours (theme::ThemeColors::Variant::deepCarbonCoolSilver);
+    checkPopupMenuColours (theme::ThemeColors::Variant::neutralStudioGraphite);
     checkPopupMenuColours (theme::ThemeColors::Variant::neutralStudioGraphite);
     checkPopupMenuColours (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
 
