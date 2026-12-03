@@ -3,6 +3,7 @@
 #include "DrumRackEditor.h"
 #include "DrumRackProcessor.h"
 #include "NativeEffectProcessors.h"
+#include "NativePluginUi.h"
 #include "ReferenceMasterWindow.h"
 #include "RemotePluginProcessor.h"
 #include "Theme.h"
@@ -230,6 +231,7 @@ bool hasEditableKnobEntry (const juce::Component& component)
     if (const auto* slider = dynamic_cast<const juce::Slider*> (&component);
         slider != nullptr
         && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag
+        && slider->getTextBoxPosition() != juce::Slider::NoTextBox
         && slider->isTextBoxEditable())
         return true;
 
@@ -369,6 +371,36 @@ TEST_CASE ("Track mixer keeps separate left and right peak levels")
 
     REQUIRE (std::abs (mixer.peakLeft() - 0.25f) < 0.001f);
     REQUIRE (std::abs (mixer.peakRight() - 0.75f) < 0.001f);
+    REQUIRE (std::abs (mixer.rmsLeft() - 0.125f) < 0.001f);
+    REQUIRE (std::abs (mixer.rmsRight() - 0.375f) < 0.001f);
+}
+
+TEST_CASE ("Track mixer levels fall to silence instead of latching clipping")
+{
+    BlockShared shared;
+    TrackMixer mixer (shared);
+    mixer.set (1.0f, 0.0f, false, false);
+
+    juce::AudioBuffer<float> buffer (2, 4);
+    buffer.clear();
+    buffer.setSample (0, 0, 1.1f);
+    buffer.setSample (1, 0, 0.998f);
+    juce::MidiBuffer midi;
+    mixer.processBlock (buffer, midi);
+
+    REQUIRE (mixer.peakLeft() >= 0.999f);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        buffer.clear();
+        mixer.processBlock (buffer, midi);
+    }
+
+    REQUIRE (mixer.peakLeft() < 0.999f);
+    REQUIRE (mixer.peakRight() < 0.999f);
+    mixer.resetPeak();
+    REQUIRE (mixer.peakLeft() == 0.0f);
+    REQUIRE (mixer.peakRight() == 0.0f);
 }
 
 TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
@@ -426,11 +458,22 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     REQUIRE (findParameter ("bass_mono") != nullptr);
     std::unique_ptr<juce::AudioProcessorEditor> utilityEditor (utility.createEditor());
     REQUIRE (utilityEditor != nullptr);
-    REQUIRE (utilityEditor->getWidth() == 700);
-    REQUIRE (utilityEditor->getHeight() == 400);
+    REQUIRE (utilityEditor->getWidth() == 640);
+    REQUIRE (utilityEditor->getHeight() == 388);
     REQUIRE_FALSE (utilityEditor->isResizable());
-    REQUIRE (utilityEditor->getNumChildComponents() == 20);
+    REQUIRE (utilityEditor->getNumChildComponents() == 27);
     CHECK_FALSE (hasEditableKnobEntry (*utilityEditor));
+    int utilityKnobCount = 0;
+    for (int index = 0; index < utilityEditor->getNumChildComponents(); ++index)
+        if (const auto* slider = dynamic_cast<const juce::Slider*> (
+                utilityEditor->getChildComponent (index));
+            slider != nullptr
+            && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
+        {
+            CHECK (slider->getWidth() == nativePluginUi::kKnobStandard);
+            ++utilityKnobCount;
+        }
+    CHECK (utilityKnobCount == 7);
     for (int index = 0; index < utilityEditor->getNumChildComponents(); ++index)
         if (const auto* label = dynamic_cast<const juce::Label*> (
                 utilityEditor->getChildComponent (index)))
@@ -578,9 +621,26 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     REQUIRE (std::abs (processor.getParameters()[8]->getValue() - 0.5f) < 0.00001f);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-    REQUIRE (editor->getWidth() == 960);
-    REQUIRE (editor->getHeight() == 560);
+    REQUIRE (editor->getWidth() == 640);
+    REQUIRE (editor->getHeight() == 400);
     CHECK_FALSE (hasEditableKnobEntry (*editor));
+    int compressorKnobCount = 0;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        for (int childIndex = 0;
+             childIndex < editor->getChildComponent (index)->getNumChildComponents();
+             ++childIndex)
+            if (const auto* slider = dynamic_cast<const juce::Slider*> (
+                    editor->getChildComponent (index)->getChildComponent (childIndex));
+                slider != nullptr
+                && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
+            {
+                const int expectedDiameter = slider->getName() == "Threshold"
+                                          || slider->getName() == "Ratio"
+                    ? nativePluginUi::kKnobPrimary : nativePluginUi::kKnobStandard;
+                CHECK (slider->getWidth() == expectedDiameter);
+                ++compressorKnobCount;
+            }
+    CHECK (compressorKnobCount == 8);
     juce::Image editorImage (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     juce::Graphics editorGraphics (editorImage);
     editor->paintEntireComponent (editorGraphics, true);
@@ -659,6 +719,19 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     REQUIRE (restored.getParameters()[1]->getValue() == 0.0f);
     restored.selectABState (0);
     REQUIRE (std::abs (restored.getParameters()[1]->getValue() - 1.0f) < 0.00001f);
+}
+
+TEST_CASE ("Comp Master editor omits the reset button")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    CompMasterProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        if (const auto* button = dynamic_cast<const juce::TextButton*> (
+                editor->getChildComponent (index)))
+            CHECK (button->getButtonText() != "RESET");
 }
 
 TEST_CASE ("Comp Master mix blends dry audio to preserve transient weight")
@@ -779,9 +852,28 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     REQUIRE (processor.getParameters().size() == EqMasterProcessor::bandCount * 6 + 3);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-    REQUIRE (editor->getWidth() == 760);
-    REQUIRE (editor->getHeight() == 480);
+    REQUIRE (editor->getWidth() == 640);
+    REQUIRE (editor->getHeight() == 452);
     CHECK_FALSE (hasEditableKnobEntry (*editor));
+    int equalizerKnobCount = 0;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        for (int childIndex = 0;
+             childIndex < editor->getChildComponent (index)->getNumChildComponents();
+             ++childIndex)
+            if (const auto* slider = dynamic_cast<const juce::Slider*> (
+                    editor->getChildComponent (index)->getChildComponent (childIndex));
+                slider != nullptr
+                && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
+            {
+                CHECK (slider->getWidth() == nativePluginUi::kKnobStandard);
+                ++equalizerKnobCount;
+            }
+    CHECK (equalizerKnobCount == 3);
+    bool hasBandActivationToggle = false;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        if (dynamic_cast<const juce::ToggleButton*> (editor->getChildComponent (index)) != nullptr)
+            hasBandActivationToggle = true;
+    CHECK_FALSE (hasBandActivationToggle);
     juce::Image editorImage (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     juce::Graphics editorGraphics (editorImage);
     editor->paintEntireComponent (editorGraphics, true);
@@ -794,12 +886,25 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
         return static_cast<juce::AudioProcessorParameter*> (nullptr);
     };
     for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
-        REQUIRE (getParameter ("band" + juce::String (band + 1) + "_enabled")->getValue() == 0.0f);
+        REQUIRE (getParameter ("band" + juce::String (band + 1) + "_enabled")->getValue() == 1.0f);
+    juce::TextButton* bandOnePad = nullptr;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        if (auto* button = dynamic_cast<juce::TextButton*> (editor->getChildComponent (index));
+            button != nullptr && button->getButtonText() == "1")
+        {
+            bandOnePad = button;
+            break;
+        }
+    REQUIRE (bandOnePad != nullptr);
+    REQUIRE (bandOnePad->onClick != nullptr);
+    bandOnePad->onClick();
+    CHECK (getParameter ("band1_enabled")->getValue() == 0.0f);
+    bandOnePad->onClick();
+    CHECK (getParameter ("band1_enabled")->getValue() == 1.0f);
     auto* frequency = getParameter ("band1_frequency");
     auto* gain = getParameter ("band1_gain");
     REQUIRE (frequency != nullptr);
     REQUIRE (gain != nullptr);
-    getParameter ("band1_enabled")->setValue (1.0f);
     frequency->setValue (frequency->getValueForText ("1000 Hz"));
     gain->setValue (gain->getValueForText ("18 dB"));
     processor.prepareToPlay (48000.0, 4096);
@@ -912,7 +1017,7 @@ TEST_CASE ("EQ Master supports filter slopes and global Mid/Side processing")
     };
 
     setParameter (lowPass, "band1_enabled", "On");
-    setParameter (lowPass, "band1_type", "Low Pass");
+    setParameter (lowPass, "band1_type", "LPF");
     setParameter (lowPass, "band1_slope", "48 dB/oct");
     setParameter (lowPass, "band1_frequency", "1000 Hz");
     lowPass.prepareToPlay (48000.0, 4096);
@@ -953,6 +1058,44 @@ TEST_CASE ("EQ Master supports filter slopes and global Mid/Side processing")
     sideRms = std::sqrt (sideRms / 2048.0);
     REQUIRE (sideRms > 0.4);
     REQUIRE (std::abs (sideTone.getSample (0, 4095) + sideTone.getSample (1, 4095)) < 0.001f);
+}
+
+TEST_CASE ("EQ Master low and high shelves apply the selected gain")
+{
+    const auto measuredGain = [] (const juce::String& filter, float toneFrequency,
+                                  float cornerFrequency)
+    {
+        EqMasterProcessor processor;
+        const auto setText = [&processor] (const juce::String& id, const juce::String& text)
+        {
+            for (auto* parameter : processor.getParameters())
+                if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                    identified != nullptr && identified->paramID == id)
+                    parameter->setValue (parameter->getValueForText (text));
+        };
+        setText ("band1_enabled", "On");
+        setText ("band1_type", filter);
+        setText ("band1_frequency", juce::String (cornerFrequency, 0) + " Hz");
+        setText ("band1_gain", "18 dB");
+        processor.prepareToPlay (48000.0, 8192);
+        juce::AudioBuffer<float> signal (2, 8192);
+        for (int sample = 0; sample < signal.getNumSamples(); ++sample)
+        {
+            const float value = 0.1f * std::sin (juce::MathConstants<float>::twoPi
+                * toneFrequency * static_cast<float> (sample) / 48000.0f);
+            signal.setSample (0, sample, value);
+            signal.setSample (1, sample, value);
+        }
+        juce::MidiBuffer midi;
+        processor.processBlock (signal, midi);
+        double energy = 0.0;
+        for (int sample = 4096; sample < signal.getNumSamples(); ++sample)
+            energy += std::pow (signal.getSample (0, sample), 2.0);
+        return std::sqrt (energy / 4096.0) / (0.1 / std::sqrt (2.0));
+    };
+
+    REQUIRE (measuredGain ("Low Shelf", 100.0f, 1000.0f) > 2.0);
+    REQUIRE (measuredGain ("High Shelf", 10000.0f, 1000.0f) > 2.0);
 }
 
 TEST_CASE ("Preview notes ignore tracks without a MIDI source")
@@ -1113,9 +1256,9 @@ TEST_CASE ("Drum Rack editor initializes its pad controls before resizing")
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
 
     REQUIRE (editor != nullptr);
-    REQUIRE (DrumRackProcessor::visiblePadCount == 15);
-    REQUIRE (editor->getWidth() == 900);
-    REQUIRE (editor->getHeight() == 560);
+    REQUIRE (DrumRackProcessor::visiblePadCount == 14);
+    REQUIRE (editor->getWidth() == 540);
+    REQUIRE (editor->getHeight() == 334);
     CHECK_FALSE (hasEditableKnobEntry (*editor));
 }
 
@@ -1140,6 +1283,11 @@ TEST_CASE ("Drum Master knob double-click restores each pad default")
             knobs[static_cast<std::size_t> (knobCount++)] = slider;
         }
     REQUIRE (knobCount == static_cast<int> (knobs.size()));
+    for (const auto* knob : knobs)
+    {
+        CHECK (knob->getWidth() == nativePluginUi::kKnobDrum);
+        CHECK (knob->getHeight() == nativePluginUi::kKnobDrum);
+    }
     REQUIRE (knobs[0]->isDoubleClickReturnEnabled());
     REQUIRE (knobs[1]->isDoubleClickReturnEnabled());
     REQUIRE (knobs[2]->isDoubleClickReturnEnabled());
@@ -1269,7 +1417,7 @@ TEST_CASE ("Drum Rack pads accept samples dragged from the audio browser")
     REQUIRE (target != nullptr);
 
     juce::DragAndDropTarget::SourceDetails details (
-        "audio:" + sample.file.getFullPathName(), nullptr, { 30, 330 });
+        "audio:" + sample.file.getFullPathName(), nullptr, { 30, 80 });
     REQUIRE (target->isInterestedInDragSource (details));
     target->itemDropped (details);
 
@@ -1284,7 +1432,7 @@ TEST_CASE ("Drum Rack pads accept samples dragged from the audio browser")
         requestedPad = pad;
         requestedPlugin = identifier;
     };
-    juce::DragAndDropTarget::SourceDetails effectDetails ("plugin:test.effect", nullptr, { 30, 330 });
+    juce::DragAndDropTarget::SourceDetails effectDetails ("plugin:test.effect", nullptr, { 300, 200 });
     REQUIRE (target->isInterestedInDragSource (effectDetails));
     target->itemDropped (effectDetails);
     REQUIRE (requestedPad == 0);
@@ -1302,29 +1450,136 @@ TEST_CASE ("Drum Rack pads accept samples dropped from the file system")
 
     juce::StringArray files { sample.file.getFullPathName() };
     REQUIRE (target->isInterestedInFileDrag (files));
-    target->filesDropped (files, 30, 330);
+    target->filesDropped (files, 300, 200);
 
     REQUIRE (processor.padName (0) == sample.file.getFileName());
 }
 
-TEST_CASE ("Drum Rack maps the computer keyboard's fifteen chromatic notes")
+TEST_CASE ("Drum Rack pad targets accept browser drops, pad swaps, and plugin drops")
 {
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TemporarySampleFile sample;
+    DrumRackProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+
+    const auto findPad = [&] (const juce::String& key) -> juce::TextButton*
+    {
+        for (int index = 0; index < editor->getNumChildComponents(); ++index)
+            if (auto* button = dynamic_cast<juce::TextButton*> (editor->getChildComponent (index));
+                button != nullptr && button->getName() == "Drum pad " + key)
+                return button;
+        return nullptr;
+    };
+
+    auto* padA = findPad ("A");
+    auto* padW = findPad ("W");
+    REQUIRE (padA != nullptr);
+    REQUIRE (padW != nullptr);
+
+    auto* fileTarget = dynamic_cast<juce::FileDragAndDropTarget*> (padA);
+    REQUIRE (fileTarget != nullptr);
+    juce::StringArray files { sample.file.getFullPathName() };
+    REQUIRE (fileTarget->isInterestedInFileDrag (files));
+    fileTarget->filesDropped (files, 0, 0);
+    REQUIRE (processor.padName (0) == sample.file.getFileName());
+
+    auto* padTarget = dynamic_cast<juce::DragAndDropTarget*> (padA);
+    auto* otherPadTarget = dynamic_cast<juce::DragAndDropTarget*> (padW);
+    REQUIRE (padTarget != nullptr);
+    REQUIRE (otherPadTarget != nullptr);
+    const juce::DragAndDropTarget::SourceDetails browserSample (
+        "audio:" + sample.file.getFullPathName(), nullptr, {});
+    REQUIRE (padTarget->isInterestedInDragSource (browserSample));
+    padTarget->itemDropped (browserSample);
+
+    const juce::DragAndDropTarget::SourceDetails padDrag ("pad:0", nullptr, {});
+    REQUIRE (otherPadTarget->isInterestedInDragSource (padDrag));
+    otherPadTarget->itemDropped (padDrag);
+    CHECK (processor.padSampleLength (0) == 0);
+    CHECK (processor.padSampleLength (1) > 0);
+    REQUIRE (processor.undo());
+    CHECK (processor.padSampleLength (0) > 0);
+    CHECK (processor.padSampleLength (1) == 0);
+
+    auto* rackEditor = dynamic_cast<DrumRackEditor*> (editor.get());
+    REQUIRE (rackEditor != nullptr);
+    int requestedPad = -1;
+    rackEditor->onPadEffectRequested = [&] (int pad, const juce::String&)
+    {
+        requestedPad = pad;
+    };
+    const juce::DragAndDropTarget::SourceDetails pluginDrag ("plugin:test.effect", nullptr, {});
+    REQUIRE (otherPadTarget->isInterestedInDragSource (pluginDrag));
+    otherPadTarget->itemDropped (pluginDrag);
+    CHECK (requestedPad == 1);
+}
+
+TEST_CASE ("Drum Rack maps the computer keyboard's fourteen requested notes")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TemporarySampleFile sample;
     DrumRackProcessor processor;
     juce::String error;
+    constexpr std::array<std::pair<int, int>, DrumRackProcessor::visiblePadCount> expectedMap {{
+        { 'A', 0 }, { 'W', 1 }, { 'S', 2 }, { 'E', 3 }, { 'D', 4 },
+        { 'F', 5 }, { 'T', 6 }, { 'G', 7 }, { 'Y', 8 }, { 'H', 9 },
+        { 'U', 10 }, { 'K', 12 }, { 'O', 13 }, { 'L', 14 }
+    }};
     REQUIRE (DrumRackProcessor::numPads == 15);
-    REQUIRE (DrumRackProcessor::computerMidiKeyboardMap.size() == 15);
+    REQUIRE (DrumRackProcessor::computerMidiKeyboardMap.size() == 14);
+    REQUIRE (DrumRackProcessor::computerMidiKeyboardMap == expectedMap);
     REQUIRE (processor.loadPadFromFile (14, sample.file, error));
     processor.prepareToPlay (44100.0, 128);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
 
     juce::AudioBuffer<float> output (2, 128);
     juce::MidiBuffer midi;
-    midi.addEvent (juce::MidiMessage::noteOn (
-        1, DrumRackProcessor::firstMidiNote + 14, 1.0f), 0);
+    REQUIRE (editor->keyPressed (juce::KeyPress ('L')));
     processor.processBlock (output, midi);
 
     REQUIRE (output.getSample (0, 0) > 0.4f);
+    REQUIRE (processor.consumeTriggeredPads() == (std::uint32_t { 1 } << 14));
     REQUIRE (processor.padName (14).contains ("maxxx_tudio_drum_rack_sample"));
+}
+
+TEST_CASE ("Drum Rack pad clicks trigger samples and update the inspector")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TemporarySampleFile sample;
+    DrumRackProcessor processor;
+    juce::String error;
+    REQUIRE (processor.loadPadFromFile (0, sample.file, error));
+    processor.prepareToPlay (44100.0, 128);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+
+    juce::TextButton* padA = nullptr;
+    juce::Label* padInspector = nullptr;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+    {
+        auto* child = editor->getChildComponent (index);
+        if (auto* button = dynamic_cast<juce::TextButton*> (child);
+            button != nullptr && button->getName() == "Drum pad A")
+            padA = button;
+        if (auto* label = dynamic_cast<juce::Label*> (child);
+            label != nullptr && label->getText().startsWith ("Selected pad:"))
+            padInspector = label;
+    }
+    REQUIRE (padA != nullptr);
+    REQUIRE (padA->onClick != nullptr);
+    padA->onClick();
+
+    REQUIRE (padInspector != nullptr);
+    CHECK (padInspector->getText().contains ("Selected pad: A - MIDI 60"));
+    CHECK (padInspector->getText().contains (sample.file.getFileName()));
+
+    juce::AudioBuffer<float> output (2, 128);
+    juce::MidiBuffer midi;
+    processor.processBlock (output, midi);
+    REQUIRE (output.getSample (0, 0) > 0.4f);
+    REQUIRE (processor.consumeTriggeredPads() == 1u);
 }
 
 TEST_CASE ("Drum Rack applies per-pad gain and sample trim")

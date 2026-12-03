@@ -1,6 +1,7 @@
 #include "ProjectModel.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <iterator>
 
 namespace
@@ -206,6 +207,7 @@ ProjectModel::State ProjectModel::createState() const
     state.loopEnd = loopEnd;
     state.totalBeats = totalBeats;
     state.locators = locators;
+    state.timeSignatures = timeSignatures;
     state.midiMappings = midiMappings;
     state.selectedLocatorId = selectedLocatorId;
     state.songStartLocatorId = songStartLocatorId;
@@ -244,6 +246,9 @@ void ProjectModel::replaceState (State state)
     loopEnd = std::max (loopStart + 1.0 / 64.0, state.loopEnd);
     totalBeats = std::max (16.0, state.totalBeats);
     locators = std::move (state.locators);
+    timeSignatures = std::move (state.timeSignatures);
+    if (timeSignatures.empty() || timeSignatures.front().beat > 0.0)
+        timeSignatures.insert (timeSignatures.begin(), { 0.0, 4, 4 });
     midiMappings = std::move (state.midiMappings);
     selectedLocatorId = state.selectedLocatorId;
     songStartLocatorId = state.songStartLocatorId;
@@ -257,6 +262,10 @@ void ProjectModel::replaceState (State state)
     std::sort (locators.begin(), locators.end(), [] (const auto& a, const auto& b)
     {
         return a.beat == b.beat ? a.id < b.id : a.beat < b.beat;
+    });
+    std::sort (timeSignatures.begin(), timeSignatures.end(), [] (const auto& a, const auto& b)
+    {
+        return a.beat < b.beat;
     });
 
     undoStack.clear();
@@ -322,6 +331,7 @@ ProjectModel::Snapshot ProjectModel::makeSnapshot (
     snapshot.loopEnd = loopEnd;
     snapshot.totalBeats = totalBeats;
     snapshot.locators = locators;
+    snapshot.timeSignatures = timeSignatures;
     snapshot.midiMappings = midiMappings;
     snapshot.selectedLocatorId = selectedLocatorId;
     snapshot.songStartLocatorId = songStartLocatorId;
@@ -375,6 +385,7 @@ void ProjectModel::restoreSnapshot (Snapshot&& snapshot)
     loopEnd = snapshot.loopEnd;
     totalBeats = snapshot.totalBeats;
     locators = std::move (snapshot.locators);
+    timeSignatures = std::move (snapshot.timeSignatures);
     midiMappings = std::move (snapshot.midiMappings);
     selectedLocatorId = snapshot.selectedLocatorId;
     songStartLocatorId = snapshot.songStartLocatorId;
@@ -480,9 +491,16 @@ void ProjectModel::cancelEdit()
     if (! editInProgress)
         return;
     editInProgress = false;
-    if (! undoStack.empty())
-        undoStack.pop_back();
+    if (undoStack.empty())
+    {
+        redoStack = std::move (redoStackBeforeEdit);
+        return;
+    }
+
+    auto snapshot = std::move (undoStack.back());
+    undoStack.pop_back();
     redoStack = std::move (redoStackBeforeEdit);
+    restoreSnapshot (std::move (snapshot));
 }
 
 bool ProjectModel::undo()
@@ -842,6 +860,58 @@ bool ProjectModel::ungroupTrack (int groupId)
         onMixerChanged();
     if (onSelectionChanged)
         onSelectionChanged();
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::linkTracks (const std::vector<int>& trackIds)
+{
+    std::vector<int> linkedIds;
+    for (const int id : trackIds)
+    {
+        const auto* selected = track (id);
+        if (id == 0 || selected == nullptr || selected->type == roll::TrackType::Group)
+            return false;
+        if (std::find (linkedIds.begin(), linkedIds.end(), id) == linkedIds.end())
+            linkedIds.push_back (id);
+        if (selected->linkedGroupId != 0)
+            for (const auto& candidate : tracks)
+                if (candidate->linkedGroupId == selected->linkedGroupId
+                    && std::find (linkedIds.begin(), linkedIds.end(), candidate->id) == linkedIds.end())
+                    linkedIds.push_back (candidate->id);
+    }
+    if (linkedIds.size() < 2)
+        return false;
+
+    int groupId = 1;
+    for (const auto& candidate : tracks)
+        groupId = std::max (groupId, candidate->linkedGroupId + 1);
+    recordUndo();
+    for (const int id : linkedIds)
+        track (id)->linkedGroupId = groupId;
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::unlinkTracks (const std::vector<int>& trackIds)
+{
+    std::vector<int> groups;
+    for (const int id : trackIds)
+    {
+        const auto* selected = track (id);
+        if (selected == nullptr)
+            return false;
+        if (selected->linkedGroupId > 0
+            && std::find (groups.begin(), groups.end(), selected->linkedGroupId) == groups.end())
+            groups.push_back (selected->linkedGroupId);
+    }
+    if (groups.empty())
+        return false;
+
+    recordUndo();
+    for (const auto& candidate : tracks)
+        if (std::find (groups.begin(), groups.end(), candidate->linkedGroupId) != groups.end())
+            candidate->linkedGroupId = 0;
     sendChangeMessage();
     return true;
 }
@@ -1625,6 +1695,55 @@ bool ProjectModel::resizeAudioClipStart (int trackId, int clipId, double start, 
     return true;
 }
 
+bool ProjectModel::timeStretchAudioClip (int trackId, int clipId, double start, double length)
+{
+    auto* targetTrack = track (trackId);
+    auto* clip = targetTrack != nullptr ? targetTrack->findAudioClip (clipId) : nullptr;
+    if (targetTrack == nullptr || targetTrack->type != roll::TrackType::Audio
+        || targetTrack->frozen || clip == nullptr || ! std::isfinite (start)
+        || ! std::isfinite (length) || start < 0.0 || length <= 0.0
+        || clip->durationSeconds <= 0.0 || clip->lengthBeats <= 0.0)
+        return false;
+
+    const double newSourceBpm = length * 60.0 / clip->durationSeconds;
+    if (! std::isfinite (newSourceBpm) || newSourceBpm < 20.0 || newSourceBpm > 300.0)
+        return false;
+
+    constexpr double epsilon = 1.0e-9;
+    for (const auto& other : targetTrack->audioClips)
+        if (other != nullptr && other->id != clipId
+            && other->start < start + length - epsilon
+            && other->end() > start + epsilon)
+            return false;
+
+    const double scale = length / clip->lengthBeats;
+    auto markers = clip->warpMarkers;
+    for (auto& marker : markers)
+        marker.beat *= scale;
+    if (! roll::isValidAudioWarpMarkers (
+            markers, clip->sourceOffsetSeconds, clip->durationSeconds, length))
+        return false;
+
+    if (std::abs (clip->start - start) <= epsilon
+        && std::abs (clip->lengthBeats - length) <= epsilon
+        && clip->warpEnabled)
+        return true;
+
+    recordUndo();
+    clip->start = start;
+    clip->lengthBeats = length;
+    clip->sourceBpm = newSourceBpm;
+    clip->warpEnabled = true;
+    clip->warpMarkers = std::move (markers);
+    clip->fadeInBeats *= scale;
+    clip->fadeOutBeats *= scale;
+    growTo (clip->end() + 64.0);
+    if (onAudioClipsChanged)
+        onAudioClipsChanged (trackId);
+    sendChangeMessage();
+    return true;
+}
+
 bool ProjectModel::resizeClipStart (int trackId, int clipId, double start, double length)
 {
     auto* t = track (trackId);
@@ -1752,6 +1871,42 @@ bool ProjectModel::setAudioClipFadeCurves (int trackId, int clipId, double fadeI
     clip->fadeInCurve = fadeInCurve;
     clip->fadeOutCurve = fadeOutCurve;
     if (onAudioClipsChanged) onAudioClipsChanged (trackId);
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::setAudioClipSourceOffsetSeconds (
+    int trackId, int clipId, double sourceOffsetSeconds)
+{
+    auto* t = track (trackId);
+    auto* clip = t != nullptr ? t->findAudioClip (clipId) : nullptr;
+    if (t == nullptr || t->type != roll::TrackType::Audio || clip == nullptr
+        || ! std::isfinite (sourceOffsetSeconds) || clip->durationSeconds <= 0.0)
+        return false;
+
+    const double sourceStart = std::max (0.0, clip->sourceLoopStartSeconds);
+    const double sourceEnd = std::max (clip->sourceLoopEndSeconds,
+                                       clip->sourceOffsetSeconds + clip->durationSeconds);
+    const double maximumOffset = sourceEnd - clip->durationSeconds;
+    if (maximumOffset < sourceStart - 1.0e-9)
+        return false;
+    const double targetOffset = std::clamp (sourceOffsetSeconds, sourceStart, maximumOffset);
+    if (std::abs (targetOffset - clip->sourceOffsetSeconds) <= 1.0e-9)
+        return true;
+
+    auto markers = clip->warpMarkers;
+    const double delta = targetOffset - clip->sourceOffsetSeconds;
+    for (auto& marker : markers)
+        marker.sourceSeconds += delta;
+    if (! roll::isValidAudioWarpMarkers (
+            markers, targetOffset, clip->durationSeconds, clip->lengthBeats))
+        return false;
+
+    recordUndo();
+    clip->sourceOffsetSeconds = targetOffset;
+    clip->warpMarkers = std::move (markers);
+    if (onAudioClipsChanged)
+        onAudioClipsChanged (trackId);
     sendChangeMessage();
     return true;
 }
@@ -1958,6 +2113,382 @@ bool ProjectModel::cropRange (int trackId, double start, double end)
     else if (onTrackNotes)
         onTrackNotes (trackId);
     sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::insertSilence (double beat, double length)
+{
+    if (! std::isfinite (beat) || ! std::isfinite (length) || beat < 0.0 || length <= 0.0)
+        return false;
+
+    constexpr double epsilon = 1.0e-9;
+    for (const auto& track : tracks)
+        if (track->frozen && track->frozenAudioClip != nullptr)
+        {
+            const auto& clip = *track->frozenAudioClip;
+            if (clip.start < beat - epsilon && clip.end() > beat + epsilon)
+                return false;
+        }
+
+    const bool ownsEdit = ! isEditInProgress();
+    if (ownsEdit)
+        beginEdit();
+
+    bool changed = true;
+    for (const auto& track : tracks)
+    {
+        if (track->frozen)
+        {
+            if (track->frozenAudioClip != nullptr
+                && track->frozenAudioClip->start >= beat - epsilon)
+            {
+                track->frozenAudioClip->start += length;
+                changed = true;
+                if (onTrackFreezeChanged)
+                    onTrackFreezeChanged (track->id);
+            }
+            continue;
+        }
+
+        if (track->type == roll::TrackType::Audio)
+        {
+            std::vector<int> crossing;
+            for (const auto& clip : track->audioClips)
+                if (clip->start < beat - epsilon && clip->end() > beat + epsilon)
+                    crossing.push_back (clip->id);
+            for (const int id : crossing)
+                if (splitAudioClip (track->id, id, beat) < 0)
+                {
+                    if (ownsEdit) { endEdit(); undo(); }
+                    return false;
+                }
+            for (const auto& clip : track->audioClips)
+                if (clip->start >= beat - epsilon)
+                {
+                    clip->start += length;
+                    changed = true;
+                }
+        }
+        else
+        {
+            std::vector<int> crossing;
+            for (const auto& clip : track->clips)
+                if (clip->start < beat - epsilon && clip->end() > beat + epsilon)
+                    crossing.push_back (clip->id);
+            for (const int id : crossing)
+                if (splitClip (track->id, id, beat) < 0)
+                {
+                    if (ownsEdit) { endEdit(); undo(); }
+                    return false;
+                }
+            for (const auto& clip : track->clips)
+                if (clip->start >= beat - epsilon)
+                {
+                    clip->start += length;
+                    changed = true;
+                }
+        }
+
+        for (auto& envelope : track->automation)
+        {
+            if (envelope.points.empty())
+                continue;
+            const double heldValue = roll::automationValueAt (
+                envelope, beat, envelope.target.currentValue);
+            for (auto& point : envelope.points)
+                if (point.beat >= beat - epsilon)
+                {
+                    point.beat += length;
+                    changed = true;
+                }
+            envelope.points.push_back ({ beat, heldValue });
+            std::sort (envelope.points.begin(), envelope.points.end(),
+                [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+            changed = true;
+        }
+    }
+
+    bool masterAutomationChanged = false;
+    if (masterTrack != nullptr)
+        for (auto& envelope : masterTrack->automation)
+        {
+            if (envelope.points.empty())
+                continue;
+            const double heldValue = roll::automationValueAt (
+                envelope, beat, envelope.target.currentValue);
+            for (auto& point : envelope.points)
+                if (point.beat >= beat - epsilon)
+                {
+                    point.beat += length;
+                    changed = true;
+                    masterAutomationChanged = true;
+                }
+            envelope.points.push_back ({ beat, heldValue });
+            std::sort (envelope.points.begin(), envelope.points.end(),
+                [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+            changed = true;
+            masterAutomationChanged = true;
+        }
+
+    for (auto& marker : locators)
+        if (marker.beat >= beat - epsilon)
+        {
+            marker.beat += length;
+            changed = true;
+        }
+    std::sort (locators.begin(), locators.end(),
+        [] (const auto& a, const auto& b) { return a.beat == b.beat ? a.id < b.id : a.beat < b.beat; });
+    for (auto& signature : timeSignatures)
+        if (signature.beat >= beat - epsilon)
+        {
+            signature.beat += length;
+            changed = true;
+        }
+
+    const bool loopChanged = loopEnd > beat + epsilon;
+    if (loopChanged)
+    {
+        if (loopStart >= beat - epsilon)
+            loopStart += length;
+        loopEnd += length;
+    }
+    totalBeats += length;
+
+    if (changed || loopChanged)
+    {
+        for (const auto& track : tracks)
+        {
+            if (track->type == roll::TrackType::Audio)
+            {
+                if (onAudioClipsChanged)
+                    onAudioClipsChanged (track->id);
+            }
+            else if (onTrackNotes)
+                onTrackNotes (track->id);
+        }
+        if (masterAutomationChanged && onMixerChanged)
+            onMixerChanged();
+        if (loopChanged && onLoopChanged)
+            onLoopChanged();
+        sendChangeMessage();
+    }
+    if (ownsEdit)
+        endEdit();
+    return changed || loopChanged;
+}
+
+bool ProjectModel::cutTime (double start, double end)
+{
+    if (! std::isfinite (start) || ! std::isfinite (end) || start < 0.0 || end <= start)
+        return false;
+
+    constexpr double epsilon = 1.0e-9;
+    const double length = end - start;
+    for (const auto& track : tracks)
+        if (track->frozen && track->frozenAudioClip != nullptr)
+        {
+            const auto& clip = *track->frozenAudioClip;
+            if (clip.start < end - epsilon && clip.end() > start + epsilon)
+                return false;
+        }
+
+    const bool ownsEdit = ! isEditInProgress();
+    if (ownsEdit)
+        beginEdit();
+
+    bool changed = false;
+    for (const auto& track : tracks)
+    {
+        if (track->frozen)
+        {
+            if (track->frozenAudioClip != nullptr && track->frozenAudioClip->start >= end - epsilon)
+            {
+                track->frozenAudioClip->start -= length;
+                changed = true;
+                if (onTrackFreezeChanged)
+                    onTrackFreezeChanged (track->id);
+            }
+            continue;
+        }
+
+        if (! deleteRange (track->id, start, end))
+        {
+            if (ownsEdit) { endEdit(); undo(); }
+            return false;
+        }
+
+        if (track->type == roll::TrackType::Audio)
+        {
+            for (const auto& clip : track->audioClips)
+                if (clip->start >= end - epsilon)
+                {
+                    clip->start -= length;
+                    changed = true;
+                }
+        }
+        else
+        {
+            for (const auto& clip : track->clips)
+                if (clip->start >= end - epsilon)
+                {
+                    clip->start -= length;
+                    changed = true;
+                }
+        }
+
+        for (auto& envelope : track->automation)
+        {
+            if (envelope.points.empty())
+                continue;
+            const double joinValue = roll::automationValueAt (
+                envelope, start, envelope.target.currentValue);
+            std::vector<roll::AutomationPoint> points;
+            points.reserve (envelope.points.size() + 1);
+            for (auto point : envelope.points)
+            {
+                if (point.beat >= start - epsilon && point.beat < end - epsilon)
+                {
+                    changed = true;
+                    continue;
+                }
+                if (point.beat >= end - epsilon)
+                {
+                    point.beat -= length;
+                    changed = true;
+                }
+                points.push_back (point);
+            }
+            points.push_back ({ start, joinValue });
+            std::stable_sort (points.begin(), points.end(),
+                [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+            std::vector<roll::AutomationPoint> normalized;
+            normalized.reserve (points.size());
+            for (const auto& point : points)
+            {
+                if (! normalized.empty()
+                    && std::abs (normalized.back().beat - point.beat) <= epsilon)
+                    normalized.back() = point;
+                else
+                    normalized.push_back (point);
+            }
+            envelope.points = std::move (normalized);
+        }
+    }
+
+    bool masterAutomationChanged = false;
+    if (masterTrack != nullptr)
+        for (auto& envelope : masterTrack->automation)
+        {
+            if (envelope.points.empty())
+                continue;
+            const double joinValue = roll::automationValueAt (
+                envelope, start, envelope.target.currentValue);
+            std::vector<roll::AutomationPoint> points;
+            points.reserve (envelope.points.size() + 1);
+            for (auto point : envelope.points)
+            {
+                if (point.beat >= start - epsilon && point.beat < end - epsilon)
+                {
+                    changed = true;
+                    masterAutomationChanged = true;
+                    continue;
+                }
+                if (point.beat >= end - epsilon)
+                {
+                    point.beat -= length;
+                    changed = true;
+                    masterAutomationChanged = true;
+                }
+                points.push_back (point);
+            }
+            points.push_back ({ start, joinValue });
+            masterAutomationChanged = true;
+            std::stable_sort (points.begin(), points.end(),
+                [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+            std::vector<roll::AutomationPoint> normalized;
+            normalized.reserve (points.size());
+            for (const auto& point : points)
+            {
+                if (! normalized.empty()
+                    && std::abs (normalized.back().beat - point.beat) <= epsilon)
+                    normalized.back() = point;
+                else
+                    normalized.push_back (point);
+            }
+            envelope.points = std::move (normalized);
+        }
+
+    for (auto& marker : locators)
+    {
+        if (marker.beat >= start - epsilon && marker.beat < end - epsilon)
+        {
+            marker.beat = start;
+            changed = true;
+        }
+        else if (marker.beat >= end - epsilon)
+        {
+            marker.beat -= length;
+            changed = true;
+        }
+    }
+    std::sort (locators.begin(), locators.end(),
+        [] (const auto& a, const auto& b) { return a.beat == b.beat ? a.id < b.id : a.beat < b.beat; });
+    const auto signatureAtEnd = std::find_if (timeSignatures.begin(), timeSignatures.end(),
+        [end, epsilon] (const auto& signature) { return std::abs (signature.beat - end) <= epsilon; });
+    const auto endingSignature = signatureAtEnd != timeSignatures.end()
+        ? std::optional<ArrangementTimeSignature> (*signatureAtEnd) : std::nullopt;
+    std::erase_if (timeSignatures, [start, end, epsilon] (const auto& signature)
+    {
+        return signature.beat > start + epsilon && signature.beat < end - epsilon;
+    });
+    for (auto& signature : timeSignatures)
+        if (signature.beat >= end - epsilon)
+            signature.beat -= length;
+    if (endingSignature.has_value())
+    {
+        std::erase_if (timeSignatures, [start, epsilon] (const auto& signature)
+        {
+            return std::abs (signature.beat - start) <= epsilon;
+        });
+        auto signature = *endingSignature;
+        signature.beat = start;
+        timeSignatures.push_back (signature);
+    }
+    if (timeSignatures.empty() || timeSignatures.front().beat > 0.0)
+        timeSignatures.insert (timeSignatures.begin(), { 0.0, 4, 4 });
+    std::sort (timeSignatures.begin(), timeSignatures.end(),
+        [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+
+    const auto remap = [start, end, length] (double beat)
+    {
+        if (beat >= end)
+            return beat - length;
+        return beat > start ? start : beat;
+    };
+    const double newLoopStart = remap (loopStart);
+    const double newLoopEnd = std::max (newLoopStart + 1.0 / 64.0, remap (loopEnd));
+    const bool loopChanged = newLoopStart != loopStart || newLoopEnd != loopEnd;
+    loopStart = newLoopStart;
+    loopEnd = newLoopEnd;
+
+    totalBeats = std::max (4.0, totalBeats - length);
+    for (const auto& track : tracks)
+    {
+        if (track->type == roll::TrackType::Audio)
+        {
+            if (onAudioClipsChanged)
+                onAudioClipsChanged (track->id);
+        }
+        else if (onTrackNotes)
+            onTrackNotes (track->id);
+    }
+    if (masterAutomationChanged && onMixerChanged)
+        onMixerChanged();
+    if (loopChanged && onLoopChanged)
+        onLoopChanged();
+    sendChangeMessage();
+    if (ownsEdit)
+        endEdit();
     return true;
 }
 
@@ -2248,6 +2779,47 @@ void ProjectModel::setSongStartLocator (int id)
     recordUndo();
     songStartLocatorId = id;
     sendChangeMessage();
+}
+
+bool ProjectModel::setTimeSignature (double beat, int numerator, int denominator)
+{
+    if (! std::isfinite (beat) || beat < 0.0 || numerator < 1 || numerator > 32
+        || denominator < 1 || denominator > 32
+        || (denominator & (denominator - 1)) != 0)
+        return false;
+    beat = std::round (beat * 64.0) / 64.0;
+    auto marker = std::find_if (timeSignatures.begin(), timeSignatures.end(),
+        [beat] (const auto& item) { return std::abs (item.beat - beat) < 1.0e-9; });
+    if (marker != timeSignatures.end()
+        && marker->numerator == numerator && marker->denominator == denominator)
+        return true;
+
+    recordUndo();
+    if (marker == timeSignatures.end())
+        timeSignatures.push_back ({ beat, numerator, denominator });
+    else
+    {
+        marker->numerator = numerator;
+        marker->denominator = denominator;
+    }
+    std::sort (timeSignatures.begin(), timeSignatures.end(),
+        [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::removeTimeSignature (double beat)
+{
+    if (! std::isfinite (beat) || beat <= 0.0)
+        return false;
+    const auto marker = std::find_if (timeSignatures.begin(), timeSignatures.end(),
+        [beat] (const auto& item) { return std::abs (item.beat - beat) < 1.0e-9; });
+    if (marker == timeSignatures.end())
+        return false;
+    recordUndo();
+    timeSignatures.erase (marker);
+    sendChangeMessage();
+    return true;
 }
 
 ArrangementLocator* ProjectModel::locator (int id)

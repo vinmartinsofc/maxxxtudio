@@ -67,12 +67,20 @@ public:
 
         amountSlider.setRange (0.0, 100.0, 1.0);
         amountSlider.setValue (100.0, juce::dontSendNotification);
+        amountSlider.setSliderStyle (juce::Slider::LinearHorizontal);
         amountSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 22);
+        amountSlider.setTextValueSuffix ("%");
+        amountSlider.setTooltip ("Adjust how strongly timing and velocity follow the groove.");
         amountSlider.setColour (juce::Slider::textBoxTextColourId, theme::text());
         amountSlider.setColour (juce::Slider::textBoxBackgroundColourId, theme::panel());
         amountSlider.setColour (juce::Slider::thumbColourId, theme::accent());
         amountSlider.setColour (juce::Slider::trackColourId, theme::border());
         amountSlider.setMouseDragSensitivity (180);
+        amountSlider.onValueChange = [this]
+        {
+            if (autoPreviewButton.getToggleState())
+                previewCurrentSelection();
+        };
 
         const auto directory = GrooveLibrary::defaultGroovesDirectory();
         juce::String skippedFiles;

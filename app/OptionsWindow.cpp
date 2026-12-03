@@ -1,4 +1,5 @@
 #include "OptionsWindow.h"
+#include "StereoLevelMeter.h"
 #include "Theme.h"
 #include <algorithm>
 #include <utility>
@@ -22,6 +23,7 @@ public:
                        std::function<std::pair<float, float>()> provider)
         : deviceManager (manager), levelProvider (std::move (provider))
     {
+        addAndMakeVisible (meter);
         startTimerHz (30);
     }
 
@@ -48,24 +50,11 @@ public:
         g.drawText (status, 10, 22, std::max (0, getWidth() - 230), 16,
                     juce::Justification::centredLeft, true);
 
-        const auto meterArea = getLocalBounds().toFloat().reduced (0.0f, 7.0f)
-                                  .removeFromRight (190.0f);
-        const float meterWidth = 9.0f;
-        const float meterHeight = std::max (1.0f, meterArea.getHeight() - 10.0f);
-        const float leftX = meterArea.getRight() - 34.0f;
-        const float rightX = leftX + 16.0f;
-        theme::drawMeter (g, { leftX, meterArea.getY(), meterWidth, meterHeight },
-                          theme::meterAmount (leftPeak), true);
-        theme::drawMeter (g, { rightX, meterArea.getY(), meterWidth, meterHeight },
-                          theme::meterAmount (rightPeak), true);
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (8.0f, juce::Font::bold));
-        g.drawText ("L", juce::roundToInt (leftX - 1.0f),
-                    juce::roundToInt (meterArea.getBottom() - 9.0f), 11, 9,
-                    juce::Justification::centred);
-        g.drawText ("R", juce::roundToInt (rightX - 1.0f),
-                    juce::roundToInt (meterArea.getBottom() - 9.0f), 11, 9,
-                    juce::Justification::centred);
+    }
+
+    void resized() override
+    {
+        meter.setBounds (getWidth() - 50, 0, 48, getHeight());
     }
 
 private:
@@ -74,11 +63,13 @@ private:
         const auto levels = levelProvider ? levelProvider() : std::pair<float, float> {};
         leftPeak = levels.first;
         rightPeak = levels.second;
+        meter.setLevels (leftPeak, rightPeak);
         repaint();
     }
 
     juce::AudioDeviceManager& deviceManager;
     std::function<std::pair<float, float>()> levelProvider;
+    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
     float leftPeak = 0.0f, rightPeak = 0.0f;
 };
 
@@ -396,7 +387,7 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                      theme::ThemeColors::transparent);
 
     setUsingNativeTitleBar (false);
-    setResizable (true, true);
+    setResizable (false, false);
     setContentOwned (tabs.release(), true);
     setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
     setColour (juce::DocumentWindow::textColourId, theme::text());

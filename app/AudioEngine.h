@@ -77,6 +77,8 @@ public:
     float peak() const { return peakLevel; }
     float peakLeft() const { return peakLeftLevel.load (std::memory_order_relaxed); }
     float peakRight() const { return peakRightLevel.load (std::memory_order_relaxed); }
+    float rmsLeft() const { return rmsLeftLevel.load (std::memory_order_relaxed); }
+    float rmsRight() const { return rmsRightLevel.load (std::memory_order_relaxed); }
     float rms() const { return rmsLevel.load (std::memory_order_relaxed); }
     void resetPeak();
 
@@ -101,7 +103,8 @@ public:
 private:
     const BlockShared& shared;
     std::atomic<float> targetGain { 1.0f }, targetPan { 0.0f }, peakLevel { 0.0f },
-                        peakLeftLevel { 0.0f }, peakRightLevel { 0.0f }, rmsLevel { 0.0f };
+                        peakLeftLevel { 0.0f }, peakRightLevel { 0.0f }, rmsLevel { 0.0f },
+                        rmsLeftLevel { 0.0f }, rmsRightLevel { 0.0f };
     std::atomic<bool> mute { false }, controlMute { false };
     juce::SpinLock automationLock;
     std::vector<roll::AutomationEnvelope> pendingAutomation, localAutomation;
@@ -372,6 +375,7 @@ public:
     double trackTailLengthSeconds (int trackId) const;
     float peak (int trackId) const;
     std::pair<float, float> peakStereo (int trackId) const;
+    std::pair<float, float> rmsStereo (int trackId) const;
     float rms (int trackId) const;
     float masterPeak() const;
     std::pair<float, float> masterPeakStereo() const;

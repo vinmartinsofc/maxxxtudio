@@ -199,8 +199,7 @@ public:
             display = displays.getPrimaryDisplay();
         const auto displayArea = display != nullptr
             ? display->userBounds.toNearestInt() : juce::Rectangle<int> (0, 0, 1280, 720);
-        const bool editorResizable = editor->isResizable();
-        setResizable (editorResizable, false);
+        setResizable (false, false);
         const int horizontalMargin = std::min (16, std::max (0, (displayArea.getWidth() - 1) / 2));
         const int verticalMargin = std::min (16, std::max (0, (displayArea.getHeight() - 1) / 2));
         const auto available = displayArea.reduced (horizontalMargin, verticalMargin);

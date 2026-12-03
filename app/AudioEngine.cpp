@@ -1333,6 +1333,8 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     float peakLeftNow = 0.0f, peakRightNow = 0.0f;
     double sumSquares = 0.0;
     std::size_t sampleCount = 0;
+    std::array<double, 2> channelSumSquares {};
+    std::array<std::size_t, 2> channelSampleCounts {};
 
     if (hasMixerAutomation)
     {
@@ -1383,6 +1385,9 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
                     peakRightNow = std::max (peakRightNow, level);
                 sumSquares += static_cast<double> (samples[i]) * samples[i];
                 ++sampleCount;
+                const auto meterChannel = static_cast<std::size_t> (std::min (channel, 1));
+                channelSumSquares[meterChannel] += static_cast<double> (samples[i]) * samples[i];
+                ++channelSampleCounts[meterChannel];
             }
         }
         liveGainValue.store (liveGain, std::memory_order_relaxed);
@@ -1397,6 +1402,16 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
         const float rmsNow = sampleCount > 0
             ? static_cast<float> (std::sqrt (sumSquares / static_cast<double> (sampleCount))) : 0.0f;
         rmsLevel = std::max (rmsNow, rmsLevel.load() * 0.92f);
+        const auto channelRms = [&] (std::size_t channel)
+        {
+            const auto count = channelSampleCounts[channel];
+            return count > 0 ? static_cast<float> (std::sqrt (
+                channelSumSquares[channel] / static_cast<double> (count))) : 0.0f;
+        };
+        const float leftRms = channelRms (0);
+        const float rightRms = buffer.getNumChannels() == 1 ? leftRms : channelRms (1);
+        rmsLeftLevel = std::max (leftRms, rmsLeftLevel.load() * 0.92f);
+        rmsRightLevel = std::max (rightRms, rmsRightLevel.load() * 0.92f);
         return;
     }
 
@@ -1422,6 +1437,9 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
                 peakRightNow = std::max (peakRightNow, level);
             sumSquares += static_cast<double> (data[i]) * data[i];
             ++sampleCount;
+            const auto meterChannel = static_cast<std::size_t> (std::min (ch, 1));
+            channelSumSquares[meterChannel] += static_cast<double> (data[i]) * data[i];
+            ++channelSampleCounts[meterChannel];
         }
     }
     currentGain = target;
@@ -1436,6 +1454,16 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     const float rmsNow = sampleCount > 0
         ? static_cast<float> (std::sqrt (sumSquares / static_cast<double> (sampleCount))) : 0.0f;
     rmsLevel = std::max (rmsNow, rmsLevel.load() * 0.92f);
+    const auto channelRms = [&] (std::size_t channel)
+    {
+        const auto count = channelSampleCounts[channel];
+        return count > 0 ? static_cast<float> (std::sqrt (
+            channelSumSquares[channel] / static_cast<double> (count))) : 0.0f;
+    };
+    const float leftRms = channelRms (0);
+    const float rightRms = buffer.getNumChannels() == 1 ? leftRms : channelRms (1);
+    rmsLeftLevel = std::max (leftRms, rmsLeftLevel.load() * 0.92f);
+    rmsRightLevel = std::max (rightRms, rmsRightLevel.load() * 0.92f);
 }
 
 void TrackMixer::resetPeak()
@@ -1444,6 +1472,8 @@ void TrackMixer::resetPeak()
     peakLeftLevel.store (0.0f, std::memory_order_relaxed);
     peakRightLevel.store (0.0f, std::memory_order_relaxed);
     rmsLevel.store (0.0f, std::memory_order_relaxed);
+    rmsLeftLevel.store (0.0f, std::memory_order_relaxed);
+    rmsRightLevel.store (0.0f, std::memory_order_relaxed);
 }
 
 // ======================================================= SequencerGraph
@@ -2252,6 +2282,14 @@ std::pair<float, float> AudioEngine::peakStereo (int trackId) const
     if (track == nullptr || track->mixerPtr == nullptr)
         return { 0.0f, 0.0f };
     return { track->mixerPtr->peakLeft(), track->mixerPtr->peakRight() };
+}
+
+std::pair<float, float> AudioEngine::rmsStereo (int trackId) const
+{
+    const auto* track = find (trackId);
+    if (track == nullptr || track->mixerPtr == nullptr)
+        return { 0.0f, 0.0f };
+    return { track->mixerPtr->rmsLeft(), track->mixerPtr->rmsRight() };
 }
 
 float AudioEngine::rms (int trackId) const

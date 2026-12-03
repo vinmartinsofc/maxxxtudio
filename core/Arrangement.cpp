@@ -11,6 +11,7 @@ Track::Track (const Track& other)
       collapsed (other.collapsed), frozen (other.frozen),
       freezeReversible (other.freezeReversible),
       outputRouting (other.outputRouting), parentGroupId (other.parentGroupId),
+      linkedGroupId (other.linkedGroupId),
       automation (other.automation), nextId (other.nextId)
 {
     if (other.frozenAudioClip != nullptr)
@@ -41,6 +42,7 @@ Track& Track::operator= (const Track& other)
         ? std::make_unique<AudioPlacement> (*other.frozenAudioClip) : nullptr;
     outputRouting = other.outputRouting;
     parentGroupId = other.parentGroupId;
+    linkedGroupId = other.linkedGroupId;
     nextId = other.nextId;
     automation = other.automation;
     clips.clear();

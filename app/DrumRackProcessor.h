@@ -15,12 +15,15 @@ public:
     static constexpr int firstMidiNote = 60;
     static constexpr int numPads = 15;
     static constexpr int automatablePadParameterCount = 7;
-    static constexpr int visiblePadCount = numPads;
+    static constexpr int visiblePadCount = 14;
     static constexpr const char* pluginIdentifier = "MaXXXtudio.DrumRack";
-    static constexpr std::array<std::pair<int, int>, numPads> computerMidiKeyboardMap {{
+    static constexpr std::array<int, visiblePadCount> visiblePadIndices {{
+        0, 1, 2, 3, 4, 5, 6, 8, 7, 9, 10, 12, 13, 14
+    }};
+    static constexpr std::array<std::pair<int, int>, visiblePadCount> computerMidiKeyboardMap {{
         { 'A', 0 }, { 'W', 1 }, { 'S', 2 }, { 'E', 3 }, { 'D', 4 },
         { 'F', 5 }, { 'T', 6 }, { 'G', 7 }, { 'Y', 8 }, { 'H', 9 },
-        { 'U', 10 }, { 'J', 11 }, { 'K', 12 }, { 'O', 13 }, { 'L', 14 }
+        { 'U', 10 }, { 'K', 12 }, { 'O', 13 }, { 'L', 14 }
     }};
 
     enum class PlaybackMode
@@ -33,12 +36,15 @@ public:
     ~DrumRackProcessor() override = default;
 
     bool loadPadFromFile (int pad, const juce::File& file, juce::String& error);
+    juce::String sampleFileLoadError (const juce::File& file);
+    bool swapPads (int firstPad, int secondPad);
     void clearPad (int pad);
     void clearPads();
     bool undo();
     bool redo();
     bool canUndo() const;
     bool canRedo() const;
+    void triggerPad (int pad);
     std::uint32_t consumeTriggeredPads() { return triggeredPadMask.exchange (0, std::memory_order_relaxed); }
     juce::String padName (int pad) const;
     int padSampleLength (int pad) const;
@@ -119,7 +125,7 @@ private:
         bool classicMode = false;
         bool active = false;
         int triggerSample = 0;
-        int midiNote = -1;
+        int midiNote = -1, midiChannel = -1;
         int releaseSample = 0;
         int releaseSamplesRemaining = 0;
         bool releasePending = false;
@@ -175,6 +181,7 @@ private:
     std::vector<RetiredPadEffectChain> retiredPadEffectChains;
     std::array<juce::AudioBuffer<float>, numPads> padBuffers;
     std::array<Voice, 32> voices;
+    std::atomic<std::uint32_t> queuedPadTriggers { 0 };
     std::atomic<std::uint32_t> triggeredPadMask { 0 };
     double outputSampleRate = 44100.0;
     int maximumBlockSize = 512;

@@ -37,9 +37,10 @@ AudioClipEditor::AudioClipEditor()
     sourceBpm.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 74, 24);
     sourceBpm.setName ("BPM");
     sourceBpm.setTooltip ("Source BPM: enter a value in the field or adjust it with the knob.");
+    sourceBpm.setTextBoxIsEditable (true);
     sourceBpm.textFromValueFunction = [] (double value)
     {
-        return juce::String (value, 1) + " BPM";
+        return juce::String (value, 1);
     };
     sourceBpm.valueFromTextFunction = [] (const juce::String& text)
     {

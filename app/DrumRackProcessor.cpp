@@ -338,6 +338,47 @@ bool DrumRackProcessor::loadPadFromFile (int pad, const juce::File& file, juce::
     return loadPadFromFileInternal (pad, file, error, true);
 }
 
+juce::String DrumRackProcessor::sampleFileLoadError (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return "The sample file does not exist.";
+
+    const auto extension = file.getFileExtension().toLowerCase();
+    if (extension != ".wav" && extension != ".wave" && extension != ".aif"
+        && extension != ".aiff" && extension != ".flac" && extension != ".ogg")
+        return "Unsupported sample format. Use WAV, AIFF, FLAC, or OGG.";
+
+    auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0
+        || reader->lengthInSamples > std::numeric_limits<int>::max()
+        || reader->sampleRate <= 0.0 || reader->numChannels == 0)
+        return "The audio file is empty, invalid, or unreadable.";
+
+    const int numChannels = static_cast<int> (std::min (2u, reader->numChannels));
+    constexpr std::uint64_t maxDecodedBytes = 512ULL * 1024 * 1024;
+    if (static_cast<std::uint64_t> (reader->lengthInSamples)
+            * static_cast<std::uint64_t> (numChannels) * sizeof (float) > maxDecodedBytes)
+        return "Sample is too long or large (decoded audio exceeds 512 MB).";
+
+    return {};
+}
+
+bool DrumRackProcessor::swapPads (int firstPad, int secondPad)
+{
+    if (firstPad < 0 || firstPad >= numPads || secondPad < 0 || secondPad >= numPads
+        || firstPad == secondPad)
+        return false;
+
+    const juce::SpinLock::ScopedLockType lock (padsLock);
+    pushUndoStateLocked();
+    std::swap (pendingPads[static_cast<std::size_t> (firstPad)],
+               pendingPads[static_cast<std::size_t> (secondPad)]);
+    syncPadAutomationParameters (firstPad, pendingPads[static_cast<std::size_t> (firstPad)]);
+    syncPadAutomationParameters (secondPad, pendingPads[static_cast<std::size_t> (secondPad)]);
+    ++pendingVersion;
+    return true;
+}
+
 bool DrumRackProcessor::loadPadFromFileInternal (int pad, const juce::File& file,
                                                   juce::String& error, bool recordUndo)
 {
@@ -490,6 +531,12 @@ bool DrumRackProcessor::canRedo() const
 {
     const juce::SpinLock::ScopedLockType lock (padsLock);
     return ! redoStack.empty();
+}
+
+void DrumRackProcessor::triggerPad (int pad)
+{
+    if (pad >= 0 && pad < numPads)
+        queuedPadTriggers.fetch_or (std::uint32_t { 1 } << pad, std::memory_order_relaxed);
 }
 
 juce::String DrumRackProcessor::padName (int pad) const
@@ -799,6 +846,19 @@ void DrumRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     for (auto& padBuffer : padBuffers)
         padBuffer.clear (0, buffer.getNumSamples());
 
+    if (buffer.getNumSamples() > 0)
+    {
+        const auto queuedTriggers = queuedPadTriggers.exchange (0, std::memory_order_relaxed);
+        for (int pad = 0; pad < numPads; ++pad)
+            if ((queuedTriggers & (std::uint32_t { 1 } << pad)) != 0)
+            {
+                const int midiNote = firstMidiNote + pad;
+                midi.addEvent (juce::MidiMessage::noteOn (16, midiNote, 1.0f), 0);
+                midi.addEvent (juce::MidiMessage::noteOff (16, midiNote),
+                               buffer.getNumSamples() - 1);
+            }
+    }
+
     for (const auto metadata : midi)
     {
         const auto& message = metadata.getMessage();
@@ -807,7 +867,8 @@ void DrumRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const auto releaseSample = static_cast<int> (std::clamp<int64_t> (
                 metadata.samplePosition, 0, std::max (0, buffer.getNumSamples() - 1)));
             for (auto& voice : voices)
-                if (voice.active && voice.midiNote == message.getNoteNumber() && voice.classicMode)
+                if (voice.active && voice.midiNote == message.getNoteNumber()
+                    && voice.midiChannel == message.getChannel() && voice.classicMode)
                 {
                     voice.releaseSample = releaseSample;
                     voice.releaseSamplesRemaining = std::max (1, static_cast<int> (outputSampleRate * 0.005));
@@ -869,6 +930,7 @@ void DrumRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         voice->triggerSample = static_cast<int> (std::clamp<int64_t> (
             metadata.samplePosition, 0, static_cast<int64_t> (buffer.getNumSamples() - 1)));
         voice->midiNote = message.getNoteNumber();
+        voice->midiChannel = message.getChannel();
         voice->pad = pad;
     }
     midi.clear();

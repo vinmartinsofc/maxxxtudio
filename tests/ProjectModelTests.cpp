@@ -51,6 +51,184 @@ TEST_CASE ("ProjectModel undo restores mixer and loop edits")
     REQUIRE (project.loopEnd == 16.0);
 }
 
+TEST_CASE ("ProjectModel inserts silence across clip types and undo restores it")
+{
+    ProjectModel project;
+    auto* midiTrack = project.addTrack (roll::TrackType::Midi);
+    auto* audioTrack = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (midiTrack != nullptr);
+    REQUIRE (audioTrack != nullptr);
+    const int midiTrackId = midiTrack->id;
+    const int audioTrackId = audioTrack->id;
+    auto* midiClip = project.addClip (midiTrackId, 0.0, 8.0);
+    REQUIRE (midiClip != nullptr);
+    const int midiClipId = midiClip->id;
+    auto* audioClip = project.addAudioClip (audioTrackId, 0.0, 8.0,
+        "sample.wav", "sample", {}, 4.0, 120.0);
+    REQUIRE (audioClip != nullptr);
+    const int audioClipId = audioClip->id;
+    project.setLoop (0.0, 12.0);
+    const int locatorId = project.addLocator (6.0);
+
+    REQUIRE (project.insertSilence (4.0, 2.0));
+
+    CHECK (project.track (midiTrackId)->clips.size() == 2);
+    CHECK (project.track (midiTrackId)->find (midiClipId)->end() == Catch::Approx (4.0));
+    CHECK (project.track (audioTrackId)->audioClips.size() == 2);
+    CHECK (project.track (audioTrackId)->findAudioClip (audioClipId)->end() == Catch::Approx (4.0));
+    CHECK (project.locator (locatorId)->beat == Catch::Approx (8.0));
+    CHECK (project.loopEnd == Catch::Approx (14.0));
+
+    REQUIRE (project.undo());
+    CHECK (project.track (midiTrackId)->clips.size() == 1);
+    CHECK (project.track (midiTrackId)->find (midiClipId)->end() == Catch::Approx (8.0));
+    CHECK (project.track (audioTrackId)->audioClips.size() == 1);
+    CHECK (project.locator (locatorId)->beat == Catch::Approx (6.0));
+    CHECK (project.loopEnd == Catch::Approx (12.0));
+}
+
+TEST_CASE ("ProjectModel cuts a time range globally and preserves undo")
+{
+    ProjectModel project;
+    auto* midiTrack = project.addTrack (roll::TrackType::Midi);
+    auto* audioTrack = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (midiTrack != nullptr);
+    REQUIRE (audioTrack != nullptr);
+    const int midiTrackId = midiTrack->id;
+    const int audioTrackId = audioTrack->id;
+    auto* midiClip = project.addClip (midiTrackId, 0.0, 10.0);
+    REQUIRE (midiClip != nullptr);
+    const int midiClipId = midiClip->id;
+    auto* audioClip = project.addAudioClip (audioTrackId, 0.0, 10.0,
+        "sample.wav", "sample", {}, 5.0, 120.0);
+    REQUIRE (audioClip != nullptr);
+    const int audioClipId = audioClip->id;
+    auto* laterClip = project.addClip (midiTrackId, 12.0, 4.0);
+    REQUIRE (laterClip != nullptr);
+    const int laterClipId = laterClip->id;
+    const int locatorId = project.addLocator (9.0);
+
+    REQUIRE (project.cutTime (3.0, 7.0));
+
+    REQUIRE (project.track (midiTrackId)->clips.size() == 3);
+    CHECK (project.track (midiTrackId)->find (midiClipId)->end() == Catch::Approx (3.0));
+    CHECK (project.track (midiTrackId)->find (laterClipId)->start == Catch::Approx (8.0));
+    CHECK (project.track (audioTrackId)->audioClips.size() == 2);
+    CHECK (project.track (audioTrackId)->findAudioClip (audioClipId)->end() == Catch::Approx (3.0));
+    CHECK (project.locator (locatorId)->beat == Catch::Approx (5.0));
+
+    REQUIRE (project.undo());
+    CHECK (project.track (midiTrackId)->find (laterClipId)->start == Catch::Approx (12.0));
+    CHECK (project.track (midiTrackId)->find (midiClipId)->end() == Catch::Approx (10.0));
+    CHECK (project.track (audioTrackId)->findAudioClip (audioClipId)->end() == Catch::Approx (10.0));
+    CHECK (project.locator (locatorId)->beat == Catch::Approx (9.0));
+}
+
+TEST_CASE ("ProjectModel time-stretches audio without trimming its source")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (track != nullptr);
+    const int trackId = track->id;
+    auto* clip = project.addAudioClip (
+        trackId, 4.0, 8.0, "sample.wav", "sample", {}, 4.0, 120.0);
+    REQUIRE (clip != nullptr);
+    const int clipId = clip->id;
+    clip->warpMarkers = { { 0.0, 0.0 }, { 4.0, 8.0 } };
+
+    REQUIRE (project.timeStretchAudioClip (trackId, clipId, 4.0, 12.0));
+    clip = project.track (trackId)->findAudioClip (clipId);
+    REQUIRE (clip != nullptr);
+    CHECK (clip->start == Catch::Approx (4.0));
+    CHECK (clip->lengthBeats == Catch::Approx (12.0));
+    CHECK (clip->durationSeconds == Catch::Approx (4.0));
+    CHECK (clip->sourceBpm == Catch::Approx (180.0));
+    CHECK (clip->warpEnabled);
+    CHECK (clip->warpMarkers.back().beat == Catch::Approx (12.0));
+
+    REQUIRE (project.undo());
+    clip = project.track (trackId)->findAudioClip (clipId);
+    REQUIRE (clip != nullptr);
+    CHECK (clip->lengthBeats == Catch::Approx (8.0));
+    CHECK (clip->sourceBpm == Catch::Approx (120.0));
+
+    REQUIRE (project.timeStretchAudioClip (trackId, clipId, 2.0, 10.0));
+    REQUIRE (project.addAudioClip (
+        trackId, 12.0, 4.0, "other.wav", "other", {}, 2.0, 120.0) != nullptr);
+    CHECK_FALSE (project.timeStretchAudioClip (trackId, clipId, 2.0, 11.0));
+    CHECK (project.track (trackId)->findAudioClip (clipId)->end() == Catch::Approx (12.0));
+}
+
+TEST_CASE ("ProjectModel shifts master automation with global time edits")
+{
+    ProjectModel project;
+    roll::AutomationEnvelope envelope;
+    envelope.target.type = roll::AutomationParameterType::Volume;
+    envelope.target.currentValue = 0.5;
+    envelope.points = { { 1.0, 0.2 }, { 4.0, 1.0 }, { 8.0, 0.4 } };
+    REQUIRE (project.setAutomationEnvelope (0, envelope));
+
+    REQUIRE (project.insertSilence (3.0, 2.0));
+    auto points = project.masterTrack->automation.front().points;
+    REQUIRE (points.size() == 4);
+    CHECK (points[2].beat == Catch::Approx (6.0));
+    CHECK (points[3].beat == Catch::Approx (10.0));
+    REQUIRE (project.undo());
+    CHECK (project.masterTrack->automation.front().points[1].beat == Catch::Approx (4.0));
+
+    REQUIRE (project.cutTime (3.0, 5.0));
+    points = project.masterTrack->automation.front().points;
+    REQUIRE (points.size() == 3);
+    CHECK (points[1].beat == Catch::Approx (3.0));
+    CHECK (points[2].beat == Catch::Approx (6.0));
+    REQUIRE (project.undo());
+    CHECK (project.masterTrack->automation.front().points[2].beat == Catch::Approx (8.0));
+}
+
+TEST_CASE ("ProjectModel cancelEdit restores the original snapshot")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Midi);
+    REQUIRE (track != nullptr);
+    const int trackId = track->id;
+    const bool hadUndo = project.canUndo();
+
+    project.beginEdit();
+    project.track (trackId)->mute = true;
+    project.cancelEdit();
+
+    CHECK_FALSE (project.track (trackId)->mute);
+    CHECK (project.canUndo() == hadUndo);
+}
+
+TEST_CASE ("ProjectModel links tracks and edits time signatures undoably")
+{
+    ProjectModel project;
+    auto* first = project.addTrack (roll::TrackType::Midi);
+    auto* second = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (first != nullptr);
+    REQUIRE (second != nullptr);
+    const int firstId = first->id;
+    const int secondId = second->id;
+
+    REQUIRE (project.linkTracks ({ firstId, secondId }));
+    CHECK (project.track (firstId)->linkedGroupId > 0);
+    CHECK (project.track (firstId)->linkedGroupId
+           == project.track (secondId)->linkedGroupId);
+    REQUIRE (project.undo());
+    CHECK (project.track (firstId)->linkedGroupId == 0);
+    CHECK (project.track (secondId)->linkedGroupId == 0);
+    REQUIRE (project.redo());
+    REQUIRE (project.setTimeSignature (8.0, 3, 8));
+    REQUIRE (project.timeSignatures.size() == 2);
+    CHECK (project.timeSignatures[1].beat == 8.0);
+    CHECK (project.removeTimeSignature (8.0));
+    REQUIRE (project.timeSignatures.size() == 1);
+    REQUIRE (project.undo());
+    REQUIRE (project.timeSignatures.size() == 2);
+    CHECK_FALSE (project.setTimeSignature (4.0, 3, 3));
+}
+
 TEST_CASE ("ProjectModel clip colours are undoable")
 {
     ProjectModel project;

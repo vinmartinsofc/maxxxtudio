@@ -56,6 +56,35 @@ TEST_CASE ("Project files preserve flat group bus membership")
     REQUIRE (loaded.project.master.colour == 0xff9c27b0);
 }
 
+TEST_CASE ("Project files preserve linked tracks and time signatures")
+{
+    TemporaryProjectFolder temporary;
+    ProjectFileData data;
+    data.project.master.id = AudioEngine::masterTrackId;
+    data.project.timeSignatures = { { 0.0, 4, 4 }, { 12.0, 3, 8 } };
+
+    roll::Track first;
+    first.id = 1;
+    first.linkedGroupId = 7;
+    data.project.tracks.push_back (first);
+    roll::Track second;
+    second.id = 2;
+    second.linkedGroupId = 7;
+    data.project.tracks.push_back (second);
+
+    const auto file = temporary.folder.getChildFile ("linked_tracks_and_meter.std");
+    REQUIRE (ProjectFile::save (file, data).wasOk());
+    ProjectFileData loaded;
+    REQUIRE (ProjectFile::load (file, loaded).wasOk());
+    REQUIRE (loaded.project.tracks.size() == 2);
+    CHECK (loaded.project.tracks[0].linkedGroupId == 7);
+    CHECK (loaded.project.tracks[1].linkedGroupId == 7);
+    REQUIRE (loaded.project.timeSignatures.size() == 2);
+    CHECK (loaded.project.timeSignatures[1].beat == 12.0);
+    CHECK (loaded.project.timeSignatures[1].numerator == 3);
+    CHECK (loaded.project.timeSignatures[1].denominator == 8);
+}
+
 TEST_CASE ("Project files preserve clip colours and audio loop source bounds")
 {
     TemporaryProjectFolder temporary;

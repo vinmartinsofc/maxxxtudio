@@ -42,11 +42,13 @@ public:
     std::function<void (double beats)>  onSeek;
     std::function<float (int trackId)>  meterProvider;
     std::function<std::pair<float, float> (int trackId)> trackStereoPeakProvider;
+    std::function<std::pair<float, float> (int trackId)> trackStereoRmsProvider;
     std::function<LiveInputValues (int trackId)> liveInputProvider;
     std::function<RecordingIndicatorState (int trackId)> recordingIndicatorProvider;
     std::function<bool()> playbackStateProvider;
     std::function<bool()> computerMidiKeyboardEnabledProvider;
     std::function<void()> onMasterPeakReset;
+    std::function<void (int trackId)> onTrackPeakReset;
     std::function<std::pair<float, float>()> masterStereoPeakProvider;
     std::function<juce::String (int)>   deviceSummary;
     std::function<bool (const juce::String& pluginIdentifier, int trackId)> canAcceptPluginDrop;
@@ -57,6 +59,12 @@ public:
         onDeviceDropped;
     std::function<bool (const juce::File&, int trackId)> canAcceptAudioDrop;
     std::function<void (const juce::File&, int trackId, double beats)> onAudioDropped;
+    std::function<bool (const juce::File&, juce::Point<int> screenPosition)> onAudioDropIntercept;
+    std::function<bool (const juce::String&, juce::Point<int> screenPosition)> onPluginDropIntercept;
+    std::function<bool (const juce::File&, juce::Point<int> screenPosition, bool active)>
+        onAudioDropHover;
+    std::function<bool (const juce::String&, juce::Point<int> screenPosition, bool active)>
+        onPluginDropHover;
     std::function<void (const juce::File&, int trackId, double beats)> onMidiDropped;
     std::function<void (int trackId, int clipId)> onMidiClipExportRequested;
     std::function<void (const juce::File&)> onLocateAudioFileRequested;
@@ -99,9 +107,13 @@ public:
     void selectAudioClipAutomationParameter (
         int trackId, int clipId, roll::AutomationParameterType type, double value);
     void zoom (double factor);
-    double gridBeats() const { return gridBeat; }
+    double gridBeats() const
+    {
+        return gridBeat > 0.0 && tripletGridEnabled ? gridBeat * (2.0 / 3.0) : gridBeat;
+    }
     double snapBeat (double beat) const;
     void setAdaptiveGrid (bool enabled);
+    void toggleTripletGrid();
     void setAudioDataProvider (std::function<const AudioFileData* (const std::string&)> provider);
     void navigateLocator (bool forward);
     void addLocatorAtPlayhead();
@@ -146,6 +158,10 @@ private:
     void updateLocatorControls();
     void showLocatorAutomationMenu();
     void zoomAt (double factor, double anchorBeat, int anchorScreenX);
+    void zoomToTimeSelection (double startBeat, double endBeat);
+    void zoomToProject();
+    void undoZoom();
+    void fitTrackHeight();
     void updateAdaptiveGrid();
     void updateGridSelection();
     void setAutomationMode (bool enabled);
@@ -172,6 +188,16 @@ private:
     double gridBeat = 0.25;
     double lastGridBeat = 0.25;
     bool adaptiveGridEnabled = false;
+    bool tripletGridEnabled = false;
+    bool followPlayback = false;
+    juce::Point<int> lastViewportPosition;
+    juce::Point<int> followRequestedPosition;
+    bool followScrollPending = false;
+    bool zoomedToTimeSelection = false;
+    int fittedTrackHeight = 0;
+    struct ZoomSnapshot { double pixelsPerBeat = 0.0; int x = 0, y = 0, trackHeight = 0; };
+    std::vector<ZoomSnapshot> zoomHistory;
+    bool restoringZoom = false;
     std::function<const AudioFileData* (const std::string&)> audioDataProvider;
 
     std::unique_ptr<Lanes> lanes;

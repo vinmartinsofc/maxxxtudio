@@ -12,6 +12,11 @@ bool isBlackKey (int pitch)
     return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
 }
 
+juce::Colour selectedNoteColour()
+{
+    return theme::recording();
+}
+
 // MIDI convention: note 60 = C3.
 juce::String pitchName (int pitch, RollModel::NoteSpelling spelling, int root, bool scaleOn)
 {
@@ -258,7 +263,7 @@ void NoteGrid::paint (juce::Graphics& g)
 
         const bool sel = model.isSelected (n.id);
         const float vel = static_cast<float> (n.velocity) / 127.0f;
-        juce::Colour c = sel ? theme::noteSelected() : theme::noteFill();
+        juce::Colour c = sel ? selectedNoteColour() : theme::noteFill();
         if (! sel)
         {
             c = c.withMultipliedBrightness (0.55f + 0.45f * vel);
@@ -736,7 +741,8 @@ void KeyColumn::paint (juce::Graphics& g)
                 ? keyColour.interpolatedWith (theme::accent(), tonic ? 0.48f : 0.30f)
                 : keyColour.interpolatedWith (black ? theme::rowBlack() : theme::rowWhite(), 0.32f);
         }
-        g.setColour (lit ? theme::accent() : keyColour);
+        g.setColour (lit ? keyColour.interpolatedWith (theme::recording(), 0.58f)
+                         : keyColour);
         g.fillRect (0, y, getWidth(), model.rowHeight - 1);
 
         if (showScale && inScale)
@@ -1167,7 +1173,7 @@ void PianoRollOverview::paint (juce::Graphics& g)
             const float width = std::max (1.0f, static_cast<float> (note.lengthBeats) * beatsToPixels);
             const float y = bounds.getY() + (127.0f - static_cast<float> (note.pitch)) * pitchHeight;
             const float height = std::max (1.0f, pitchHeight);
-            auto colour = model.isSelected (note.id) ? theme::noteSelected() : theme::noteFill();
+            auto colour = model.isSelected (note.id) ? selectedNoteColour() : theme::noteFill();
             if (note.muted && ! model.isSelected (note.id))
                 colour = theme::textDim();
             g.setColour (colour);
@@ -1308,7 +1314,7 @@ void VelocityLane::paint (juce::Graphics& g)
         if (x < clipBox.getX() - 4 || x > clipBox.getRight() + 4) continue;
 
         const float h = static_cast<float> (getHeight() - 6) * static_cast<float> (n.velocity) / 127.0f;
-        juce::Colour c = model.isSelected (n.id) ? theme::noteSelected() : theme::noteFill();
+        juce::Colour c = model.isSelected (n.id) ? selectedNoteColour() : theme::noteFill();
         if (n.muted && ! model.isSelected (n.id)) c = theme::textDim();
         g.setColour (c);
         g.fillRect (static_cast<float> (x), static_cast<float> (getHeight()) - 3.0f - h, 3.0f, h);

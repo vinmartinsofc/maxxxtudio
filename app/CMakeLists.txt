@@ -71,6 +71,7 @@ target_sources(MaXXXtudio PRIVATE
     AudioClipEditor.cpp
     ReferenceMasterWindow.cpp
     ThemeKnobSlider.cpp
+    StereoLevelMeter.cpp
     AudioFileBrowser.cpp
     PluginScanner.cpp
     BrowserPanel.cpp

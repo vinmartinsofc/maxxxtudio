@@ -321,6 +321,7 @@ public:
     std::unique_ptr<AudioPlacement> frozenAudioClip;
     TrackOutputRouting outputRouting = TrackOutputRouting::Master;
     int         parentGroupId = 0;
+    int         linkedGroupId = 0;
 
     std::vector<std::unique_ptr<Placement>> clips;
     std::vector<std::unique_ptr<AudioPlacement>> audioClips;

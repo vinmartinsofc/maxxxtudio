@@ -109,6 +109,10 @@ std::size_t xmlWorkUnits (const juce::XmlElement& xml)
         for (auto* node = locators->getFirstChildElement(); node != nullptr; node = node->getNextElement())
             if (node->hasTagName ("Locator"))
                 ++count;
+    if (const auto* signatures = xml.getChildByName ("TimeSignatures"))
+        for (auto* node = signatures->getFirstChildElement(); node != nullptr; node = node->getNextElement())
+            if (node->hasTagName ("TimeSignature"))
+                ++count;
     if (const auto* mappings = xml.getChildByName ("MidiMappings"))
         for (auto* node = mappings->getFirstChildElement(); node != nullptr; node = node->getNextElement())
             if (node->hasTagName ("Mapping"))
@@ -174,6 +178,7 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
     node->setAttribute ("type", track.type == roll::TrackType::Audio ? "audio"
                                       : track.type == roll::TrackType::Group ? "group" : "midi");
     node->setAttribute ("parentGroupId", track.parentGroupId);
+    node->setAttribute ("linkedGroupId", track.linkedGroupId);
     node->setAttribute ("colour", juce::String (static_cast<juce::int64> (track.colour)));
     node->setAttribute ("volume", track.volume);
     node->setAttribute ("pan", track.pan);
@@ -380,6 +385,7 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
     track.type = type == "audio" ? roll::TrackType::Audio
                : type == "group" ? roll::TrackType::Group : roll::TrackType::Midi;
     track.parentGroupId = node.getIntAttribute ("parentGroupId", 0);
+    track.linkedGroupId = node.getIntAttribute ("linkedGroupId", 0);
     track.colour = static_cast<std::uint32_t> (
         node.getStringAttribute ("colour", "0").getLargeIntValue());
     track.volume = node.getDoubleAttribute ("volume", 1.0);
@@ -393,7 +399,8 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
         return false;
     track.outputRouting = node.getStringAttribute ("routing") == "external"
         ? roll::TrackOutputRouting::ExtOut : roll::TrackOutputRouting::Master;
-    if (track.parentGroupId < 0 || ! validNumber (track.volume) || track.volume < 0.0 || track.volume > 1.5
+    if (track.parentGroupId < 0 || track.linkedGroupId < 0
+        || ! validNumber (track.volume) || track.volume < 0.0 || track.volume > 1.5
         || ! validNumber (track.pan) || track.pan < -1.0 || track.pan > 1.0)
         return false;
 
@@ -678,7 +685,8 @@ juce::Result ProjectFile::save (const juce::File& file, const ProjectFileData& d
             return juce::Result::fail ("Unable to create the project audio folder.");
 
         const auto& state = data.project;
-        std::size_t totalWork = 1 + trackWorkUnits (state.master) + state.locators.size();
+        std::size_t totalWork = 1 + trackWorkUnits (state.master) + state.locators.size()
+                              + state.timeSignatures.size();
         for (const auto& track : state.tracks)
             totalWork += trackWorkUnits (track);
         totalWork += state.midiMappings.size();
@@ -717,6 +725,16 @@ juce::Result ProjectFile::save (const juce::File& file, const ProjectFileData& d
             node->setAttribute ("beat", marker.beat);
             node->setAttribute ("name", stringFromUtf8 (marker.name));
             node->setAttribute ("info", stringFromUtf8 (marker.info));
+            progress.completeUnit();
+        }
+
+        auto* signaturesNode = xml->createNewChildElement ("TimeSignatures");
+        for (const auto& signature : state.timeSignatures)
+        {
+            auto* node = signaturesNode->createNewChildElement ("TimeSignature");
+            node->setAttribute ("beat", signature.beat);
+            node->setAttribute ("numerator", signature.numerator);
+            node->setAttribute ("denominator", signature.denominator);
             progress.completeUnit();
         }
 
@@ -931,6 +949,14 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
         }
     }
 
+    std::map<int, int> linkedGroupCounts;
+    for (const auto& track : loaded.project.tracks)
+        if (track.linkedGroupId > 0)
+            ++linkedGroupCounts[track.linkedGroupId];
+    if (std::any_of (linkedGroupCounts.begin(), linkedGroupCounts.end(),
+                     [] (const auto& group) { return group.second < 2; }))
+        return juce::Result::fail ("A linked-track group contains fewer than two tracks.");
+
     std::set<std::pair<int, int>> mappingTargets;
     if (auto* mappingsNode = xml->getChildByName ("MidiMappings"))
     {
@@ -993,6 +1019,37 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
     const auto hasLocator = [&locatorIds] (int id) { return id == -1 || locatorIds.contains (id); };
     if (! hasLocator (loaded.project.selectedLocatorId) || ! hasLocator (loaded.project.songStartLocatorId))
         return juce::Result::fail ("The project references a missing locator.");
+
+    if (auto* signaturesNode = xml->getChildByName ("TimeSignatures"))
+    {
+        std::set<double> signatureBeats;
+        loaded.project.timeSignatures.clear();
+        for (auto* node = signaturesNode->getFirstChildElement(); node != nullptr;
+             node = node->getNextElement())
+        {
+            if (! node->hasTagName ("TimeSignature"))
+                continue;
+            ArrangementTimeSignature signature;
+            signature.beat = node->getDoubleAttribute ("beat", -1.0);
+            signature.numerator = node->getIntAttribute ("numerator", 0);
+            signature.denominator = node->getIntAttribute ("denominator", 0);
+            if (! validNumber (signature.beat) || signature.beat < 0.0
+                || signature.numerator < 1 || signature.numerator > 32
+                || signature.denominator < 1 || signature.denominator > 32
+                || (signature.denominator & (signature.denominator - 1)) != 0
+                || ! signatureBeats.insert (signature.beat).second)
+                return juce::Result::fail ("A time-signature marker contains invalid data.");
+            loaded.project.timeSignatures.push_back (signature);
+            progress.completeUnit();
+        }
+        if (loaded.project.timeSignatures.empty()
+            || std::none_of (loaded.project.timeSignatures.begin(),
+                             loaded.project.timeSignatures.end(),
+                             [] (const auto& marker) { return marker.beat == 0.0; }))
+            loaded.project.timeSignatures.insert (loaded.project.timeSignatures.begin(), { 0.0, 4, 4 });
+        std::sort (loaded.project.timeSignatures.begin(), loaded.project.timeSignatures.end(),
+                   [] (const auto& a, const auto& b) { return a.beat < b.beat; });
+    }
 
     if (auto* pluginsNode = xml->getChildByName ("Plugins"))
     {

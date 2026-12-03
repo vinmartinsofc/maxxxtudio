@@ -7,6 +7,7 @@
 #endif
 
 #include "MainComponent.h"
+#include "StereoLevelMeter.h"
 #include "IconActionButton.h"
 #include "AppModalDialog.h"
 #include "OptionsWindow.h"
@@ -645,8 +646,8 @@ class MainComponent::MixerView final : public juce::Component
     {
     public:
         ChannelStrip (ProjectModel& model, int trackIdentifier,
-                      juce::String channelName, bool isMaster)
-            : project (model), trackId (trackIdentifier), master (isMaster),
+                      AudioEngine& audio, juce::String channelName, bool isMaster)
+            : project (model), engine (audio), trackId (trackIdentifier), master (isMaster),
               channelLabel (std::move (channelName))
         {
             name.setText (channelLabel, juce::dontSendNotification);
@@ -708,6 +709,8 @@ class MainComponent::MixerView final : public juce::Component
             volume.onValueChange = [this] { updateVolume(); };
             addAndMakeVisible (volume);
 
+            meter.onReset = [this] { engine.resetPeak (trackId); };
+            addAndMakeVisible (meter);
             syncFromProject();
         }
 
@@ -734,9 +737,8 @@ class MainComponent::MixerView final : public juce::Component
 
         void setLevels (float left, float right)
         {
-            leftLevel = left;
-            rightLevel = right;
-            repaint();
+            const auto [leftRms, rightRms] = engine.rmsStereo (trackId);
+            meter.setLevels (left, right, leftRms, rightRms);
         }
 
         int id() const noexcept { return trackId; }
@@ -750,19 +752,6 @@ class MainComponent::MixerView final : public juce::Component
             g.fillRoundedRectangle (bounds.getX() + 3.0f, bounds.getY() + 3.0f,
                                     bounds.getWidth() - 6.0f, 3.0f, 1.0f);
 
-            const float meterY = 100.0f;
-            const float meterHeight = std::max (1.0f, static_cast<float> (getHeight()) - meterY - 24.0f);
-            const float meterX = static_cast<float> (getWidth()) - 17.0f;
-            theme::drawMeter (g, { meterX, meterY, 5.0f, meterHeight },
-                              theme::meterAmount (leftLevel), true, false);
-            theme::drawMeter (g, { meterX + 7.0f, meterY, 5.0f, meterHeight },
-                              theme::meterAmount (rightLevel), true, false);
-            g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (7.5f));
-            g.drawText ("L", static_cast<int> (meterX), getHeight() - 17, 5, 12,
-                        juce::Justification::centred);
-            g.drawText ("R", static_cast<int> (meterX + 7.0f), getHeight() - 17, 5, 12,
-                        juce::Justification::centred);
         }
 
         void resized() override
@@ -789,8 +778,12 @@ class MainComponent::MixerView final : public juce::Component
                 solo.setBounds ({});
             }
             const int faderBottom = getHeight() - (compact ? 20 : 22);
-            volumeDb.setBounds (0, faderBottom, getWidth() - 20, compact ? 15 : 17);
-            volume.setBounds (3, area.getY(), std::max (1, getWidth() - 30),
+            const int meterWidth = 22;
+            const int faderWidth = std::max (30, getWidth() - meterWidth - 10);
+            meter.setBounds (getWidth() - meterWidth - 3, 48, meterWidth,
+                             std::max (1, getHeight() - 72));
+            volumeDb.setBounds (0, faderBottom, faderWidth + 3, compact ? 15 : 17);
+            volume.setBounds (3, area.getY(), faderWidth,
                               std::max (1, faderBottom - area.getY()));
         }
 
@@ -844,15 +837,16 @@ class MainComponent::MixerView final : public juce::Component
         }
 
         ProjectModel& project;
+        AudioEngine& engine;
         int trackId = 0;
         bool master = false;
         juce::String channelLabel;
         juce::Label name, panLabel, volumeDb;
         MixerPanSlider pan;
         MixerFaderSlider volume;
+        StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
         juce::TextButton mute { "M" }, solo { "S" };
         juce::Colour channelColour = theme::accent();
-        float leftLevel = 0.0f, rightLevel = 0.0f;
     };
 
 public:
@@ -892,7 +886,7 @@ public:
             {
                 const auto [trackId, channelName] = channels[i];
                 auto strip = std::make_unique<ChannelStrip> (
-                    project, trackId, channelName, trackId == 0);
+                    project, trackId, engine, channelName, trackId == 0);
                 content.addAndMakeVisible (*strip);
                 strips.push_back (std::move (strip));
             }
@@ -1084,8 +1078,7 @@ private:
 class MainComponent::ComputerMidiIndicator final : public juce::Component, private juce::Timer
 {
 public:
-    explicit ComputerMidiIndicator (bool alignToParentTopRight = false)
-        : alignToParentTopRight (alignToParentTopRight)
+    ComputerMidiIndicator()
     {
         setInterceptsMouseClicks (false, false);
     }
@@ -1117,23 +1110,6 @@ public:
         setVisible (false);
     }
 
-    void alignWithParent() { parentSizeChanged(); }
-    const juce::String& getPrimaryText() const { return primaryText; }
-    const juce::String& getSecondaryText() const { return secondaryText; }
-    bool isHeld() const { return held; }
-
-    void parentSizeChanged() override
-    {
-        if (! alignToParentTopRight)
-            return;
-
-        if (auto* parent = getParentComponent())
-        {
-            const int width = std::min (224, std::max (0, parent->getWidth() - 16));
-            setBounds (std::max (8, parent->getWidth() - width - 8), 8, width, 44);
-        }
-    }
-
     void paint (juce::Graphics& g) override
     {
         auto bounds = getLocalBounds().toFloat();
@@ -1159,7 +1135,6 @@ private:
 
     juce::String primaryText, secondaryText;
     bool held = false;
-    bool alignToParentTopRight = false;
 };
 
 class MainComponent::PluginWindowNavigator final : public juce::DocumentWindow,
@@ -1316,11 +1291,7 @@ public:
             startTimerHz (30);
         addTransportKeyListenerRecursively (*editorComponent);
         addKeyListener (this);
-        const bool editorResizable = editor->isResizable();
-        const bool fixedNativeEditor =
-            dynamic_cast<UtilityProcessor*> (editor->getAudioProcessor()) != nullptr;
-
-        setResizable (editorResizable && ! fixedNativeEditor, false);
+        setResizable (false, false);
         const int horizontalMargin = std::min (16, std::max (0, (displayUserArea.getWidth() - 1) / 2));
         const int verticalMargin = std::min (16, std::max (0, (displayUserArea.getHeight() - 1) / 2));
         const auto available = displayUserArea.reduced (horizontalMargin, verticalMargin);
@@ -1340,11 +1311,6 @@ public:
         {
             setContentOwned (editor.release(), true);
         }
-
-        computerMidiIndicator = std::make_unique<ComputerMidiIndicator> (true);
-        addAndMakeVisible (computerMidiIndicator.get());
-        computerMidiIndicator->setVisible (false);
-        computerMidiIndicator->alignWithParent();
 
         const auto placeWindow = [this, &displayUserArea, horizontalScrollOffset,
                                   cascadeIndex, &occupiedWindows]
@@ -1378,14 +1344,40 @@ public:
         removeKeyListener (this);
     }
 
-    void showComputerMidiStatus (const juce::String& primary,
-                                const juce::String& secondary,
-                                bool noteHeld)
+    bool routeAudioDropToDrumRack (const juce::File& file, juce::Point<int> screenPosition)
     {
-        computerMidiIndicator->showStatus (primary, secondary, noteHeld);
+        auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && drumRack != nullptr
+            && drumRack->dropSampleAtScreenPosition (file, screenPosition);
     }
 
-    void hideComputerMidiStatus() { computerMidiIndicator->hide(); }
+    bool previewAudioDropToDrumRack (const juce::File& file, juce::Point<int> screenPosition)
+    {
+        auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && drumRack != nullptr
+            && drumRack->previewSampleDropAtScreenPosition (file, screenPosition);
+    }
+
+    bool routePluginDropToDrumRack (const juce::String& identifier,
+                                    juce::Point<int> screenPosition)
+    {
+        auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && drumRack != nullptr
+            && drumRack->dropPluginAtScreenPosition (identifier, screenPosition);
+    }
+
+    bool previewPluginDropToDrumRack (juce::Point<int> screenPosition)
+    {
+        auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && drumRack != nullptr
+            && drumRack->previewPluginDropAtScreenPosition (screenPosition);
+    }
+
+    void clearDrumRackDropPreview()
+    {
+        if (auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent))
+            drumRack->clearDropPreview();
+    }
 
     void closeButtonPressed() override { setVisible (false); }
 
@@ -1466,7 +1458,6 @@ private:
     std::vector<juce::AudioProcessorParameter*> observedParameters;
     std::atomic<int> pendingParameterGestureStart { -1 }, pendingParameterGestureEnd { -1 };
     int automationTrackId = -1, automationDeviceId = -1;
-    std::unique_ptr<ComputerMidiIndicator> computerMidiIndicator;
 };
 
 struct MainComponent::RecordingSession
@@ -1934,6 +1925,7 @@ MainComponent::MainComponent (
     };
     arrangement.meterProvider = [this] (int id) { return engine.peak (id); };
     arrangement.trackStereoPeakProvider = [this] (int id) { return engine.peakStereo (id); };
+    arrangement.trackStereoRmsProvider = [this] (int id) { return engine.rmsStereo (id); };
     arrangement.liveInputProvider = [this] (int trackId)
     {
         const auto* track = project.track (trackId);
@@ -1973,6 +1965,10 @@ MainComponent::MainComponent (
     arrangement.onMasterPeakReset = [this]
     {
         engine.resetPeak (AudioEngine::masterTrackId);
+    };
+    arrangement.onTrackPeakReset = [this] (int trackId)
+    {
+        engine.resetPeak (trackId);
     };
     arrangement.deviceSummary = [this] (int id) { return deviceSummary (id); };
     arrangement.automationParametersProvider = [this] (int trackId)
@@ -2175,6 +2171,63 @@ MainComponent::MainComponent (
             target = existing != project.tracks.end() ? existing->get() : project.addTrack (roll::TrackType::Audio);
         }
         loadAudioFile (file, target->id, beat);
+    };
+    arrangement.onAudioDropIntercept = [this] (const juce::File& file,
+                                                juce::Point<int> screenPosition)
+    {
+        for (auto& [windowId, window] : windows)
+        {
+            juce::ignoreUnused (windowId);
+            if (window != nullptr && window->routeAudioDropToDrumRack (file, screenPosition))
+            {
+                audioBrowser.setStatus (file.getFileName() + " loaded into Drum Master.");
+                return true;
+            }
+        }
+        return false;
+    };
+    arrangement.onPluginDropIntercept = [this] (const juce::String& identifier,
+                                                  juce::Point<int> screenPosition)
+    {
+        for (auto& [windowId, window] : windows)
+        {
+            juce::ignoreUnused (windowId);
+            if (window != nullptr && window->routePluginDropToDrumRack (identifier, screenPosition))
+                return true;
+        }
+        return false;
+    };
+    arrangement.onAudioDropHover = [this] (const juce::File& file,
+                                            juce::Point<int> screenPosition, bool active)
+    {
+        bool previewed = false;
+        for (auto& [windowId, window] : windows)
+        {
+            juce::ignoreUnused (windowId);
+            if (window == nullptr)
+                continue;
+            if (active)
+                previewed = window->previewAudioDropToDrumRack (file, screenPosition) || previewed;
+            else
+                window->clearDrumRackDropPreview();
+        }
+        return previewed;
+    };
+    arrangement.onPluginDropHover = [this] (const juce::String&, juce::Point<int> screenPosition,
+                                             bool active)
+    {
+        bool previewed = false;
+        for (auto& [windowId, window] : windows)
+        {
+            juce::ignoreUnused (windowId);
+            if (window == nullptr)
+                continue;
+            if (active)
+                previewed = window->previewPluginDropToDrumRack (screenPosition) || previewed;
+            else
+                window->clearDrumRackDropPreview();
+        }
+        return previewed;
     };
     arrangement.onMidiDropped = [this] (const juce::File& file, int trackId, double beat)
     {
@@ -7175,21 +7228,11 @@ void MainComponent::showComputerMidiStatus (const juce::String& primary,
                                            bool noteHeld)
 {
     computerMidiIndicator->showStatus (primary, secondary, noteHeld);
-    for (auto& [deviceId, window] : windows)
-    {
-        juce::ignoreUnused (deviceId);
-        window->showComputerMidiStatus (primary, secondary, noteHeld);
-    }
 }
 
 void MainComponent::hideComputerMidiStatus()
 {
     computerMidiIndicator->hide();
-    for (auto& [deviceId, window] : windows)
-    {
-        juce::ignoreUnused (deviceId);
-        window->hideComputerMidiStatus();
-    }
 }
 
 void MainComponent::startSimulatedTask()
@@ -7799,11 +7842,6 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
                                                   parameterIndex, gestureIsStarting);
             });
         windows[deviceId] = std::move (window);
-        if (computerMidiIndicator->isVisible())
-            windows[deviceId]->showComputerMidiStatus (
-                computerMidiIndicator->getPrimaryText(),
-                computerMidiIndicator->getSecondaryText(),
-                computerMidiIndicator->isHeld());
         windows[deviceId]->toFront (true);
         updatePluginWindowZOrder();
     }

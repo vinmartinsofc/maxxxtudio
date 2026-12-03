@@ -14,6 +14,13 @@ struct ArrangementLocator
     std::string name, info;
 };
 
+struct ArrangementTimeSignature
+{
+    double beat = 0.0;
+    int numerator = 4;
+    int denominator = 4;
+};
+
 enum class MidiMappingTarget : int
 {
     TrackVolume = 0,
@@ -52,6 +59,7 @@ public:
         int selectedTrackId = -1, selectedClipId = -1, selectedAudioClipId = -1;
         double loopStart = 0.0, loopEnd = 16.0, totalBeats = 256.0;
         std::vector<ArrangementLocator> locators;
+        std::vector<ArrangementTimeSignature> timeSignatures { { 0.0, 4, 4 } };
         std::vector<MidiMapping> midiMappings;
         int selectedLocatorId = -1, songStartLocatorId = -1;
     };
@@ -66,6 +74,7 @@ public:
     double loopStart = 0.0, loopEnd = 16.0;
     double totalBeats = 256.0;                       // 64 visible bars (grows with clips).
     std::vector<ArrangementLocator> locators;
+    std::vector<ArrangementTimeSignature> timeSignatures { { 0.0, 4, 4 } };
     std::vector<MidiMapping> midiMappings;
     int selectedLocatorId = -1, songStartLocatorId = -1;
 
@@ -95,6 +104,8 @@ public:
     int duplicateTrack (int id);
     int groupTracks (const std::vector<int>& trackIds);
     bool ungroupTrack (int groupId);
+    bool linkTracks (const std::vector<int>& trackIds);
+    bool unlinkTracks (const std::vector<int>& trackIds);
     void selectTrack (int id, bool toggleSelection = false);
     void selectTrackRange (int anchorTrackId, int targetTrackId, bool additive = false);
     void setTrackSolo (int id, bool solo, bool additive);
@@ -126,10 +137,12 @@ public:
     bool resizeClip (int trackId, int clipId, double length);
     bool resizeAudioClip (int trackId, int clipId, double length);
     bool resizeAudioClipStart (int trackId, int clipId, double start, double length);
+    bool timeStretchAudioClip (int trackId, int clipId, double start, double length);
     bool resizeClipStart (int trackId, int clipId, double start, double length);
     bool joinMidiClips (int trackId, int leftClipId, int rightClipId);
     bool setAudioClipFades (int trackId, int clipId, double fadeInBeats, double fadeOutBeats);
     bool setAudioClipFadeCurves (int trackId, int clipId, double fadeInCurve, double fadeOutCurve);
+    bool setAudioClipSourceOffsetSeconds (int trackId, int clipId, double sourceOffsetSeconds);
     bool setAudioClipSourceBpm (int trackId, int clipId, double sourceBpm);
     bool setAudioClipWarpMarkers (int trackId, int clipId,
                                   const std::vector<roll::AudioWarpMarker>& markers);
@@ -140,6 +153,8 @@ public:
     bool setClipEnabled (int trackId, int clipId, bool audio, bool enabled);
     bool deleteRange (int trackId, double start, double end);
     bool cropRange (int trackId, double start, double end);
+    bool insertSilence (double beat, double length);
+    bool cutTime (double start, double end);
     bool setAutomationEnvelope (int trackId, roll::AutomationEnvelope);
     bool removeAutomationEnvelope (int trackId, const roll::AutomationTarget&);
     // Move to another track/position, replacing only the overlapping section.
@@ -160,6 +175,8 @@ public:
     bool removeLocator (int id);
     void selectLocator (int id);
     void setSongStartLocator (int id);
+    bool setTimeSignature (double beat, int numerator, int denominator);
+    bool removeTimeSignature (double beat);
     ArrangementLocator* locator (int id);
     const ArrangementLocator* locator (int id) const;
     void growTo (double beats);
@@ -189,6 +206,7 @@ private:
         int nextTrackId = 1;
         double loopStart = 0.0, loopEnd = 16.0, totalBeats = 256.0;
         std::vector<ArrangementLocator> locators;
+        std::vector<ArrangementTimeSignature> timeSignatures;
         std::vector<MidiMapping> midiMappings;
         int selectedLocatorId = -1, songStartLocatorId = -1;
         int nextLocatorId = 1;

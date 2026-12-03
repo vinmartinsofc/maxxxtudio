@@ -212,7 +212,7 @@ void BrowserPanel::NativeToolCard::mouseDrag (const juce::MouseEvent& event)
         if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
         {
             const auto image = juce::ScaledImage (createComponentSnapshot (getLocalBounds()));
-            container->startDragging (dragDescription, this, image, false, nullptr, &event.source);
+            container->startDragging (dragDescription, this, image, true, nullptr, &event.source);
             dragStarted = true;
             setState (juce::Button::buttonNormal);
             return;
