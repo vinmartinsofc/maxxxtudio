@@ -10,6 +10,7 @@ class GrooveBrowserWindow::Content final : public juce::Component
         explicit CategoryTabs (Content& ownerToUse)
             : juce::TabbedComponent (juce::TabbedButtonBar::TabsAtTop), owner (ownerToUse)
         {
+            getTabbedButtonBar().setMinimumTabScaleFactor (1.0);
         }
 
         void currentTabChanged (int, const juce::String&) override { owner.tabsChanged(); }

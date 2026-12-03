@@ -83,7 +83,7 @@ private:
                      forwardButton { icons::IconId::ChevronRight, "Forward" };
     juce::TextEditor search;
     FileTreeView tree { *this };
-    juce::TextButton previewButton { "Ouvir" }, stopButton { "Stop" };
+    juce::TextButton previewButton { "Preview" }, stopButton { "Stop" };
     juce::ToggleButton autoPreviewButton { "Auto" };
     juce::Label previewGainLabel { {}, "Volume" };
     juce::Slider previewGain;

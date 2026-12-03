@@ -14,8 +14,11 @@ void BrowserPanel::VstTabButton::paintButton (juce::Graphics& g,
 {
     juce::TextButton::paintButton (g, isMouseOverButton, isButtonDown);
 
+    const bool active = getToggleState() || isButtonDown;
     if (const auto* vstIcon = icons::get (
-            icons::Icon::Vst, getToggleState() ? theme::accent() : theme::textDim(), 16))
+            icons::Icon::Vst,
+            active ? theme::ThemeColors::pill_active_fg
+                   : theme::ThemeColors::pill_inactive_fg, 16))
     {
         vstIcon->drawWithin (g, getLocalBounds().reduced (5, 5).removeFromLeft (22).toFloat(),
                              juce::RectanglePlacement::centred, 1.0f);
@@ -234,30 +237,39 @@ void BrowserPanel::NativeToolCard::paintButton (juce::Graphics& graphics,
                                                 bool isButtonDown)
 {
     const auto bounds = getLocalBounds().toFloat();
-    juce::ColourGradient background (theme::control(), bounds.getX(), bounds.getY(),
-                                    theme::panelLight(), bounds.getRight(), bounds.getBottom(), false);
-    graphics.setGradientFill (background);
+    const bool enabled = isEnabled();
+    const auto fill = isButtonDown ? theme::ThemeColors::pill_active_bg
+                                   : theme::ThemeColors::pill_inactive_bg;
+    const auto foreground = isButtonDown ? theme::ThemeColors::pill_active_fg
+                                         : theme::ThemeColors::pill_inactive_fg;
+    graphics.setColour (fill.withMultipliedAlpha (enabled ? 1.0f : 0.4f));
     graphics.fillRoundedRectangle (bounds, 4.0f);
+    graphics.setColour ((isButtonDown ? theme::ThemeColors::pill_active_border
+                                      : theme::ThemeColors::pill_inactive_border)
+                            .withMultipliedAlpha (enabled ? 1.0f : 0.4f));
+    graphics.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
 
     juce::Path ribbon;
     ribbon.startNewSubPath (bounds.getRight() * 0.62f, bounds.getY());
     ribbon.cubicTo (bounds.getRight() * 0.78f, bounds.getY() + 8.0f,
                     bounds.getRight() * 0.58f, bounds.getBottom() - 8.0f,
                     bounds.getRight() * 0.78f, bounds.getBottom());
-    graphics.setColour (theme::accent().withAlpha (isButtonDown ? 0.80f : 0.55f));
+    graphics.setColour (theme::ThemeColors::accent_neutral.withAlpha (
+        (isButtonDown ? 0.80f : 0.55f) * (enabled ? 1.0f : 0.4f)));
     graphics.strokePath (ribbon, juce::PathStrokeType (2.0f));
-    graphics.setColour (theme::textDim().withAlpha (0.7f));
+    graphics.setColour (theme::ThemeColors::text_secondary.withAlpha (
+        0.7f * (enabled ? 1.0f : 0.4f)));
     graphics.drawLine (bounds.getRight() * 0.81f, bounds.getY() + 5.0f,
                        bounds.getRight() * 0.98f, bounds.getBottom() - 5.0f, 2.0f);
 
-    if (isMouseOverButton)
+    if (isMouseOverButton && ! isButtonDown)
     {
-        graphics.setColour (theme::ThemeColors::text_primary.withAlpha (0.08f));
+        graphics.setColour (foreground.withAlpha (0.08f));
         graphics.fillRoundedRectangle (bounds, 4.0f);
     }
 
     auto textArea = getLocalBounds().reduced (14, 8);
-    graphics.setColour (theme::text());
+    graphics.setColour (foreground.withMultipliedAlpha (enabled ? 1.0f : 0.4f));
     graphics.setFont (theme::fontOptions (17.0f, juce::Font::bold));
     graphics.drawText (getButtonText(), textArea.removeFromTop (28),
                        juce::Justification::centredLeft, true);

@@ -370,6 +370,7 @@ class OptionsTabs final : public juce::TabbedComponent
 public:
     OptionsTabs() : juce::TabbedComponent (juce::TabbedButtonBar::TabsAtTop)
     {
+        getTabbedButtonBar().setMinimumTabScaleFactor (1.0);
     }
 };
 }

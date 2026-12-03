@@ -86,14 +86,21 @@ public:
     juce::Font getLabelFont (juce::Label&) override;
     juce::Font getSliderPopupFont (juce::Slider&) override;
     juce::Font getTabButtonFont (juce::TabBarButton&, float height) override;
+    int getTabButtonBestWidth (juce::TabBarButton&, int tabDepth) override;
     juce::Font getSidePanelTitleFont (juce::SidePanel&) override;
 
     juce::Slider::SliderLayout getSliderLayout (juce::Slider&) override;
     juce::MouseCursor getMouseCursorFor (juce::Component&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,
                                bool highlighted, bool down) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&,
+                         bool highlighted, bool down) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&,
                            bool highlighted, bool down) override;
+    void drawTabButton (juce::TabBarButton&, juce::Graphics&,
+                        bool highlighted, bool down) override;
+    void drawTabButtonText (juce::TabBarButton&, juce::Graphics&,
+                            bool highlighted, bool down) override;
     void drawTickBox (juce::Graphics&, juce::Component&, float x, float y, float width, float height,
                       bool ticked, bool enabled, bool highlighted, bool down) override;
     void drawComboBox (juce::Graphics&, int width, int height, bool down,

@@ -242,6 +242,45 @@ bool hasEditableKnobEntry (const juce::Component& component)
 
 TEST_CASE ("MaXXXtudio uses a single dark palette")
 {
+    const auto& graphite = theme::ThemeColors::paletteFor (
+        theme::ThemeColors::Variant::neutralStudioGraphite);
+    CHECK (graphite.bg_canvas == juce::Colour (0xff0c0c0e));
+    CHECK (graphite.bg_panel == juce::Colour (0xff151518));
+    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1f1f24));
+    CHECK (graphite.pill_inactive_border == juce::Colour (0xff2b2b32));
+    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffececef));
+    CHECK (graphite.pill_active_bg == juce::Colour (0xff2e2e36));
+    CHECK (graphite.pill_active_border == juce::Colour (0xff5a5a66));
+    CHECK (graphite.pill_active_fg == juce::Colour (0xffffffff));
+    CHECK (graphite.accent_neutral == juce::Colour (0xffd4d4dc));
+    CHECK (graphite.text_secondary == juce::Colour (0xff858592));
+
+    const auto& carbon = theme::ThemeColors::paletteFor (
+        theme::ThemeColors::Variant::deepCarbonCoolSilver);
+    CHECK (carbon.bg_canvas == juce::Colour (0xff080809));
+    CHECK (carbon.bg_panel == juce::Colour (0xff111113));
+    CHECK (carbon.pill_inactive_bg == juce::Colour (0xff1a1a1e));
+    CHECK (carbon.pill_inactive_border == juce::Colour (0xff26262c));
+    CHECK (carbon.pill_inactive_fg == juce::Colour (0xfff2f2f5));
+    CHECK (carbon.pill_active_bg == juce::Colour (0xffe4e4e8));
+    CHECK (carbon.pill_active_border == juce::Colour (0xffe4e4e8));
+    CHECK (carbon.pill_active_fg == juce::Colour (0xff0e0e10));
+    CHECK (carbon.accent_neutral == juce::Colour (0xffe4e4e8));
+    CHECK (carbon.text_secondary == juce::Colour (0xff7a7a85));
+
+    const auto& titanium = theme::ThemeColors::paletteFor (
+        theme::ThemeColors::Variant::darkTitaniumWarmAsh);
+    CHECK (titanium.bg_canvas == juce::Colour (0xff100f0e));
+    CHECK (titanium.bg_panel == juce::Colour (0xff181716));
+    CHECK (titanium.pill_inactive_bg == juce::Colour (0xff232220));
+    CHECK (titanium.pill_inactive_border == juce::Colour (0xff312f2c));
+    CHECK (titanium.pill_inactive_fg == juce::Colour (0xffeae7e1));
+    CHECK (titanium.pill_active_bg == juce::Colour (0xff33312e));
+    CHECK (titanium.pill_active_border == juce::Colour (0xff6e6a63));
+    CHECK (titanium.pill_active_fg == juce::Colour (0xfff5f3ef));
+    CHECK (titanium.accent_neutral == juce::Colour (0xffc8c3b8));
+    CHECK (titanium.text_secondary == juce::Colour (0xff8c877e));
+
     CHECK (theme::background() == theme::ThemeColors::bg_canvas);
     CHECK (theme::panel() == theme::ThemeColors::bg_panel);
     CHECK (theme::panelLight() == theme::ThemeColors::bg_surface);
@@ -253,14 +292,17 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::pressed() != theme::hover());
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::deepCarbonSilver);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::deepCarbonCoolSilver);
     CHECK (theme::ThemeColors::bg_canvas
            == theme::ThemeColors::paletteFor (
-               theme::ThemeColors::Variant::deepCarbonSilver).bg_canvas);
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumAsh);
+               theme::ThemeColors::Variant::deepCarbonCoolSilver).bg_canvas);
+    CHECK (theme::ThemeColors::buttonBackground (true) == carbon.pill_active_bg);
+    CHECK (theme::ThemeColors::buttonBorder (false) == carbon.pill_inactive_border);
+    CHECK (theme::ThemeColors::buttonForeground (true) == carbon.pill_active_fg);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
     CHECK (theme::ThemeColors::bg_panel
            == theme::ThemeColors::paletteFor (
-               theme::ThemeColors::Variant::darkTitaniumAsh).bg_panel);
+               theme::ThemeColors::Variant::darkTitaniumWarmAsh).bg_panel);
     theme::ThemeColors::setVariant (originalVariant);
 
     CHECK (theme::meterColour (0.0f) == theme::ThemeColors::transport_play);
@@ -271,6 +313,29 @@ TEST_CASE ("MaXXXtudio uses a single dark palette")
     CHECK (theme::meterColour (1.0f, true) == theme::ThemeColors::transport_record);
     CHECK (theme::meterAmount (1.0f) == 1.0f);
     CHECK (theme::meterAmount (juce::Decibels::decibelsToGain (1.0f)) > 1.0f);
+}
+
+TEST_CASE ("Theme refresh maps ambiguous colors by semantic token")
+{
+    const auto& previous = theme::ThemeColors::paletteFor (
+        theme::ThemeColors::Variant::deepCarbonCoolSilver);
+    const auto& current = theme::ThemeColors::paletteFor (
+        theme::ThemeColors::Variant::darkTitaniumWarmAsh);
+
+    juce::Component root;
+    juce::TextButton selectedButton;
+    selectedButton.setColour (juce::TextButton::buttonOnColourId, previous.pill_active_bg);
+    juce::Slider rotarySlider;
+    rotarySlider.setColour (juce::Slider::rotarySliderFillColourId, previous.accent_neutral);
+    root.addChildComponent (selectedButton);
+    root.addChildComponent (rotarySlider);
+
+    theme::refreshComponentColors (root, previous, current);
+
+    CHECK (selectedButton.findColour (juce::TextButton::buttonOnColourId, false)
+           == current.pill_active_bg);
+    CHECK (rotarySlider.findColour (juce::Slider::rotarySliderFillColourId, false)
+           == current.accent_neutral);
 }
 
 TEST_CASE ("Track mixer keeps separate left and right peak levels")

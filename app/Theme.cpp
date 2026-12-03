@@ -2,36 +2,50 @@
 #include "PanelCard.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include <optional>
+#include <utility>
 
 namespace
 {
 void updateColour (juce::Component& component, int colourId,
                    const theme::ThemeColors::Palette& previous,
-                   const theme::ThemeColors::Palette& current)
+                   const theme::ThemeColors::Palette& current,
+                   std::optional<std::pair<juce::Colour, juce::Colour>> preferredToken = {})
 {
     if (! component.isColourSpecified (colourId))
         return;
 
-    const auto oldColours = std::array {
-        previous.bg_canvas, previous.bg_panel, previous.bg_surface,
-        previous.bg_surface_active, previous.border_subtle, previous.border_active,
-        previous.accent_neutral, previous.text_primary, previous.text_secondary
-    };
-    const auto newColours = std::array {
-        current.bg_canvas, current.bg_panel, current.bg_surface,
-        current.bg_surface_active, current.border_subtle, current.border_active,
-        current.accent_neutral, current.text_primary, current.text_secondary
-    };
     const auto existing = component.findColour (colourId, false);
     const auto opaqueExisting = existing.withAlpha (1.0f);
+    const auto updateTo = [&] (juce::Colour previousColour, juce::Colour currentColour)
+    {
+        if (opaqueExisting != previousColour.withAlpha (1.0f))
+            return false;
+
+        component.setColour (colourId, currentColour.withAlpha (existing.getFloatAlpha()));
+        return true;
+    };
+
+    if (preferredToken && updateTo (preferredToken->first, preferredToken->second))
+        return;
+
+    const auto oldColours = std::array {
+        previous.bg_canvas, previous.bg_panel, previous.pill_inactive_bg,
+        previous.pill_inactive_border, previous.pill_inactive_fg,
+        previous.pill_active_bg, previous.pill_active_border, previous.pill_active_fg,
+        previous.accent_neutral, previous.text_secondary
+    };
+    const auto newColours = std::array {
+        current.bg_canvas, current.bg_panel, current.pill_inactive_bg,
+        current.pill_inactive_border, current.pill_inactive_fg,
+        current.pill_active_bg, current.pill_active_border, current.pill_active_fg,
+        current.accent_neutral, current.text_secondary
+    };
 
     for (std::size_t index = 0; index < oldColours.size(); ++index)
     {
-        if (opaqueExisting == oldColours[index].withAlpha (1.0f))
-        {
-            component.setColour (colourId, newColours[index].withAlpha (existing.getFloatAlpha()));
+        if (updateTo (oldColours[index], newColours[index]))
             return;
-        }
     }
 }
 
@@ -39,9 +53,10 @@ void updateComponentColours (juce::Component& component,
                              const theme::ThemeColors::Palette& previous,
                              const theme::ThemeColors::Palette& current)
 {
-    const auto update = [&] (int colourId)
+    const auto update = [&] (int colourId,
+                             std::optional<std::pair<juce::Colour, juce::Colour>> preferredToken = {})
     {
-        updateColour (component, colourId, previous, current);
+        updateColour (component, colourId, previous, current, preferredToken);
     };
 
     if (dynamic_cast<juce::Label*> (&component) != nullptr)
@@ -53,18 +68,24 @@ void updateComponentColours (juce::Component& component,
 
     if (dynamic_cast<juce::TextButton*> (&component) != nullptr)
     {
-        update (juce::TextButton::buttonColourId);
-        update (juce::TextButton::buttonOnColourId);
-        update (juce::TextButton::textColourOffId);
-        update (juce::TextButton::textColourOnId);
+        update (juce::TextButton::buttonColourId,
+                std::pair { previous.pill_inactive_bg, current.pill_inactive_bg });
+        update (juce::TextButton::buttonOnColourId,
+                std::pair { previous.pill_active_bg, current.pill_active_bg });
+        update (juce::TextButton::textColourOffId,
+                std::pair { previous.pill_inactive_fg, current.pill_inactive_fg });
+        update (juce::TextButton::textColourOnId,
+                std::pair { previous.pill_active_fg, current.pill_active_fg });
     }
 
     if (dynamic_cast<juce::Slider*> (&component) != nullptr)
     {
-        update (juce::Slider::thumbColourId);
-        update (juce::Slider::trackColourId);
-        update (juce::Slider::rotarySliderFillColourId);
-        update (juce::Slider::rotarySliderOutlineColourId);
+        const auto accentToken = std::pair { previous.accent_neutral, current.accent_neutral };
+        update (juce::Slider::thumbColourId, accentToken);
+        update (juce::Slider::trackColourId, accentToken);
+        update (juce::Slider::rotarySliderFillColourId, accentToken);
+        update (juce::Slider::rotarySliderOutlineColourId,
+                std::pair { previous.pill_inactive_border, current.pill_inactive_border });
         update (juce::Slider::textBoxTextColourId);
         update (juce::Slider::textBoxBackgroundColourId);
         update (juce::Slider::textBoxOutlineColourId);

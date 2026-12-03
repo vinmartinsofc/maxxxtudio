@@ -30,6 +30,7 @@ void IconActionButton::setCollapsed (bool collapsed, bool animate)
     if (icon != icons::IconId::ChevronDown)
         return;
 
+    setToggleState (! collapsed, juce::dontSendNotification);
     const auto newTarget = collapsed ? -juce::MathConstants<float>::halfPi : 0.0f;
     if (std::abs (newTarget - targetRotation) < 0.001f)
         return;
@@ -48,21 +49,21 @@ void IconActionButton::setCollapsed (bool collapsed, bool animate)
     startTimerHz (60);
 }
 
-void IconActionButton::paintButton (juce::Graphics& graphics, bool mouseOver, bool buttonDown)
+void IconActionButton::paintButton (juce::Graphics& graphics, bool, bool buttonDown)
 {
     const auto bounds = getLocalBounds().toFloat();
     const auto plate = bounds.reduced (1.0f);
     const bool enabled = isEnabled();
-    const auto fill = ! enabled ? theme::control().withAlpha (0.25f)
-                    : buttonDown ? theme::pressed()
-                    : mouseOver ? theme::hover()
-                                : theme::control().withAlpha (0.45f);
+    const bool active = getToggleState() || buttonDown;
+    const auto fill = theme::ThemeColors::buttonBackground (active)
+        .withMultipliedAlpha (enabled ? 1.0f : 0.4f);
     graphics.setColour (fill);
     graphics.fillRoundedRectangle (plate, theme::controlRadius);
+    graphics.setColour (theme::ThemeColors::buttonBorder (active));
+    graphics.drawRoundedRectangle (plate, theme::controlRadius, 1.0f);
 
-    const auto iconColour = ! enabled ? theme::textTertiary()
-                           : mouseOver || buttonDown ? theme::text()
-                                                     : theme::textDim();
+    const auto iconColour = theme::ThemeColors::buttonForeground (active)
+        .withMultipliedAlpha (enabled ? 1.0f : 0.4f);
     auto iconBounds = bounds.withSizeKeepingCentre (iconSize, iconSize);
     if (label.isNotEmpty())
     {
@@ -82,7 +83,7 @@ void IconActionButton::paintButton (juce::Graphics& graphics, bool mouseOver, bo
     if (std::abs (rotation) > 0.001f)
         graphics.addTransform (juce::AffineTransform::rotation (
             rotation, iconBounds.getCentreX(), iconBounds.getCentreY()));
-    icons::draw (graphics, icon, iconBounds, iconColour, theme::accent(), false);
+    icons::draw (graphics, icon, iconBounds, iconColour, iconColour, false);
 }
 
 void IconActionButton::timerCallback()

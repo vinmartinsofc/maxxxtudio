@@ -18,57 +18,67 @@ struct ThemeColors final
     enum class Variant
     {
         neutralStudioGraphite,
-        deepCarbonSilver,
-        darkTitaniumAsh
+        deepCarbonCoolSilver,
+        darkTitaniumWarmAsh,
+        deepCarbonSilver = deepCarbonCoolSilver,
+        darkTitaniumAsh = darkTitaniumWarmAsh
     };
 
     struct Palette
     {
         juce::Colour bg_canvas;
         juce::Colour bg_panel;
-        juce::Colour bg_surface;
-        juce::Colour bg_surface_active;
-        juce::Colour border_subtle;
-        juce::Colour border_active;
+        juce::Colour pill_inactive_bg;
+        juce::Colour pill_inactive_border;
+        juce::Colour pill_inactive_fg;
+        juce::Colour pill_active_bg;
+        juce::Colour pill_active_border;
+        juce::Colour pill_active_fg;
         juce::Colour accent_neutral;
-        juce::Colour text_primary;
         juce::Colour text_secondary;
     };
 
     inline static const std::array<Palette, 3> palettes {{
         {
             juce::Colour (0xff0c0c0e), juce::Colour (0xff151518),
-            juce::Colour (0xff1f1f24), juce::Colour (0xff2e2e36),
-            juce::Colour (0xff2b2b32), juce::Colour (0xff5a5a66),
-            juce::Colour (0xffd4d4dc), juce::Colour (0xffececef),
-            juce::Colour (0xff858592)
+            juce::Colour (0xff1f1f24), juce::Colour (0xff2b2b32),
+            juce::Colour (0xffececef), juce::Colour (0xff2e2e36),
+            juce::Colour (0xff5a5a66), juce::Colour (0xffffffff),
+            juce::Colour (0xffd4d4dc), juce::Colour (0xff858592)
         },
         {
-            juce::Colour (0xff07090d), juce::Colour (0xff0c0f15),
-            juce::Colour (0xff11151c), juce::Colour (0xff171c24),
-            juce::Colour (0xff242a33), juce::Colour (0xff525760),
-            juce::Colour (0xffc7ccd6), juce::Colour (0xffe7eaf0),
-            juce::Colour (0xff838b99)
+            juce::Colour (0xff080809), juce::Colour (0xff111113),
+            juce::Colour (0xff1a1a1e), juce::Colour (0xff26262c),
+            juce::Colour (0xfff2f2f5), juce::Colour (0xffe4e4e8),
+            juce::Colour (0xffe4e4e8), juce::Colour (0xff0e0e10),
+            juce::Colour (0xffe4e4e8), juce::Colour (0xff7a7a85)
         },
         {
-            juce::Colour (0xff11100f), juce::Colour (0xff1a1816),
-            juce::Colour (0xff1f1d1a), juce::Colour (0xff2b2924),
-            juce::Colour (0xff302e29), juce::Colour (0xff5a554d),
-            juce::Colour (0xffd8d0c2), juce::Colour (0xffe6e0d4),
-            juce::Colour (0xff918a7e)
+            juce::Colour (0xff100f0e), juce::Colour (0xff181716),
+            juce::Colour (0xff232220), juce::Colour (0xff312f2c),
+            juce::Colour (0xffeae7e1), juce::Colour (0xff33312e),
+            juce::Colour (0xff6e6a63), juce::Colour (0xfff5f3ef),
+            juce::Colour (0xffc8c3b8), juce::Colour (0xff8c877e)
         }
     }};
 
-    inline static Variant activeVariant = Variant::neutralStudioGraphite;
-    inline static juce::Colour bg_canvas = palettes[0].bg_canvas;
-    inline static juce::Colour bg_panel = palettes[0].bg_panel;
-    inline static juce::Colour bg_surface = palettes[0].bg_surface;
-    inline static juce::Colour bg_surface_active = palettes[0].bg_surface_active;
-    inline static juce::Colour border_subtle = palettes[0].border_subtle;
-    inline static juce::Colour border_active = palettes[0].border_active;
-    inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
-    inline static juce::Colour text_primary = palettes[0].text_primary;
-    inline static juce::Colour text_secondary = palettes[0].text_secondary;
+    inline static Variant activeVariant = Variant::deepCarbonCoolSilver;
+    inline static juce::Colour bg_canvas = palettes[1].bg_canvas;
+    inline static juce::Colour bg_panel = palettes[1].bg_panel;
+    inline static juce::Colour pill_inactive_bg = palettes[1].pill_inactive_bg;
+    inline static juce::Colour pill_inactive_border = palettes[1].pill_inactive_border;
+    inline static juce::Colour pill_inactive_fg = palettes[1].pill_inactive_fg;
+    inline static juce::Colour pill_active_bg = palettes[1].pill_active_bg;
+    inline static juce::Colour pill_active_border = palettes[1].pill_active_border;
+    inline static juce::Colour pill_active_fg = palettes[1].pill_active_fg;
+    inline static juce::Colour accent_neutral = palettes[1].accent_neutral;
+    inline static juce::Colour text_secondary = palettes[1].text_secondary;
+
+    inline static juce::Colour bg_surface = pill_inactive_bg;
+    inline static juce::Colour bg_surface_active = pill_active_bg;
+    inline static juce::Colour border_subtle = pill_inactive_border;
+    inline static juce::Colour border_active = pill_active_border;
+    inline static juce::Colour text_primary = pill_inactive_fg;
 
     inline static const juce::Colour transport_play   { 0xff34d399 };
     inline static const juce::Colour transport_record { 0xffef4444 };
@@ -109,8 +119,8 @@ struct ThemeColors final
     {
         switch (variant)
         {
-            case Variant::deepCarbonSilver: return "Deep Carbon & Silver";
-            case Variant::darkTitaniumAsh: return "Dark Titanium & Ash";
+            case Variant::deepCarbonCoolSilver: return "Deep Carbon & Cool Silver";
+            case Variant::darkTitaniumWarmAsh: return "Dark Titanium & Warm Ash";
             default: return "Neutral Studio Graphite";
         }
     }
@@ -131,13 +141,34 @@ struct ThemeColors final
         const auto& palette = activePalette();
         bg_canvas = palette.bg_canvas;
         bg_panel = palette.bg_panel;
-        bg_surface = palette.bg_surface;
-        bg_surface_active = palette.bg_surface_active;
-        border_subtle = palette.border_subtle;
-        border_active = palette.border_active;
+        pill_inactive_bg = palette.pill_inactive_bg;
+        pill_inactive_border = palette.pill_inactive_border;
+        pill_inactive_fg = palette.pill_inactive_fg;
+        pill_active_bg = palette.pill_active_bg;
+        pill_active_border = palette.pill_active_border;
+        pill_active_fg = palette.pill_active_fg;
         accent_neutral = palette.accent_neutral;
-        text_primary = palette.text_primary;
         text_secondary = palette.text_secondary;
+        bg_surface = pill_inactive_bg;
+        bg_surface_active = pill_active_bg;
+        border_subtle = pill_inactive_border;
+        border_active = pill_active_border;
+        text_primary = pill_inactive_fg;
+    }
+
+    static juce::Colour buttonBackground (bool active)
+    {
+        return active ? pill_active_bg : pill_inactive_bg;
+    }
+
+    static juce::Colour buttonBorder (bool active)
+    {
+        return active ? pill_active_border : pill_inactive_border;
+    }
+
+    static juce::Colour buttonForeground (bool active)
+    {
+        return active ? pill_active_fg : pill_inactive_fg;
     }
 
     static juce::Colour background()    { return bg_canvas; }

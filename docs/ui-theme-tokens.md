@@ -1,29 +1,29 @@
-# UI Theme Specification: Neutral Studio Graphite (Achromatic Chrome)
+# UI Theme Tokens
 
-## 1. Architectural Rules (Strict Constraints)
-- **Achromatic Chrome:** Remove ALL hardcoded orange/amber (`0xff...`) from structural UI elements (Loop bar, Master panel border, active toggle buttons, rotary knob arcs, and toolbar icons).
-- **Dynamic Track Colors:** Preserve dynamic user-assigned colors ONLY on track headers, clips, and browser folder tags.
-- **Semantic Audio Exceptions:** Keep fixed colors ONLY for Transport Play (`#34D399`), Transport Record (`#EF4444`), Mute (`#D97706`), Solo (`#38BDF8`), and Level Meter gradients (Green/Yellow/Red).
+MaXXXtudio uses three neutral palettes selected in Preferences. Deep Carbon & Cool Silver is the default.
 
-## 2. Color Tokens (JUCE `juce::Colour` ARGB Hex)
-- `bg_canvas` (Window background & panel gaps): `0xff0c0c0e`
-- `bg_panel` (Browser, Arrangement, Piano Roll, Master, Spectrum, Imager): `0xff151518`
-- `bg_surface` (Inactive buttons, dropdowns, inputs, knob track): `0xff1f1f24`
-- `bg_surface_active` (Active buttons like Clip, Snap, Preview, Auto, selected tabs): `0xff2e2e36`
-- `border_subtle` (1px panel borders & dividers, including Master panel): `0xff2b2b32`
-- `border_active` (1px border on active/toggled buttons): `0xff5a5a66`
-- `accent_neutral` (Rotary knob value arc, slider thumb, loop bar fill): `0xffd4d4dc`
-- `text_primary` (Main labels, active tab/button text, values): `0xffececef`
-- `text_secondary` (Inactive tab text, axis labels, hints): `0xff858592`
+## Semantic palette tokens
 
-## 3. Implementation Target
-- Centralize all tokens in a single `ThemeColors` struct/namespace.
-- Provide runtime selection of Neutral Studio Graphite, Deep Carbon & Silver, and Dark Titanium & Ash in Preferences, and persist the selected variant.
-- Update custom `juce::LookAndFeel` methods (`drawRotarySlider`, `drawButtonBackground`, `drawComboBox`, `drawTabButton`) and custom component `paint()` methods to reference `ThemeColors` exclusively.
-- Build strictly with CMake, Ninja, C++, and JUCE.
+All values are opaque ARGB colors.
 
-## 4. Note
+| Token | Neutral Studio Graphite | Deep Carbon & Cool Silver | Dark Titanium & Warm Ash |
+| --- | --- | --- | --- |
+| `bg_canvas` | `0xff0c0c0e` | `0xff080809` | `0xff100f0e` |
+| `bg_panel` | `0xff151518` | `0xff111113` | `0xff181716` |
+| `pill_inactive_bg` | `0xff1f1f24` | `0xff1a1a1e` | `0xff232220` |
+| `pill_inactive_border` | `0xff2b2b32` | `0xff26262c` | `0xff312f2c` |
+| `pill_inactive_fg` | `0xffececef` | `0xfff2f2f5` | `0xffeae7e1` |
+| `pill_active_bg` | `0xff2e2e36` | `0xffe4e4e8` | `0xff33312e` |
+| `pill_active_border` | `0xff5a5a66` | `0xffe4e4e8` | `0xff6e6a63` |
+| `pill_active_fg` | `0xffffffff` | `0xff0e0e10` | `0xfff5f3ef` |
+| `accent_neutral` | `0xffd4d4dc` | `0xffe4e4e8` | `0xffc8c3b8` |
+| `text_secondary` | `0xff858592` | `0xff7a7a85` | `0xff8c877e` |
 
-Audit and list all `.h` and `.cpp` files in the repository that still contain hardcoded colors (such as `Colours::orange` or old hexadecimal values) before editing any files.
+## Component state rules
 
-Only after that, replace them with the `ThemeColors` struct. This ensures that no isolated component (such as the loop bar or the Master border) remains stuck with the old theme, and allows switching among the three neutral variants by changing only nine lines of code.
+- Selected tabs and enabled toggles use the active pill background, border, and foreground tokens. Unselected controls use the inactive tokens.
+- Momentary buttons remain inactive when idle and use active pill tokens only while pressed.
+- Inactive upper-toolbar icons use `text_secondary`; active icons use `pill_active_fg`.
+- Knob and slider tracks use `pill_inactive_bg`; their active fill and the loop bar use `accent_neutral`.
+- Play, Record, Mute, Solo, and level meters retain their semantic colors. User-assigned track, clip, and browser-folder colors remain dynamic.
+- Theme changes do not alter layout, component bounds, or panel expansion behavior.

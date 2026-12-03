@@ -225,6 +225,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/TaskRegistryTests.cpp
         ActivityIndicator.cpp
         DeviceView.cpp
+        IconActionButton.cpp
         Icons.cpp
         TaskRegistry.cpp)
     target_include_directories(task_registry_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -250,6 +251,7 @@ if(ROLL_BUILD_TESTS)
         RemotePluginProcessor.cpp
         DrumRackProcessor.cpp
         DrumRackEditor.cpp
+        Theme.cpp
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp

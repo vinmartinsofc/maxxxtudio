@@ -171,7 +171,7 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     };
 
     drawArcSegments (startAngle, startAngle + rotaryRange, arcRadius, trackThickness,
-                     theme::border());
+                     theme::ThemeColors::pill_inactive_bg);
 
     const float centreProportion = static_cast<float> (
         (centreValue - minimum) / (maximum - minimum));
@@ -202,9 +202,12 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
 void drawAppTickBox (juce::Graphics& g, juce::Rectangle<float> bounds,
                      bool ticked, bool enabled, bool highlighted, bool down)
 {
-    g.setColour (down ? theme::pressed() : highlighted ? theme::hover() : theme::control());
+    juce::ignoreUnused (highlighted);
+    const bool active = ticked || down;
+    g.setColour (theme::ThemeColors::buttonBackground (active)
+                     .withMultipliedAlpha (enabled ? 1.0f : 0.4f));
     g.fillRoundedRectangle (bounds, 3.0f);
-    g.setColour (ticked ? theme::accent() : theme::controlBorder());
+    g.setColour (theme::ThemeColors::buttonBorder (active));
     g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
 
     if (ticked)
@@ -216,7 +219,8 @@ void drawAppTickBox (juce::Graphics& g, juce::Rectangle<float> bounds,
                       bounds.getY() + bounds.getHeight() * 0.74f);
         check.lineTo (bounds.getX() + bounds.getWidth() * 0.82f,
                       bounds.getY() + bounds.getHeight() * 0.25f);
-        g.setColour (enabled ? theme::accent() : theme::textDim());
+        g.setColour (theme::ThemeColors::buttonForeground (active)
+                         .withMultipliedAlpha (enabled ? 1.0f : 0.4f));
         g.strokePath (check, juce::PathStrokeType (1.8f,
             juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
@@ -432,17 +436,17 @@ void MaxxLookAndFeel::refreshThemeColors()
     setColour (juce::ResizableWindow::backgroundColourId, theme::background());
     setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
     setColour (juce::BubbleComponent::outlineColourId, theme::ThemeColors::transparent);
-    setColour (juce::TextButton::buttonColourId, theme::control());
-    setColour (juce::TextButton::buttonOnColourId, theme::accent());
-    setColour (juce::TextButton::textColourOffId, theme::text());
-    setColour (juce::TextButton::textColourOnId, theme::text());
+    setColour (juce::TextButton::buttonColourId, theme::ThemeColors::pill_inactive_bg);
+    setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::pill_active_bg);
+    setColour (juce::TextButton::textColourOffId, theme::ThemeColors::pill_inactive_fg);
+    setColour (juce::TextButton::textColourOnId, theme::ThemeColors::pill_active_fg);
     setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
     setColour (juce::TooltipWindow::textColourId, theme::text());
     setColour (juce::TooltipWindow::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::AlertWindow::backgroundColourId, theme::panel());
     setColour (juce::AlertWindow::textColourId, theme::text());
     setColour (juce::AlertWindow::outlineColourId, theme::ThemeColors::transparent);
-    setColour (juce::ComboBox::backgroundColourId, theme::control());
+    setColour (juce::ComboBox::backgroundColourId, theme::ThemeColors::pill_inactive_bg);
     setColour (juce::ComboBox::textColourId, theme::text());
     setColour (juce::ComboBox::outlineColourId, theme::ThemeColors::transparent);
     setColour (juce::TextEditor::backgroundColourId, theme::control());
@@ -500,6 +504,11 @@ juce::Font MaxxLookAndFeel::getComboBoxFont (juce::ComboBox& box)
 {
     const auto height = juce::LookAndFeel_V4::getComboBoxFont (box).getHeight();
     return juce::Font (withDefaultMetrics (Fonts::label (height)));
+}
+
+int MaxxLookAndFeel::getTabButtonBestWidth (juce::TabBarButton& button, int tabDepth)
+{
+    return juce::LookAndFeel_V4::getTabButtonBestWidth (button, tabDepth) + 12;
 }
 
 juce::Font MaxxLookAndFeel::getLabelFont (juce::Label& label)
@@ -591,45 +600,52 @@ juce::MouseCursor MaxxLookAndFeel::getMouseCursorFor (juce::Component& component
 }
 
 void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
-                                                const juce::Colour& backgroundColour,
-                                                bool highlighted, bool down)
+                                            const juce::Colour&, bool, bool down)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-    const bool active = button.getToggleState();
-    const bool segmented = button.getRadioGroupId() != 0;
+    const bool active = button.getToggleState() || down;
     const bool soloButton = button.getComponentID() == "track-solo";
     const bool muteButton = button.getComponentID() == "track-mute";
-    const auto accent = button.findColour (juce::TextButton::buttonOnColourId, true);
-    const auto fill = ! button.isEnabled() ? backgroundColour
-                    : down ? soloButton && active ? theme::ThemeColors::solo.darker (0.1f)
-                                                 : muteButton && active ? theme::ThemeColors::mute.darker (0.1f)
-                                                 : theme::pressed()
-                    : soloButton && active ? theme::ThemeColors::solo.brighter (highlighted ? 0.12f : 0.0f)
-                    : muteButton && active ? theme::ThemeColors::mute.brighter (highlighted ? 0.12f : 0.0f)
-                    : active ? theme::panel().interpolatedWith (
-                        accent, highlighted ? 0.22f : 0.14f)
-                    : highlighted ? theme::hover()
-                    : segmented ? theme::ThemeColors::transparent : backgroundColour;
+    const bool semanticActive = button.getToggleState() && (soloButton || muteButton);
+    auto fill = theme::ThemeColors::buttonBackground (active);
+    if (semanticActive)
+        fill = button.findColour (juce::TextButton::buttonOnColourId, true);
+    if (! button.isEnabled())
+        fill = theme::ThemeColors::pill_inactive_bg.withAlpha (0.4f);
     const float radius = theme::controlRadius;
-    if (segmented)
-    {
-        g.setColour (fill);
-        g.fillRoundedRectangle (bounds, radius);
-    }
-    else
-    {
-        theme::drawChromeSurface (g, bounds, radius, fill);
-    }
+    g.setColour (fill);
+    g.fillRoundedRectangle (bounds, radius);
 
-    if (active && button.isEnabled())
-    {
-        g.setColour (theme::ThemeColors::border_active);
-        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
-    }
+    g.setColour (theme::ThemeColors::buttonBorder (active));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
+}
+
+void MaxxLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button,
+                                      bool, bool down)
+{
+    const bool active = button.getToggleState() || down;
+    const auto foreground = theme::ThemeColors::buttonForeground (active)
+        .withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f);
+    const auto font = getTextButtonFont (button, button.getHeight());
+    g.setFont (font);
+    g.setColour (foreground);
+
+    const int yIndent = std::min (4, button.proportionOfHeight (0.3f));
+    const int cornerSize = std::min (button.getHeight(), button.getWidth()) / 2;
+    const int fontHeight = juce::roundToInt (font.getHeight() * 0.6f);
+    const int leftIndent = std::min (fontHeight,
+        2 + cornerSize / (button.isConnectedOnLeft() ? 4 : 2));
+    const int rightIndent = std::min (fontHeight,
+        2 + cornerSize / (button.isConnectedOnRight() ? 4 : 2));
+    const int textWidth = button.getWidth() - leftIndent - rightIndent;
+
+    if (textWidth > 0)
+        g.drawFittedText (button.getButtonText(), leftIndent, yIndent, textWidth,
+                          button.getHeight() - yIndent * 2, juce::Justification::centred, 2);
 }
 
 void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
-                                            bool highlighted, bool down)
+                                        bool highlighted, bool down)
 {
     const float boxSize = std::min (15.0f, static_cast<float> (button.getHeight() - 4));
     if (boxSize <= 0.0f)
@@ -637,14 +653,68 @@ void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b
     const auto box = juce::Rectangle<float> (1.0f,
         (static_cast<float> (button.getHeight()) - boxSize) * 0.5f, boxSize, boxSize);
     drawAppTickBox (g, box, button.getToggleState(), button.isEnabled(), highlighted, down);
-    g.setColour (! button.isEnabled() ? theme::textDim()
-                : button.getToggleState() ? theme::accent() : theme::text());
+    g.setColour (theme::ThemeColors::buttonForeground (
+        button.getToggleState() || down).withMultipliedAlpha (
+            button.isEnabled() ? 1.0f : 0.4f));
     g.setFont (theme::fontOptions (13.0f));
     g.drawFittedText (button.getButtonText(),
         juce::Rectangle<int> (static_cast<int> (box.getRight() + 7.0f), 0,
                               std::max (0, button.getWidth() - static_cast<int> (box.getRight()) - 9),
                               button.getHeight()),
         juce::Justification::centredLeft, 1);
+}
+
+void MaxxLookAndFeel::drawTabButton (juce::TabBarButton& button, juce::Graphics& g,
+                                     bool, bool isMouseDown)
+{
+    const bool active = button.getToggleState() || isMouseDown;
+    const auto bounds = button.getActiveArea().toFloat().reduced (0.5f);
+    g.setColour (theme::ThemeColors::buttonBackground (active));
+    g.fillRoundedRectangle (bounds, theme::controlRadius);
+    g.setColour (theme::ThemeColors::buttonBorder (active));
+    g.drawRoundedRectangle (bounds, theme::controlRadius, 1.0f);
+    drawTabButtonText (button, g, false, isMouseDown);
+}
+
+void MaxxLookAndFeel::drawTabButtonText (juce::TabBarButton& button, juce::Graphics& g,
+                                         bool, bool isMouseDown)
+{
+    const bool active = button.getToggleState() || isMouseDown;
+    const auto area = button.getTextArea().toFloat();
+    const auto orientation = button.getTabbedButtonBar().getOrientation();
+    auto length = area.getWidth();
+    auto depth = area.getHeight();
+    if (button.getTabbedButtonBar().isVertical())
+        std::swap (length, depth);
+
+    g.setColour (theme::ThemeColors::buttonForeground (active)
+                     .withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f));
+    g.setFont (getTabButtonFont (button, depth));
+    auto transform = juce::AffineTransform();
+    switch (orientation)
+    {
+        case juce::TabbedButtonBar::TabsAtLeft:
+            transform = transform.rotated (-juce::MathConstants<float>::halfPi)
+                                  .translated (area.getX(), area.getBottom());
+            break;
+        case juce::TabbedButtonBar::TabsAtRight:
+            transform = transform.rotated (juce::MathConstants<float>::halfPi)
+                                  .translated (area.getRight(), area.getY());
+            break;
+        case juce::TabbedButtonBar::TabsAtTop:
+        case juce::TabbedButtonBar::TabsAtBottom:
+            transform = transform.translated (area.getX(), area.getY());
+            break;
+        default:
+            jassertfalse;
+            break;
+    }
+
+    juce::Graphics::ScopedSaveState savedState (g);
+    g.addTransform (transform);
+    g.drawFittedText (button.getButtonText(),
+        juce::Rectangle<int> (0, 0, juce::roundToInt (length), juce::roundToInt (depth)),
+        juce::Justification::centred, 2);
 }
 
 void MaxxLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component,
