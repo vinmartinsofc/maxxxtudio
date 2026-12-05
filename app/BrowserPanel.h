@@ -23,6 +23,7 @@ public:
     std::function<juce::String()> onAddCompMasterRequested;
     std::function<juce::String()> onAddEqMasterRequested;
     std::function<juce::String()> onAddDelayMasterRequested;
+    std::function<juce::String()> onAddEchoMasterRequested;
     std::function<juce::String()> onAddScopeMasterRequested;
     std::function<juce::String()> onOpenReferenceRequested;
 
@@ -94,6 +95,7 @@ private:
     NativeToolCard compMasterCard;
     NativeToolCard eqMasterCard;
     NativeToolCard delayMasterCard;
+    NativeToolCard echoMasterCard;
     NativeToolCard scopeMasterCard;
     NativeToolCard referenceCard;
     juce::Label maXXXtudioDescription { {}, "MaXXXtudio Tools" };

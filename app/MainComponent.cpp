@@ -2671,6 +2671,10 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::delayMasterPluginIdentifier);
     };
+    browser.onAddEchoMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::echoMasterPluginIdentifier);
+    };
     browser.onAddScopeMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::scopeMasterPluginIdentifier);

@@ -68,6 +68,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
     DelayMasterProcessor.cpp
+    EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
     AudioClipEditor.cpp
@@ -250,6 +251,7 @@ if(ROLL_BUILD_TESTS)
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
         ../tests/DelayMasterTests.cpp
+        ../tests/EchoMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
         AudioEngine.cpp
         ReferenceMasterWindow.cpp
@@ -261,6 +263,7 @@ if(ROLL_BUILD_TESTS)
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
         DelayMasterProcessor.cpp
+        EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp
         Icons.cpp)

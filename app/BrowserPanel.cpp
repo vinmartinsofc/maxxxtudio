@@ -290,6 +290,8 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                     "plugin:MaXXXtudio.EqMaster"),
       delayMasterCard ("Delay Master", "Tempo, stereo echoes, modulation, and tone",
                        "plugin:MaXXXtudio.DelayMaster"),
+      echoMasterCard ("Echo Master", "Single, dual, ping-pong, and editable rhythm echoes",
+                      "plugin:MaXXXtudio.EchoMaster"),
       scopeMasterCard ("Scope Master", "Real-time waveform display with freeze control",
                        "plugin:MaXXXtudio.ScopeMaster"),
       referenceCard ("Reference Master",
@@ -398,6 +400,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddDelayMasterRequested)
             setStatus (onAddDelayMasterRequested());
     };
+    echoMasterCard.onClick = [this]
+    {
+        if (onAddEchoMasterRequested)
+            setStatus (onAddEchoMasterRequested());
+    };
     scopeMasterCard.onClick = [this]
     {
         if (onAddScopeMasterRequested)
@@ -413,10 +420,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (compMasterCard);
     addAndMakeVisible (eqMasterCard);
     addAndMakeVisible (delayMasterCard);
+    addAndMakeVisible (echoMasterCard);
     addAndMakeVisible (scopeMasterCard);
     addAndMakeVisible (referenceCard);
     for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard,
-                        &delayMasterCard, &scopeMasterCard, &referenceCard })
+                        &delayMasterCard, &echoMasterCard, &scopeMasterCard, &referenceCard })
     {
         card->addKeyListener (this);
         toolsContent.addAndMakeVisible (*card);
@@ -497,6 +505,7 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     compMasterCard.setVisible (showTools);
     eqMasterCard.setVisible (showTools);
     delayMasterCard.setVisible (showTools);
+    echoMasterCard.setVisible (showTools);
     scopeMasterCard.setVisible (showTools);
     referenceCard.setVisible (showTools);
     resized();
@@ -1006,7 +1015,7 @@ void BrowserPanel::resized()
         maXXXtudioDescription.setBounds (0, y, contentWidth, 24);
         y += 32;
         for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard,
-                            &delayMasterCard, &scopeMasterCard, &referenceCard })
+                            &delayMasterCard, &echoMasterCard, &scopeMasterCard, &referenceCard })
         {
             card->setBounds (0, y, contentWidth, 68);
             y += 74;

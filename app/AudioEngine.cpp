@@ -3,6 +3,7 @@
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
 #include "DelayMasterProcessor.h"
+#include "EchoMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
@@ -2856,6 +2857,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Delay Master";
         device.node = seqGraph.addNode (std::make_unique<DelayMasterProcessor>());
+    }
+    else if (identifier == echoMasterPluginIdentifier)
+    {
+        device.name = "Echo Master";
+        device.node = seqGraph.addNode (std::make_unique<EchoMasterProcessor>());
     }
     else if (identifier == scopeMasterPluginIdentifier)
     {
