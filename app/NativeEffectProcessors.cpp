@@ -1291,8 +1291,8 @@ private:
     {
         const float peak = compressor.outputPeakHold();
         return peak > 0.000001f
-            ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dBFS"
-            : "-inf dBFS";
+            ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dB"
+            : "-inf dB";
     }
 
     void drawMeters (juce::Graphics& g)

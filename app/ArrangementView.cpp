@@ -7063,7 +7063,6 @@ public:
         addAndMakeVisible (name);
         addAndMakeVisible (foldButton);
         addAndMakeVisible (volume);
-        addAndMakeVisible (masterVolumeDbLabel);
         addAndMakeVisible (peakDbLabel);
         addAndMakeVisible (panLabel);
         addAndMakeVisible (pan);
@@ -7186,7 +7185,7 @@ public:
 
         peakDbLabel.setFont (Fonts::mono (10.5f));
         peakDbLabel.setColour (juce::Label::textColourId, theme::textDim());
-        peakDbLabel.setJustificationType (juce::Justification::centredLeft);
+        peakDbLabel.setJustificationType (juce::Justification::centredRight);
         peakDbLabel.setTooltip (theme::ui ("Master peak; click the meter to reset it."));
         peakDbLabel.setInterceptsMouseClicks (false, false);
         updatePeakDbText (0.0f);
@@ -7329,9 +7328,9 @@ public:
         }
 
         const auto text = peakDisplayDb <= -60.0f
-            ? juce::String ("Peak -inf dBFS")
+            ? juce::String ("Peak -inf dB")
             : juce::String ("Peak ") + (peakDisplayDb >= 0.05f ? "+" : "")
-                + juce::String (peakDisplayDb, 1) + " dBFS";
+                + juce::String (peakDisplayDb, 1) + " dB";
         if (peakDbLabel.getText() != text)
             peakDbLabel.setText (text, juce::dontSendNotification);
         peakDbLabel.setColour (juce::Label::textColourId,

@@ -7,7 +7,7 @@
 class StereoLevelMeter final : public juce::Component, private juce::Timer
 {
 public:
-    enum class Density { Compact, Detailed };
+    enum class Density { Compact, Detailed, Scope };
     enum class Orientation { Vertical, Horizontal };
 
     explicit StereoLevelMeter (Density, bool showScale = false,

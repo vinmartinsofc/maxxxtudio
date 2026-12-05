@@ -419,7 +419,7 @@ class MainComponent::LoudnessHistory final : public PanelCard,
 public:
     LoudnessHistory()
     {
-        setTooltip ("Integrated and 3-second short-term RMS history in dBFS; this is not calibrated LUFS.");
+        setTooltip ("Integrated and 3-second short-term RMS history in dB; this is not calibrated LUFS.");
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         setHeader ("LOUDNESS HISTORY", {}, &foldButton);
         foldButton.setTooltip ("Minimize or expand Loudness History");
@@ -2670,6 +2670,10 @@ MainComponent::MainComponent (
     browser.onAddDelayMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::delayMasterPluginIdentifier);
+    };
+    browser.onAddScopeMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::scopeMasterPluginIdentifier);
     };
     scanner.onStarted = [this]
     {
@@ -7446,7 +7450,8 @@ juce::String MainComponent::addNativeEffectToTrack (
 
     const juce::String effectName = identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
-        : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master" : "Volume Master";
+        : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"
+        : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master" : "Volume Master";
     const auto existing = engine.devices (trackId);
     if (std::any_of (existing.begin(), existing.end(), [&identifier] (const DeviceInfo& device)
         {

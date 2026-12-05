@@ -136,7 +136,8 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         return;
     }
 
-    const bool detailed = density == Density::Detailed;
+    const bool scope = density == Density::Scope;
+    const bool detailed = density != Density::Compact;
     const float topInset = detailed ? 1.0f : 0.0f;
     const float clipHeight = detailed ? 4.0f : 3.0f;
     const float labelHeight = detailed ? 10.0f : 8.0f;
@@ -150,12 +151,15 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     float channelWidth = 0.0f;
     if (detailed && showScale)
     {
-        const float scaleWidth = std::min (24.0f, bounds.getWidth() * 0.52f);
+        const float scaleWidth = scope ? std::min (42.0f, bounds.getWidth() * 0.34f)
+                                       : std::min (24.0f, bounds.getWidth() * 0.52f);
         leftX = scaleWidth + 2.0f;
-        channelWidth = std::min (6.0f, std::max (2.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
+        channelWidth = scope
+            ? std::max (12.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f)
+            : std::min (6.0f, std::max (2.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
         rightX = leftX + channelWidth + 3.0f;
 
-        g.setFont (Fonts::mono (8.5f));
+        g.setFont (Fonts::mono (scope ? 10.0f : 8.5f));
         g.setColour (colour (0xff6e6e7a));
         constexpr std::array<int, 5> scaleDb { 0, -6, -12, -18, -24 };
         for (const int db : scaleDb)
@@ -178,7 +182,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         rightX = leftX + channelWidth + gap;
     }
 
-    const float clipWidth = std::min (5.0f, channelWidth);
+    const float clipWidth = scope ? channelWidth : std::min (5.0f, channelWidth);
     for (std::size_t i = 0; i < channels.size(); ++i)
     {
         const float x = i == 0 ? leftX : rightX;
@@ -198,7 +202,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         if (! (showInputLabel && ! detailed))
         {
             g.setColour (colour (0xff858592));
-            g.setFont (theme::fontOptions (detailed ? 9.0f : 6.5f));
+            g.setFont (theme::fontOptions (scope ? 10.0f : detailed ? 9.0f : 6.5f));
             g.drawText (i == 0 ? "L" : "R", juce::roundToInt (x),
                         juce::roundToInt (labelsY), juce::roundToInt (channelWidth),
                         juce::roundToInt (labelHeight), juce::Justification::centred, false);
