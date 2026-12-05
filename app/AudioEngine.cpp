@@ -2,6 +2,7 @@
 #include "DrumRackProcessor.h"
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
+#include "DelayMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <chrono>
@@ -2849,6 +2850,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "EQ Master";
         device.node = seqGraph.addNode (std::make_unique<EqMasterProcessor>());
+    }
+    else if (identifier == delayMasterPluginIdentifier)
+    {
+        device.name = "Delay Master";
+        device.node = seqGraph.addNode (std::make_unique<DelayMasterProcessor>());
     }
     else
     {

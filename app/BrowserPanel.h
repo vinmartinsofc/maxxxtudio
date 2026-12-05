@@ -22,6 +22,7 @@ public:
     std::function<juce::String()> onAddUtilityRequested;
     std::function<juce::String()> onAddCompMasterRequested;
     std::function<juce::String()> onAddEqMasterRequested;
+    std::function<juce::String()> onAddDelayMasterRequested;
     std::function<juce::String()> onOpenReferenceRequested;
 
     void setStatus (const juce::String& text) { status.setText (text, juce::dontSendNotification); }
@@ -91,6 +92,7 @@ private:
     NativeToolCard utilityCard;
     NativeToolCard compMasterCard;
     NativeToolCard eqMasterCard;
+    NativeToolCard delayMasterCard;
     NativeToolCard referenceCard;
     juce::Label maXXXtudioDescription { {}, "MaXXXtudio Tools" };
     juce::TextButton allButton { "All" }, instrumentsButton { "Instruments" },

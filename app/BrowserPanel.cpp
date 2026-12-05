@@ -288,6 +288,8 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                       "plugin:MaXXXtudio.CompMaster"),
       eqMasterCard ("EQ Master", "Eight-band parametric equalizer",
                     "plugin:MaXXXtudio.EqMaster"),
+      delayMasterCard ("Delay Master", "Tempo, stereo echoes, modulation, and tone",
+                       "plugin:MaXXXtudio.DelayMaster"),
       referenceCard ("Reference Master",
                      "Reference deck: BPM, key, waveform, and spectrum",
                      "tool:reference-master")
@@ -389,6 +391,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddEqMasterRequested)
             setStatus (onAddEqMasterRequested());
     };
+    delayMasterCard.onClick = [this]
+    {
+        if (onAddDelayMasterRequested)
+            setStatus (onAddDelayMasterRequested());
+    };
     referenceCard.onClick = [this]
     {
         if (onOpenReferenceRequested)
@@ -398,8 +405,10 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (utilityCard);
     addAndMakeVisible (compMasterCard);
     addAndMakeVisible (eqMasterCard);
+    addAndMakeVisible (delayMasterCard);
     addAndMakeVisible (referenceCard);
-    for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard, &referenceCard })
+    for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard,
+                        &delayMasterCard, &referenceCard })
     {
         card->addKeyListener (this);
         toolsContent.addAndMakeVisible (*card);
@@ -479,6 +488,7 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     utilityCard.setVisible (showTools);
     compMasterCard.setVisible (showTools);
     eqMasterCard.setVisible (showTools);
+    delayMasterCard.setVisible (showTools);
     referenceCard.setVisible (showTools);
     resized();
     if (showTools)
@@ -986,7 +996,8 @@ void BrowserPanel::resized()
         int y = 12;
         maXXXtudioDescription.setBounds (0, y, contentWidth, 24);
         y += 32;
-        for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard, &referenceCard })
+        for (auto* card : { &drumRackCard, &utilityCard, &compMasterCard, &eqMasterCard,
+                            &delayMasterCard, &referenceCard })
         {
             card->setBounds (0, y, contentWidth, 68);
             y += 74;

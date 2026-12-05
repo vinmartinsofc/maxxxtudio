@@ -67,6 +67,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
+    DelayMasterProcessor.cpp
     OptionsWindow.cpp
     AudioClipEditor.cpp
     ReferenceMasterWindow.cpp
@@ -247,6 +248,7 @@ if(ROLL_BUILD_TESTS)
 
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
+        ../tests/DelayMasterTests.cpp
         AudioEngine.cpp
         ReferenceMasterWindow.cpp
         RemotePluginProcessor.cpp
@@ -256,6 +258,7 @@ if(ROLL_BUILD_TESTS)
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
+        DelayMasterProcessor.cpp
         Icons.cpp)
     target_include_directories(audio_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(audio_engine_tests PRIVATE

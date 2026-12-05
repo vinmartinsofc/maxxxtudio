@@ -2667,6 +2667,10 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::eqMasterPluginIdentifier);
     };
+    browser.onAddDelayMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::delayMasterPluginIdentifier);
+    };
     scanner.onStarted = [this]
     {
         scanningPlugins = true;
@@ -7441,7 +7445,8 @@ juce::String MainComponent::addNativeEffectToTrack (
         return theme::ui ("Unfreeze the track before editing devices.");
 
     const juce::String effectName = identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
-        : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master" : "Volume Master";
+        : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
+        : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master" : "Volume Master";
     const auto existing = engine.devices (trackId);
     if (std::any_of (existing.begin(), existing.end(), [&identifier] (const DeviceInfo& device)
         {
