@@ -144,7 +144,7 @@ private:
         }
     }
 
-    class MainWindow : public juce::DocumentWindow
+    class MainWindow : public juce::DocumentWindow, private juce::Timer
     {
     public:
         explicit MainWindow (const juce::String& name)
@@ -194,6 +194,9 @@ private:
             setVisible (true);
             if (maximizeWhenShown)
                 maximizeAtStartup();
+            if (const auto* display = displayForWindow())
+                lastKnownUserArea = display->userBounds.toNearestInt();
+            startTimerHz (2);
         }
 
         ~MainWindow() override
@@ -274,8 +277,37 @@ private:
         juce::PropertiesFile* userSettings = nullptr;
         MainComponent* mainComponent = nullptr;
         roll::Rect normalBounds;
+        juce::Rectangle<int> lastKnownUserArea;
         bool maximizeWhenShown = false;
         bool updatingResizeLimits = false;
+
+        void timerCallback() override
+        {
+            const auto* display = displayForWindow();
+            if (display == nullptr)
+                return;
+
+            const auto userArea = display->userBounds.toNearestInt();
+            if (userArea == lastKnownUserArea)
+                return;
+
+            const auto previousArea = toRollRect (lastKnownUserArea);
+            lastKnownUserArea = userArea;
+            normalBounds = roll::WindowPlacement::adaptBoundsToUserArea (
+                normalBounds, previousArea, toRollRect (userArea));
+            if (isNativeMaximized() || isFullScreen())
+                return;
+
+            const auto current = toRollRect (getBounds());
+            const auto adapted = roll::WindowPlacement::adaptBoundsToUserArea (
+                current, previousArea, toRollRect (userArea));
+            if (adapted != current)
+            {
+                normalBounds = adapted;
+                setBounds (toJuceRect (adapted));
+            }
+            updateResizeLimits();
+        }
 
         juce::Rectangle<int> primaryUserArea() const
         {
@@ -344,6 +376,7 @@ private:
         {
             const auto primary = toRollRect (primaryUserArea());
             normalBounds = roll::WindowPlacement::defaultMainWindowBounds (primary);
+            roll::Rect savedUserArea;
 
             if (userSettings != nullptr)
             {
@@ -363,9 +396,27 @@ private:
                         maximizeWhenShown = userSettings->getBoolValue ("windowMaximized", false);
                     }
                 }
+
+                juce::StringArray areaValues;
+                areaValues.addTokens (userSettings->getValue ("windowUserArea"), " ,;", "");
+                areaValues.trim();
+                areaValues.removeEmptyStrings();
+                if (areaValues.size() == 4)
+                    savedUserArea = { areaValues[0].getIntValue(), areaValues[1].getIntValue(),
+                                      areaValues[2].getIntValue(), areaValues[3].getIntValue() };
             }
 
             setBounds (toJuceRect (normalBounds));
+            if (! maximizeWhenShown && savedUserArea.width > 0 && savedUserArea.height > 0)
+            {
+                if (const auto* display = displayForWindow())
+                {
+                    normalBounds = roll::WindowPlacement::adaptBoundsToUserArea (
+                        normalBounds, savedUserArea,
+                        toRollRect (display->userBounds.toNearestInt()));
+                    setBounds (toJuceRect (normalBounds));
+                }
+            }
             updateResizeLimits();
         }
 
@@ -382,6 +433,15 @@ private:
                                     + juce::String (normalBounds.y) + " "
                                     + juce::String (normalBounds.width) + " "
                                     + juce::String (normalBounds.height));
+            const auto* display = displayForWindow();
+            const auto userArea = display != nullptr
+                ? toRollRect (display->userBounds.toNearestInt())
+                : toRollRect (primaryUserArea());
+            userSettings->setValue ("windowUserArea",
+                                    juce::String (userArea.x) + " "
+                                    + juce::String (userArea.y) + " "
+                                    + juce::String (userArea.width) + " "
+                                    + juce::String (userArea.height));
             userSettings->setValue ("windowMaximized", isNativeMaximized());
         }
     };

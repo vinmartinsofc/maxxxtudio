@@ -25,6 +25,12 @@ public:
                                          int minHeight = 620,
                                          float screenFraction = 0.85f);
 
+    static Rect adaptBoundsToUserArea (const Rect& windowBounds,
+                                       const Rect& previousUserArea,
+                                       const Rect& newUserArea,
+                                       int minWidth = 1000,
+                                       int minHeight = 620);
+
     static Rect clampToActiveDisplays (const Rect& targetBounds,
                                        const std::vector<Rect>& displayUserAreas,
                                        const Rect& fallbackUserArea,

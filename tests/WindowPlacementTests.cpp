@@ -25,6 +25,18 @@ TEST_CASE ("WindowPlacement defaults the main window within the usable display a
     }
 }
 
+TEST_CASE ("WindowPlacement scales the main window when the usable display area changes")
+{
+    const Rect previousArea { 0, 0, 1920, 1040 };
+    const Rect newArea { 48, 0, 1872, 1080 };
+    const Rect previousBounds { 144, 78, 1632, 884 };
+
+    const auto adapted = WindowPlacement::adaptBoundsToUserArea (
+        previousBounds, previousArea, newArea);
+
+    CHECK (adapted == (Rect { 188, 81, 1591, 918 }));
+}
+
 TEST_CASE ("WindowPlacement restores saved bounds on an active display")
 {
     const Rect primary { 0, 0, 1920, 1040 };

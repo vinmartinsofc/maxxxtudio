@@ -63,8 +63,7 @@ public:
             : style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
                 ? theme::textDim() : theme::text();
         g.setColour (textColour);
-        g.setFont (theme::fontOptions (14.0f, style == ButtonStyle::Primary
-                                                 ? juce::Font::bold : juce::Font::plain));
+        g.setFont (theme::fontOptions (14.0f));
         g.drawFittedText (getButtonText(), getLocalBounds().reduced (8, 0),
                           juce::Justification::centred, 1);
     }
@@ -207,7 +206,7 @@ void AppModalDialog::paint (juce::Graphics& g)
     const float contentLeft = panel.getX() + (icon == Icon::None ? 24.0f : 112.0f);
     const float contentRight = panel.getRight() - 24.0f;
     g.setColour (theme::text());
-    g.setFont (theme::fontOptions (17.0f, juce::Font::bold));
+    g.setFont (theme::fontOptions (14.0f, juce::Font::bold));
     g.drawFittedText (title, juce::Rectangle<int> (juce::roundToInt (contentLeft),
                                                     juce::roundToInt (panel.getY() + 24.0f),
                                                     juce::roundToInt (contentRight - contentLeft), 26),

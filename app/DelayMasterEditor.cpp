@@ -4,12 +4,12 @@
 #include "MxCheckBox.h"
 #include "MxComboBox.h"
 #include "MxKnob.h"
-#include "MxMeter.h"
 #include "MxPanel.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 #include "Fonts.h"
+#include "StereoLevelMeter.h"
 
 #include <algorithm>
 #include <array>
@@ -43,8 +43,7 @@ public:
           outputPanel ("OUTPUT", "LEVEL AND STEREO METER"),
           preset ("factory_presets"),
           tapButton ("TAP TEMPO"),
-          resetButton ("RESET"),
-          outputMeter (42, mx::MxMeter::Mode::stereo)
+          resetButton ("RESET")
     {
         setSize (1000, 620);
         setResizable (false, false);
@@ -128,18 +127,6 @@ public:
         status.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (status);
 
-        outputMeter.setName ("output_meter_left");
-        outputMeter.setChannelLabelsVisible (false);
-        leftLabel.setText ("L", juce::dontSendNotification);
-        rightLabel.setText ("R", juce::dontSendNotification);
-        leftLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
-        rightLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
-        leftLabel.setTransparentBackground (true);
-        rightLabel.setTransparentBackground (true);
-        leftLabel.setFont (Fonts::label (9.0f));
-        rightLabel.setFont (Fonts::label (9.0f));
-        addAndMakeVisible (leftLabel);
-        addAndMakeVisible (rightLabel);
         addAndMakeVisible (outputMeter);
 
         if (auto* rightGrid = comboFor ("division_right"))
@@ -243,14 +230,10 @@ public:
 
         setKnobBounds ("mix", { output.getX() + 8, output.getY() + 43, 112, 140 });
         setKnobBounds ("output_db", { output.getX() + 126, output.getY() + 43, 112, 140 });
-        constexpr int meterX = 257;
-        constexpr int meterWidth = 116;
+        constexpr int meterWidth = 52;
+        const auto meterX = output.getWidth() - meterWidth - 24;
         outputMeter.setBounds (output.getX() + meterX, output.getY() + 49,
                                meterWidth, output.getHeight() - 77);
-        leftLabel.setBounds (output.getX() + meterX + 49,
-                             output.getY() + output.getHeight() - 22, 8, 14);
-        rightLabel.setBounds (output.getX() + meterX + 59,
-                              output.getY() + output.getHeight() - 22, 8, 14);
     }
 
 private:
@@ -361,9 +344,6 @@ private:
         title.setSkin (uiSkin);
         subtitle.setSkin (uiSkin);
         status.setSkin (uiSkin);
-        leftLabel.setSkin (uiSkin);
-        rightLabel.setSkin (uiSkin);
-        outputMeter.setSkin (uiSkin);
     }
 
     void setKnobBounds (const juce::String& id, juce::Rectangle<int> bounds)
@@ -381,7 +361,10 @@ private:
         if (found == combos.end())
             return;
 
-        (*found)->label->setBounds (bounds.getX(), bounds.getY() - 14, bounds.getWidth(), 13);
+        if (id == "sync_mode")
+            (*found)->label->setBounds ({});
+        else
+            (*found)->label->setBounds (bounds.getX(), bounds.getY() - 14, bounds.getWidth(), 13);
         (*found)->combo->setBounds (bounds);
     }
 
@@ -525,7 +508,7 @@ private:
             lastFeedbackAlert = feedbackAlert;
         }
 
-        updatePeakMeters();
+        outputMeter.setLevels (processor.getOutputPeakLeft(), processor.getOutputPeakRight());
     }
 
     void sliderValueChanged (juce::Slider* changedSlider) override
@@ -563,34 +546,6 @@ private:
         lastLowPass = static_cast<float> (knobFor ("lp_hz")->getSlider().getValue());
     }
 
-    void updatePeakMeters()
-    {
-        const std::array<float, 2> levels {
-            processor.getOutputPeakLeft(), processor.getOutputPeakRight()
-        };
-        for (std::size_t channel = 0; channel < levels.size(); ++channel)
-        {
-            const auto levelDb = juce::jlimit (-60.0f, 0.0f,
-                levels[channel] <= 0.000001f
-                    ? -60.0f : juce::Decibels::gainToDecibels (levels[channel]));
-            if (levelDb >= peakHoldDb[channel])
-            {
-                peakHoldDb[channel] = levelDb;
-                peakHoldTicks[channel] = 24;
-            }
-            else if (peakHoldTicks[channel] > 0)
-            {
-                --peakHoldTicks[channel];
-            }
-            else
-            {
-                peakHoldDb[channel] = juce::jmax (-60.0f, peakHoldDb[channel] - 1.5f);
-            }
-        }
-        outputMeter.setStereoLevels ((peakHoldDb[0] + 60.0f) / 60.0f,
-                                     (peakHoldDb[1] + 60.0f) / 60.0f);
-    }
-
     DelayMasterProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
     mx::MxSkin uiSkin;
@@ -603,12 +558,10 @@ private:
     std::vector<std::unique_ptr<mx::MxCheckBox>> checkBoxes;
     mx::MxComboBox preset;
     mx::MxButton tapButton, resetButton;
-    mx::MxValueField status, leftLabel { "L" }, rightLabel { "R" };
-    mx::MxMeter outputMeter;
+    mx::MxValueField status;
+    StereoLevelMeter outputMeter { StereoLevelMeter::Density::Detailed, true };
     double lastTapTime = 0.0;
     float lastHighPass = 80.0f, lastLowPass = 16000.0f;
-    std::array<float, 2> peakHoldDb { -60.0f, -60.0f };
-    std::array<int, 2> peakHoldTicks {};
     bool lastDualEnabled = false;
     bool lastFeedbackAlert = false;
     bool linkingFilters = false;

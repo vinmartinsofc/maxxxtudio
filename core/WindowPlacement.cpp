@@ -40,6 +40,37 @@ Rect WindowPlacement::defaultMainWindowBounds (const Rect& displayUserArea,
              width, height };
 }
 
+Rect WindowPlacement::adaptBoundsToUserArea (const Rect& windowBounds,
+                                             const Rect& previousUserArea,
+                                             const Rect& newUserArea,
+                                             int minWidth,
+                                             int minHeight)
+{
+    const auto oldWidth = std::max (1, previousUserArea.width);
+    const auto oldHeight = std::max (1, previousUserArea.height);
+    const auto newWidth = std::max (1, newUserArea.width);
+    const auto newHeight = std::max (1, newUserArea.height);
+
+    const auto width = clampDimension (
+        static_cast<int> (std::lround (windowBounds.width * static_cast<double> (newWidth)
+                                       / oldWidth)),
+        minWidth, newWidth);
+    const auto height = clampDimension (
+        static_cast<int> (std::lround (windowBounds.height * static_cast<double> (newHeight)
+                                       / oldHeight)),
+        minHeight, newHeight);
+    const auto xOffset = static_cast<int> (std::lround (
+        (windowBounds.x - previousUserArea.x) * static_cast<double> (newWidth) / oldWidth));
+    const auto yOffset = static_cast<int> (std::lround (
+        (windowBounds.y - previousUserArea.y) * static_cast<double> (newHeight) / oldHeight));
+    const auto x = std::clamp (newUserArea.x + xOffset, newUserArea.x,
+                               newUserArea.x + newWidth - width);
+    const auto y = std::clamp (newUserArea.y + yOffset, newUserArea.y,
+                               newUserArea.y + newHeight - height);
+
+    return { x, y, width, height };
+}
+
 Rect WindowPlacement::clampToActiveDisplays (const Rect& targetBounds,
                                              const std::vector<Rect>& displayUserAreas,
                                              const Rect& fallbackUserArea,
