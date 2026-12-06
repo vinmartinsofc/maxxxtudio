@@ -104,6 +104,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
+    DelayMasterEditor.cpp
     DelayMasterProcessor.cpp
     EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
@@ -300,6 +301,7 @@ if(ROLL_BUILD_TESTS)
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
+        DelayMasterEditor.cpp
         DelayMasterProcessor.cpp
         EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
@@ -319,6 +321,7 @@ if(ROLL_BUILD_TESTS)
             Catch2::Catch2WithMain
             MaXXXtudioIcons
             MaXXXtudioTypography
+            MxUi
             juce::juce_audio_utils
             juce::juce_audio_devices
             juce::juce_audio_processors

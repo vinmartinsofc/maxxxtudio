@@ -1,4 +1,7 @@
 #include "DelayMasterProcessor.h"
+#include "MxComboBox.h"
+#include "MxKnob.h"
+#include "MxMeter.h"
 #include <catch2/catch_test_macros.hpp>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -90,25 +93,37 @@ TEST_CASE ("Delay Master editor lays out its audio controls", "[delay-master]")
     juce::ScopedJuceInitialiser_GUI gui;
     DelayMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-    juce::Slider* feedback = nullptr;
+    mx::MxKnob* feedback = nullptr;
     juce::Label* feedbackValue = nullptr;
-    juce::ComboBox* timeMode = nullptr;
-    juce::ComboBox* rightGrid = nullptr;
-    juce::Component* outputMeter = nullptr;
+    mx::MxComboBox* timeMode = nullptr;
+    mx::MxComboBox* rightGrid = nullptr;
+    mx::MxMeter* leftOutputMeter = nullptr;
+    mx::MxMeter* rightOutputMeter = nullptr;
+
+    const auto valueLabelFor = [] (mx::MxKnob* knob) -> juce::Label*
+    {
+        for (int index = 0; index < knob->getNumChildComponents(); ++index)
+        {
+            auto* child = knob->getChildComponent (index);
+            if (child->getName() == knob->getName() + "_value")
+                return dynamic_cast<juce::Label*> (child);
+        }
+        return nullptr;
+    };
 
     for (int index = 0; index < editor->getNumChildComponents(); ++index)
     {
         auto* child = editor->getChildComponent (index);
         if (child->getName() == "feedback")
-            feedback = dynamic_cast<juce::Slider*> (child);
-        else if (child->getName() == "feedback_value")
-            feedbackValue = dynamic_cast<juce::Label*> (child);
+            feedback = dynamic_cast<mx::MxKnob*> (child);
         else if (child->getName() == "sync_mode")
-            timeMode = dynamic_cast<juce::ComboBox*> (child);
+            timeMode = dynamic_cast<mx::MxComboBox*> (child);
         else if (child->getName() == "division_right")
-            rightGrid = dynamic_cast<juce::ComboBox*> (child);
+            rightGrid = dynamic_cast<mx::MxComboBox*> (child);
         else if (child->getName() == "output_meter")
-            outputMeter = child;
+            leftOutputMeter = dynamic_cast<mx::MxMeter*> (child);
+        else if (child->getName() == "output_meter_right")
+            rightOutputMeter = dynamic_cast<mx::MxMeter*> (child);
     }
 
     REQUIRE (feedback != nullptr);
@@ -117,14 +132,43 @@ TEST_CASE ("Delay Master editor lays out its audio controls", "[delay-master]")
     REQUIRE (timeMode != nullptr);
     REQUIRE (timeMode->isVisible());
     REQUIRE (timeMode->getWidth() > 0);
+    feedbackValue = valueLabelFor (feedback);
     REQUIRE (feedbackValue != nullptr);
     REQUIRE (feedbackValue->getText() == "38%");
-    feedback->setValue (75.0, juce::sendNotificationSync);
+    feedback->getSlider().setValue (75.0, juce::sendNotificationSync);
     REQUIRE (feedbackValue->getText() == "75%");
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+    {
+        auto* child = editor->getChildComponent (index);
+        if (auto* knob = dynamic_cast<mx::MxKnob*> (child))
+        {
+            if (knob->getName() == "tempo_bpm")
+            {
+                const auto* valueLabel = valueLabelFor (knob);
+                REQUIRE (valueLabel != nullptr);
+                REQUIRE (valueLabel->getText() == "120 BPM");
+            }
+            else if (knob->getName() == "mod_rate")
+            {
+                const auto* valueLabel = valueLabelFor (knob);
+                REQUIRE (valueLabel != nullptr);
+                REQUIRE (valueLabel->getText() == "0.35 Hz");
+            }
+            else if (knob->getName() == "lp_hz")
+            {
+                const auto* valueLabel = valueLabelFor (knob);
+                REQUIRE (valueLabel != nullptr);
+                REQUIRE (valueLabel->getText() == "16.0 kHz");
+            }
+        }
+    }
     REQUIRE (rightGrid != nullptr);
     rightGrid->setSelectedId (5, juce::sendNotificationSync);
     REQUIRE (processor.getParameters().getRawParameterValue ("dual")->load() >= 0.5f);
-    REQUIRE (outputMeter != nullptr);
-    REQUIRE (outputMeter->isVisible());
-    REQUIRE (outputMeter->getWidth() > 0);
+    REQUIRE (leftOutputMeter != nullptr);
+    REQUIRE (leftOutputMeter->isVisible());
+    REQUIRE (leftOutputMeter->getWidth() > 0);
+    REQUIRE (rightOutputMeter != nullptr);
+    REQUIRE (rightOutputMeter->isVisible());
+    REQUIRE (rightOutputMeter->getWidth() > 0);
 }
