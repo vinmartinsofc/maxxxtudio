@@ -307,7 +307,7 @@ public:
         title.setText ("Appearance", juce::dontSendNotification);
         addAndMakeVisible (title);
 
-        description.setText ("Choose the neutral studio palette used throughout MaXXXtudio.",
+        description.setText ("Choose the accent palette; plugin interfaces use the silver MxUi style.",
                              juce::dontSendNotification);
         description.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (description);
@@ -339,6 +339,11 @@ public:
                                                theme::ThemeColors::activePalette());
         };
         addAndMakeVisible (variants);
+
+        themeLabel.setText ("Color theme", juce::dontSendNotification);
+        themeLabel.setColour (juce::Label::textColourId, theme::textDim());
+        addAndMakeVisible (themeLabel);
+
     }
 
     void resized() override
@@ -347,12 +352,13 @@ public:
         title.setBounds (area.removeFromTop (28));
         description.setBounds (area.removeFromTop (32));
         area.removeFromTop (10);
+        themeLabel.setBounds (area.removeFromTop (18));
         variants.setBounds (area.removeFromTop (30).removeFromLeft (300));
     }
 
 private:
     std::function<void (theme::ThemeColors::Variant)> changed;
-    juce::Label title, description;
+    juce::Label title, description, themeLabel;
     juce::ComboBox variants;
 };
 
