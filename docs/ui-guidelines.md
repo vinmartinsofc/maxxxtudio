@@ -3,9 +3,8 @@
 Single source of truth for building and migrating plugin UIs.
 Stack: C++ / JUCE / CMake only. No external UI frameworks.
 
-> **Note for the AI assistant:** the code examples below describe the *target* API.
-> If the implemented API differs (names, signatures), update this document to
-> match the real code before finishing the task. Never leave this file out of date.
+> **Note for the AI assistant:** keep the examples and component list aligned with
+> the implemented API. Never leave this file out of date.
 
 ---
 
@@ -13,9 +12,9 @@ Stack: C++ / JUCE / CMake only. No external UI frameworks.
 
 1. **One library, many plugins.** Every plugin UI is assembled from `MxUi`
    components. A plugin never draws its own knob, panel, LED, button or meter.
-2. **No hardcoded colours.** Colours come from the current `MxSkin` (material)
-   and the current colour theme (accents). Switching skin or theme repaints
-   everything live.
+2. **No hardcoded colours in plugin UIs.** Colours come from `MxSkin` (material)
+   and `ThemeColors` (accents). When the theme changes, refresh the component
+   skins with `setSkin`.
 3. **Depth is simulated in 2D.** Light always comes from the top. No 3D models.
 4. **Cache everything expensive.** Shadows, glows, textures and static
    backgrounds are rendered once into a `juce::Image` and reused.
@@ -29,23 +28,22 @@ Stack: C++ / JUCE / CMake only. No external UI frameworks.
 
 ```
 src/ui/MxUi/
-  MxSkin.h/.cpp          Skin struct + SILVER and DARK skins
+  MxSkin.h/.cpp          Silver aluminum material and current accent tokens
+  MxSkinManager.h/.cpp   Theme-change notifications and cache refresh
+  MxLookAndFeel.h/.cpp   Shared skin-aware LookAndFeel base
   MxAssets.h/.cpp        BinaryData loading + size/scale-factor image cache
-  MxLookAndFeel.h/.cpp   LookAndFeel_V4 using the current skin + theme
-  MxKnob.h/.cpp          Rotary control (cap image + ring + arc + ticks)
+  MxKnob.h/.cpp          Rotary control (cap image + ring + indicator + ticks)
   MxPanel.h/.cpp         Titled card with textured background
   MxToggle.h/.cpp        LED-style toggle
   MxButton.h/.cpp        Bevelled push button
   MxMeter.h/.cpp         Segmented level meter
   MxComboBox.h/.cpp      Styled dropdown
   MxValueField.h/.cpp    Inset numeric/text readout
-  MxGlassDisplay.h/.cpp  Dark glass window with pluggable content
-assets/ui/
-  knob_cap_silver.png  knob_cap_dark.png
-  panel_silver.png     panel_dark.png
+  MxGlassDisplay.h/.cpp  Glass window with pluggable content
 ```
 
-CMake: `MxUi` is a static library target. Every plugin links it:
+CMake: `MxUi` is a static library target. Link it to the target that owns the
+plugin editor:
 
 ```cmake
 target_link_libraries(DelayMaster PRIVATE MxUi)
@@ -55,38 +53,92 @@ Assets are embedded with `juce_add_binary_data`. Fonts: **Inter** for text,
 **JetBrains Mono** for numeric readouts, both embedded (identical on Windows
 and Linux).
 
+### Assets
+
+Inventory read from `app/assets/ui/`, `app/CMakeLists.txt`,
+`src/ui/MxUi/MxAssets.cpp` and `src/ui/MxUi/MxSkin.cpp`. Paths are relative to
+the repository root. “Loader” names the code path that loads the file; the
+consumer is included where applicable.
+
+| Papel | Caminho real | Formato | Dimensões | Loader / uso na MxUi |
+|---|---|---|---|---|
+| Face radial de aço do knob | `app/assets/ui/knobs/knob_face_silver.png` | PNG (alpha) | 506 × 506 px | `MxSkin::silver()` → `MxAssets::getImage(Asset::knobFaceSilver)`; renderizada por `MxKnob::drawKnob()` |
+| Aro/bezel metálico recortado em anel | `app/assets/ui/knobs/knob_bezel.png` | PNG (alpha) | 1024 × 1024 px | `MxSkin::silver()` → `MxAssets::getImage(Asset::knobBezelSilver)`; desenhado sobre a face por `MxKnob::drawKnob()` |
+| Textura principal de alumínio | `app/assets/ui/materials/panel_silver.jpg` | JPEG | 1024 × 1024 px | `MxSkin::silver()` → `MxAssets::getOriginalImage(Asset::panelSilver)`; usada por `MxPanel::drawBackground()` |
+| Fundo de vidro fumê | `app/assets/ui/materials/display_glass.jpg` | JPEG | 1024 × 1024 px | `MxSkin::silver()` → `MxAssets::getImage(Asset::displayGlass)`; usado por `MxGlassDisplay::drawBackground()` |
+| Referência visual de knob completo | `app/assets/ui/knobs/knob_reference_silver.jpg` | JPEG | 1024 × 1024 px | Não carregado pela MxUi; referência visual sem entrada no `BinaryData` |
+| Face radial original (mantida, substituída) | `app/assets/ui/knobs/knob_face_silver.jpg` | JPEG | 1024 × 1024 px | Não carregada; fonte antiga mantida no repositório |
+| Fonte da nova face | `app/assets/ui/knobs/knob_face_silver_2.jpg` | JPEG | 1024 × 1024 px | Não carregada; usada apenas pelo comando `MxUiAssetPrep clean-cap` |
+| Bezel composto original (mantido, substituído) | `app/assets/ui/knobs/knob_bezel.jpg` | JPEG | 1024 × 1024 px | Não carregado; fonte antiga mantida no repositório |
+| Fonte do bezel com quadriculado | `app/assets/ui/knobs/knob_bezel_transparent.jpg` | JPEG | 1024 × 1024 px | Não carregada; usada pelo comando `MxUiAssetPrep clean-bezel` |
+| Arte composta nomeada como face de botão (controle grande e quatro ícones) | `app/assets/ui/buttons/button_face.jpg` | JPEG | 1024 × 1024 px | Não carregado pela MxUi; sem entrada no `BinaryData` |
+| Prancha de toggle com fundo quadriculado opaco | `app/assets/ui/toggles/toggle_switch.jpg` | JPEG | 1024 × 1024 px | Não carregado pela MxUi; sem entrada no `BinaryData` |
+| Prancha com três LEDs e fundo quadriculado opaco | `app/assets/ui/lights/led_elements.jpg` | JPEG | 1024 × 1024 px | Não carregado pela MxUi; sem entrada no `BinaryData` |
+| Variante de textura de painel | `app/assets/ui/materials/panel_silver_2.jpg` | JPEG | 1344 × 768 px | Não carregada pela MxUi; sem entrada no `BinaryData` |
+| Variante de textura de painel | `app/assets/ui/materials/panel_silver_3.jpg` | JPEG | 1344 × 768 px | Não carregada pela MxUi; sem entrada no `BinaryData` |
+
+**Arquivos presentes em `assets/ui/`, mas não usados pelo código:**
+`knobs/knob_reference_silver.jpg`, `knobs/knob_face_silver.jpg`,
+`knobs/knob_face_silver_2.jpg`, `knobs/knob_bezel.jpg`,
+`knobs/knob_bezel_transparent.jpg`, `buttons/button_face.jpg`,
+`toggles/toggle_switch.jpg`, `lights/led_elements.jpg`,
+`materials/panel_silver_2.jpg` e `materials/panel_silver_3.jpg`.
+
+**Referências de código a caminhos inexistentes:** nenhuma encontrada. Os
+quatro arquivos enumerados em `app/CMakeLists.txt` existem e correspondem aos
+recursos mapeados em `MxAssets.cpp`.
+
 ---
 
 ## 3. Skins and tokens
 
-A skin defines the *material*. The colour theme defines the *accents*.
+The skin defines the *material* and MaXXXtudio cool teal-blue accents.
 
 ```cpp
 struct MxSkin
 {
     // material (from the skin)
-    juce::Image capImage, panelTexture;
-    juce::Colour ringTop, ringBottom;      // dark ring around the knob cap
+    juce::Image capImage, bezelImage, panelTexture, glassTexture;
+    juce::Colour ringTop, ringBottom;      // metal ring around the knob cap
     juce::Colour rimDark, rimLight;        // 1px edge of the cap
     juce::Colour tickColour, indicatorColour, trackDim;
     juce::Colour panelTop, panelBottom, panelBorder;
-    float        textureOpacity;           // SILVER ~0.10-0.15, DARK ~0.15-0.25
+    juce::Colour textPrimary, textSecondary;
+    juce::Colour panelTint, panelGradientTop, panelGradientBottom;
+    juce::Colour windowTextureTint;
+    float        textureOpacity;           // 1.0 for full-opacity panel texture
 
-    // accents (filled from the current colour theme)
+    // MaXXXtudio cool teal-blue accents
     juce::Colour accentStart, accentEnd, accentGlow;
 };
 ```
 
 Rules:
 
-- Two skins exist: **SILVER** (light brushed aluminium) and **DARK**
-  (charcoal brushed metal).
-- Indicator: dark on SILVER, light on DARK. Ticks: dark grey on SILVER,
-  light grey at low opacity on DARK.
-- Metal texture is neutral. Theme colour appears only in accents: value arc,
-  LEDs, selection ring, glass-display curves, selected buttons.
-- Any new colour need means **adding a token to `MxSkin`**, never a literal in
-  a plugin.
+- **SILVER** (brushed aluminum) is the only MxUi material and its primary
+  visual theme.
+- Material colours are defined centrally by `MxSkin`; components use its
+  surface, text and MaXXXtudio teal-blue accent tokens.
+- The indicator and ticks use dark, high-contrast neutral colors on silver.
+- Metal texture is neutral. Teal-blue accents are used by value arcs, LEDs,
+  buttons and glass-display content.
+- Any new colour need belongs in `MxSkin`, never as a literal in a plugin.
+
+### 3.1 Primary MxUi theme
+
+MxUi uses the silver material and MaXXXtudio teal-blue accents by default and
+exclusively. Application accent palette preferences do not change this shared
+plugin visual identity.
+
+MxUi components read the current silver skin when constructed. Skin changes
+notify components to refresh cached artwork. Do not assign per-component
+skins in plugin editors:
+
+```cpp
+const auto skin = mx::MxSkin::current (256, 256, getDesktopScaleFactor());
+```
+
+`MxSkinManager::notifyThemeChanged()` refreshes cached MxUi artwork.
 
 ---
 
@@ -94,7 +146,7 @@ Rules:
 
 | Component | Purpose | Sizes / notes |
 |---|---|---|
-| `MxKnob` | Rotary parameter control with label and value field | `KnobSize::S / M / L` (enum, never pixels) |
+| `MxKnob` | Rotary parameter control with label and value field | Layered fixed bezel/face, dynamic full-range accent arc and indicator; `S / M / L` |
 | `MxPanel` | Card with title, subtitle and content area | Owns the cached background |
 | `MxToggle` | On/off parameter | LED halo when on |
 | `MxButton` | Action button (TAP TEMPO, RESET...) | Bevel + glow dot |
@@ -106,44 +158,51 @@ Rules:
 If a plugin needs a component that does not exist, **stop and add it to MxUi
 first**, then use it. Never create a plugin-specific control.
 
+`MxKnob` value formats include `number`, `percent` (parameter values already
+expressed as 0-100), `normalizedPercent` (0-1), `decibels`, `milliseconds`,
+`hertz` (Hz below 1 kHz, kHz above), and `bpm`.
+
 ### 4.1 Knob anatomy
 
-`R` = total knob radius. Draw in this order:
+`R` = outer bezel radius. The bezel and radial steel face stay fixed; the
+indicator and value arc respond to the parameter. The layers are:
 
 | # | Layer | Spec |
 |---|---|---|
-| 1 | Drop shadow | black 35%, offset `0.04R` down, blur `0.12R` (cached) |
-| 2 | Dark ring | from `0.85R` to `1.0R`, vertical gradient `ringTop -> ringBottom`, 1px light line on top |
-| 3 | Cap image | `capImage` clipped to an ellipse of radius `0.82R`. **Fixed, never rotated** |
-| 4 | Cap rim | 1px `rimDark` + 1px `rimLight`, 1px lower |
-| 5 | Indicator | 2px line from centre to `0.7R`. **The only rotating element** |
-| 6 | Scale ticks | 11 ticks from `1.08R` to `1.22R`, 270 degree arc, 1.5px |
-| 7 | Selected state | 2px ring at `1.08R` in `accentStart` + `0.1R` halo (cached) |
+| 1 | Drop shadow | Cached; black 35%, offset `0.04R` down, blur `0.12R` |
+| 2 | Machined bezel | `bezelImage`, cropped to its circular bounds. **Fixed, never rotated** |
+| 3 | Radial steel face | `capImage` clipped inside the bezel. **Fixed, never rotated** |
+| 4 | Value track | Full-circle dim track with a teal-blue active arc and cached glow |
+| 5 | Indicator | JUCE-drawn line on the face, coloured by `indicatorColour` |
+| 6 | Scale ticks | 11 JUCE-drawn ticks from `1.08R` to `1.22R` |
 
-**Value arc:** full track in `trackDim`, active arc with gradient
-`accentStart -> accentEnd`, glow cached and regenerated **only when the value
-changes** (not on every repaint).
+Dragging uses a 400-pixel full-range sensitivity with velocity acceleration
+disabled for precise adjustment.
+The indicator position must use `slider.valueToProportionOfLength()` rather
+than the raw parameter value, because APVTS ranges are not necessarily 0-1.
 
-Small knobs (`S`): if the cap loses detail when scaled down, use a simplified
-`capImageSmall` (less texture, more contrast) instead of shrinking the large one.
+The development gallery accepts `--knob-debug` to render one medium knob at
+4x resolution and write `knob_debug.png` in the working directory.
 
 ### 4.2 Panel
 
-- Vertical gradient `panelTop -> panelBottom`.
-- `panelTexture` tiled at `textureOpacity`.
-- 1px light border on top, 1px dark border on bottom, inner shadow.
+- Silver panel surface with the original 1024px `panelTexture` tiled 1:1 at
+  100% opacity, then a cool tint and white 8% -> black 5% gradient overlay.
+- The showcase window uses the same tile darkened to 70%; cards remain brighter.
+- JUCE-drawn borders and inner shadow.
+- 1px highlight on top, shadowed border on bottom, inner shadow.
 - The whole background is rendered into a `juce::Image` in `resized()`.
 
 ### 4.3 Toggle, button, meter
 
-- Toggle off: flat grey, no halo. On: gradient + cached halo.
-- Button: vertical gradient, bevel, small luminous dot when active.
+- Toggle and button are JUCE-drawn with the shared teal-blue accent and cached halo.
+- The supplied toggle/button images are not used until corrected assets arrive.
 - Meter: small segments, inset dark background, repaint only the meter region.
 
 ### 4.4 Glass display
 
-Dark background with a faint grid, a subtle white gradient (about 5%) at the
-top as glass reflection, an inset frame. Content is plugged in by callback:
+Smoked-glass asset background with a faint teal-blue grid, a subtle white
+reflection and a JUCE-drawn inset frame. Content is plugged in by callback:
 
 ```cpp
 glass.setContentPainter ([this] (juce::Graphics& g, juce::Rectangle<float> area)
@@ -159,13 +218,15 @@ frequency response; modulation -> LFO shape; dynamics -> transfer curve.
 
 ## 5. Performance rules
 
-- No blur, shadow or gradient *generation* inside `paint()`. Generate once,
-  cache in `juce::Image`, draw with `drawImageAt` / `drawImage`.
+- Shadows and glows are prepared in cached `juce::Image` objects, not blurred
+  during each repaint. The glass display caches its static frame, grid and
+  reflection; its client callback draws the changing content.
 - Cache images per final size **and display scale factor** (HiDPI) in `MxAssets`.
   Never resample a 1024px image every frame.
-- Use `setBufferedToImage (true)` on panels with static content.
-- Timers: meters and animated displays at 30 Hz, repaint only their own region.
-- Glow caches are invalidated only on value, size, skin or theme change.
+- `MxPanel` and `MxGlassDisplay` rebuild static background images on resize or
+  skin change. Knob repaints update the indicator and value field.
+- Animated display content should repaint only its own region; add a timer only
+  when the plugin's display actually needs animation.
 
 ---
 
@@ -176,85 +237,49 @@ frequency response; modulation -> LFO shape; dynamics -> transfer curve.
 1. List every parameter (ID, type, range) and group them into panels.
 2. Pick a knob size per parameter (`S`, `M`, `L`).
 3. Decide whether the plugin gets an `MxGlassDisplay` and what it shows.
-4. Build the editor with MxUi components only.
-5. Compile, run in the host, test both skins and at least two colour themes.
-6. Test at 100% and 200% display scaling.
-7. Commit on its own.
+4. Give native plugin editors a fixed size and disable resizing with
+   `setResizable (false, false)`.
+5. Build the editor with MxUi components only.
+6. Compile, run in the host, and verify the silver material with active theme tokens.
+7. Test at 100% and 200% display scaling.
+8. Commit on its own.
 
-### 6.2 Example editor (target API)
+### 6.2 Example editor setup
 
 ```cpp
-class DelayMasterEditor : public juce::AudioProcessorEditor
+// Construct controls from the processor's APVTS; MxUi uses silver aluminum.
+timePanel.addAndMakeVisible (leftTime);
+timePanel.addAndMakeVisible (dualTime);
+timePanel.addAndMakeVisible (mode);
+addAndMakeVisible (timePanel);
+
+mode.addItem ("Milliseconds", 1);
+mode.attachTo (apvts, "timeMode");
+addAndMakeVisible (display);
+
+display.setContentPainter ([] (
+    juce::Graphics& g, juce::Rectangle<float> area)
 {
-public:
-    explicit DelayMasterEditor (DelayMasterProcessor& p)
-        : juce::AudioProcessorEditor (p), processor (p)
-    {
-        setLookAndFeel (&laf);
-
-        for (auto* c : { &timePanel, &repeatsPanel, &outputPanel })
-            addAndMakeVisible (c);
-
-        timePanel.add (leftTime);
-        timePanel.add (rightTime);
-        repeatsPanel.add (feedback);
-        repeatsPanel.add (dualTime);
-        outputPanel.add (wetDry);
-        outputPanel.add (meter);
-
-        setSize (1060, 640);
-    }
-
-    ~DelayMasterEditor() override { setLookAndFeel (nullptr); }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (mx::Layout::margin);
-
-        juce::Grid grid;
-        using Track = juce::Grid::TrackInfo;
-        using Fr    = juce::Grid::Fr;
-        grid.templateColumns = { Track (Fr (3)), Track (Fr (2)), Track (Fr (2)) };
-        grid.templateRows    = { Track (Fr (1)) };
-        grid.columnGap = juce::Grid::Px (mx::Layout::gap);
-        grid.items = { juce::GridItem (timePanel),
-                       juce::GridItem (repeatsPanel),
-                       juce::GridItem (outputPanel) };
-        grid.performLayout (area);
-
-        // Inside a panel, controls are laid out in panel.contentArea()
-        timePanel.layoutKnobsInRow();   // or manual layout with contentArea()
-    }
-
-private:
-    DelayMasterProcessor& processor;
-    mx::LookAndFeel laf;
-
-    mx::Panel timePanel    { "TIME",    "FREE, HOST OR TEMPO GRID" };
-    mx::Panel repeatsPanel { "REPEATS", "FEEDBACK AND STEREO" };
-    mx::Panel outputPanel  { "OUTPUT",  "LEVEL AND STEREO METER" };
-
-    mx::Knob   leftTime  { processor.apvts, "leftTime",  "LEFT TIME",  mx::KnobSize::M, mx::Format::milliseconds };
-    mx::Knob   rightTime { processor.apvts, "rightTime", "RIGHT TIME", mx::KnobSize::M, mx::Format::milliseconds };
-    mx::Knob   feedback  { processor.apvts, "feedback",  "FEEDBACK",   mx::KnobSize::L, mx::Format::percent };
-    mx::Toggle dualTime  { processor.apvts, "dualTime",  "DUAL TIME" };
-    mx::Knob   wetDry    { processor.apvts, "wetDry",    "WET / DRY",  mx::KnobSize::M, mx::Format::percent };
-    mx::Meter  meter     { processor.getLevelSource() };
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DelayMasterEditor)
-};
+    // Resolve accents at paint time so the visualization follows theme changes.
+    g.setColour (mx::MxSkin::current().accentStart);
+    g.drawLine (area.getX(), area.getCentreY(), area.getRight(), area.getCentreY());
+});
 ```
 
-`MxKnob`, `MxToggle` and `MxComboBox` create their own
-`AudioProcessorValueTreeState` attachments, labels and value fields. Do not
-create attachments manually in the editor.
+Construct parameter controls with the processor's APVTS, for example:
+`MxKnob (apvts, "leftTime", "LEFT TIME", KnobSize::M, ValueFormat::milliseconds)`,
+`MxToggle (apvts, "dualTime", "DUAL TIME")`, and
+`MxComboBox ("TIME MODE")`.
+
+`MxKnob` and `MxToggle` create their own APVTS attachments. `MxComboBox::attachTo`
+creates a choice attachment. `MxPanel` lays out children added with
+`addAndMakeVisible`; `getContentBounds()` returns the area below its header.
+`MxKnob` owns its label and value field.
 
 ### 6.3 Layout conventions
 
-- Spacing comes from `mx::Layout` constants (margin, gap, panel padding). No
-  magic numbers in plugin code.
-- Panels are arranged with `juce::Grid` or `juce::FlexBox`, never with absolute
-  pixel positions.
+- Arrange panels with `juce::Grid` or `juce::FlexBox`; `MxPanel` lays out its
+  own children with `juce::FlexBox`.
 - Panel title and subtitle are uppercase. Control labels uppercase, values in
   the mono font.
 - Keep related controls inside one panel. Typical order: input/time ->
@@ -282,11 +307,11 @@ Never migrate several plugins in one commit.
 For every plugin or component change:
 
 - [ ] Compiles on Windows and Linux presets
-- [ ] SILVER and DARK skins both look correct
-- [ ] At least two colour themes switch live without restart
+- [ ] Silver MxUi material uses the active theme tokens correctly
+- [ ] Skin changes refresh cached artwork and use the active theme tokens
 - [ ] Knobs readable at `S`, `M` and `L`
 - [ ] 100% and 200% display scale
-- [ ] Window resize does not stutter (no blur in `paint()`)
+- [ ] Layout and scale changes do not stutter (no blur in `paint()`)
 - [ ] Every previous feature still present and working
 - [ ] DSP, parameter IDs and saved state untouched
 
