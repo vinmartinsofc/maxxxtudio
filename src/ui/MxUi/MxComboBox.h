@@ -31,10 +31,14 @@ private:
     public:
         juce::Font getPopupMenuFont() override;
         juce::Font getComboBoxFont (juce::ComboBox&) override;
+        void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,
+                           int buttonX, int buttonY, int buttonWidth, int buttonHeight,
+                           juce::ComboBox&) override;
         void setSkin (const MxSkin&);
 
     private:
         void skinChanged() override;
+        MxSkin skin;
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;

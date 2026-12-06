@@ -5,6 +5,19 @@ namespace mx
 void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
                      const MxSkin& skin)
 {
+    drawMetalPlate (g, bounds, skin, skin.panelTexture);
+}
+
+void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
+                     const MxSkin& skin, const juce::Image& texture)
+{
+    drawMetalPlate (g, bounds, skin, texture, {});
+}
+
+void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
+                     const MxSkin& skin, const juce::Image& texture,
+                     juce::Point<int> textureAnchor)
+{
     const auto surfaceBounds = bounds.reduced (4.0f);
     if (surfaceBounds.isEmpty())
         return;
@@ -20,12 +33,21 @@ void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
         skin.panelGradientBottom, surfaceBounds.getX(), surfaceBounds.getBottom(), false));
     g.fillPath (surface);
 
-    if (skin.panelTexture.isValid())
+    if (texture.isValid())
     {
         juce::Graphics::ScopedSaveState saveState (g);
         g.reduceClipRegion (surface);
-        g.setTiledImageFill (skin.panelTexture, 0, 0, skin.textureOpacity);
+        g.setTiledImageFill (texture, textureAnchor.x, textureAnchor.y,
+                             skin.textureOpacity);
         g.fillRect (surfaceBounds);
+    }
+
+    if (skin.panelTint.getAlpha() > 0)
+    {
+        juce::Graphics::ScopedSaveState saveState (g);
+        g.reduceClipRegion (surface);
+        g.setColour (skin.panelTint);
+        g.fillPath (surface);
     }
 
     const juce::ColourGradient cornerGlow (

@@ -3,8 +3,12 @@
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxMeter.h"
+#include "MxMetalPlate.h"
 #include "MxPanel.h"
 #include "MxSkin.h"
+#include "MxTheme.h"
+#include "MxValueField.h"
+#include "Theme.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cmath>
@@ -12,6 +16,8 @@
 TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
 {
     const auto dark = mx::MxSkin::current (40, 40);
+    const auto& palette = mx::MxTheme::paletteFor (
+        mx::MxTheme::Variant::neutralStudioGraphite);
     const auto buttonFace = mx::MxAssets::getOriginalImage (mx::Asset::buttonFaceDark);
     const auto brightKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceBright);
     const auto darkKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobCapDark);
@@ -23,6 +29,7 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     REQUIRE_FALSE (dark.ledOffImage.isNull());
     REQUIRE_FALSE (dark.ledOnImage.isNull());
     REQUIRE_FALSE (dark.panelTexture.isNull());
+    REQUIRE_FALSE (dark.sectionTexture.isNull());
     CHECK (dark.capImage.getWidth() == 40);
     CHECK (dark.capImage.getPixelAt (0, 0).getAlpha() == 0);
     CHECK (dark.capImage.getPixelAt (20, 20).getAlpha() > 0);
@@ -50,6 +57,8 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
            < averageSaturation (darkKnobFace) * 0.5);
     CHECK (dark.panelTexture.getWidth() == 1024);
     CHECK (dark.panelTexture.getHeight() == 1024);
+    CHECK (dark.sectionTexture.getWidth() == 1024);
+    CHECK (dark.sectionTexture.getHeight() == 1024);
     CHECK (buttonFace.getPixelAt (0, 0).getAlpha() == 0);
     CHECK (buttonFace.getPixelAt (0, buttonFace.getHeight() / 2).getAlpha() == 0);
     CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2, 1).getBrightness() < 0.5f);
@@ -57,31 +66,87 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
                                   buttonFace.getHeight() - 2).getBrightness() < 0.5f);
     CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2,
                                   buttonFace.getHeight() / 2).getAlpha() == 255);
-    CHECK (dark.ledOnImage.getPixelAt (8, 8).getRed()
-           > dark.ledOnImage.getPixelAt (8, 8).getBlue());
     CHECK (dark.ringTop.getBrightness() > dark.ringBottom.getBrightness());
-    CHECK (dark.panelTop == juce::Colour (0xff15171a));
-    CHECK (dark.panelBorder == juce::Colour (0xff2a2d33));
+    CHECK (dark.panelTop == palette.bg_panel);
+    CHECK (dark.panelBorder == palette.pill_inactive_border);
     CHECK (dark.textureOpacity == 0.30f);
-    CHECK (dark.windowBackground == juce::Colour (0xff0a0b0d));
-    CHECK (dark.windowTextureTint == juce::Colours::white.withAlpha (0.05f));
-    CHECK (dark.panelGradientTop == juce::Colour (0xff17191c));
-    CHECK (dark.panelGradientBottom == juce::Colour (0xff121316));
-    CHECK (dark.plateTopHighlight == juce::Colours::white.withAlpha (0.12f));
-    CHECK (dark.plateBottomShadow == juce::Colours::black.withAlpha (0.50f));
-    CHECK (dark.plateCornerGlow == juce::Colours::white.withAlpha (0.04f));
-    CHECK (dark.indicatorColour == juce::Colour (0xffffb36b));
-    CHECK (dark.capRimTop == juce::Colours::white.withAlpha (0.55f));
-    CHECK (dark.capRimBottom == juce::Colours::white.withAlpha (0.08f));
-    CHECK (dark.trackDim == juce::Colour (0xff3a1d18));
-    CHECK (dark.accentStart == juce::Colour (0xffffb36b));
-    CHECK (dark.accentEnd == juce::Colour (0xffe0482a));
-    CHECK (dark.actionBorderTop == juce::Colour (0xffb8bcc2).withAlpha (0.70f));
-    CHECK (dark.actionBorderBottom == juce::Colour (0xffb8bcc2).withAlpha (0.25f));
-    CHECK (dark.meterSegmentOff == juce::Colour (0xff1f2024));
+    CHECK (dark.windowBackground == palette.bg_canvas);
+    CHECK (dark.windowTextureTint == palette.text_secondary.withAlpha (0.05f));
+    CHECK (dark.panelGradientTop == palette.bg_panel);
+    CHECK (dark.panelGradientBottom == palette.bg_panel);
+    CHECK (dark.plateTopHighlight == palette.pill_inactive_fg.withAlpha (0.12f));
+    CHECK (dark.plateBottomShadow == palette.bg_canvas.withAlpha (0.5f));
+    CHECK (dark.indicatorColour == palette.accent_neutral);
+    CHECK (dark.capRimTop == palette.pill_active_fg.withAlpha (0.55f));
+    CHECK (dark.capRimBottom == palette.pill_active_fg.withAlpha (0.08f));
+    CHECK (dark.pillInactiveBg == palette.pill_inactive_bg);
+    CHECK (dark.accentStart == palette.accent_neutral);
+    CHECK (dark.accentEnd == palette.accent_neutral);
+    CHECK (dark.actionBorderTop == palette.pill_inactive_fg.withAlpha (0.70f));
+    CHECK (dark.actionBorderBottom == palette.pill_inactive_fg.withAlpha (0.25f));
+    CHECK (dark.meterGreen == mx::MxTheme::meter_green);
+    CHECK (dark.meterYellow == mx::MxTheme::meter_yellow);
+    CHECK (dark.meterRed == mx::MxTheme::meter_red);
+    CHECK (dark.meterSegmentOff == palette.pill_inactive_bg);
     CHECK (dark.panelTop == dark.panelBottom);
-    CHECK (dark.accentStart.getRed() > dark.accentStart.getBlue());
     CHECK (dark.accentGlow.getAlpha() > 0);
+}
+
+TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[mx-ui]")
+{
+    const auto& graphite = mx::MxTheme::paletteFor (
+        mx::MxTheme::Variant::neutralStudioGraphite);
+    const auto& warmAsh = mx::MxTheme::paletteFor (
+        mx::MxTheme::Variant::darkTitaniumWarmAsh);
+    CHECK (graphite.bg_canvas == juce::Colour (0xff0c0c0e));
+    CHECK (graphite.bg_panel == juce::Colour (0xff151518));
+    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1f1f24));
+    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2e2e36));
+    CHECK (graphite.pill_inactive_border == juce::Colour (0xff2b2b32));
+    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffececef));
+    CHECK (graphite.pill_active_bg == juce::Colour (0xff2e2e36));
+    CHECK (graphite.pill_active_border == juce::Colour (0xff5a5a66));
+    CHECK (graphite.pill_active_fg == juce::Colour (0xffffffff));
+    CHECK (graphite.accent_neutral == juce::Colour (0xffd4d4dc));
+    CHECK (graphite.text_secondary == juce::Colour (0xff858592));
+    CHECK (warmAsh.bg_canvas == juce::Colour (0xff100f0e));
+    CHECK (warmAsh.bg_panel == juce::Colour (0xff181716));
+    CHECK (warmAsh.pill_inactive_bg == juce::Colour (0xff232220));
+    CHECK (warmAsh.bg_surface_hover == juce::Colour (0xff33312e));
+    CHECK (warmAsh.pill_inactive_border == juce::Colour (0xff312f2c));
+    CHECK (warmAsh.pill_inactive_fg == juce::Colour (0xffeae7e1));
+    CHECK (warmAsh.pill_active_bg == juce::Colour (0xff33312e));
+    CHECK (warmAsh.pill_active_border == juce::Colour (0xff6e6a63));
+    CHECK (warmAsh.pill_active_fg == juce::Colour (0xfff5f3ef));
+    CHECK (warmAsh.accent_neutral == juce::Colour (0xffc8c3b8));
+    CHECK (warmAsh.text_secondary == juce::Colour (0xff8c877e));
+
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+    const auto graphiteSkin = mx::MxSkin::current();
+    CHECK (graphiteSkin.panelTint.getAlpha() == 0);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
+    const auto warmSkin = mx::MxSkin::current();
+    CHECK (warmSkin.panelTint == mx::MxTheme::warmTint (warmAsh));
+    CHECK (warmSkin.capTint == mx::MxTheme::warmTint (warmAsh));
+    theme::ThemeColors::setVariant (originalVariant);
+}
+
+TEST_CASE ("MxValueField transparent labels have no box", "[mx-ui]")
+{
+    mx::MxValueField label ("TEXT LABEL");
+    label.setTransparentBackground (true);
+    label.setSize (120, 24);
+
+    const auto background = juce::Colour (0xff123456);
+    juce::Image image (juce::Image::ARGB, 120, 24, true);
+    {
+        juce::Graphics graphics (image);
+        graphics.fillAll (background);
+        label.paint (graphics);
+    }
+
+    CHECK (image.getPixelAt (5, 12) == background);
 }
 
 TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
@@ -162,6 +227,72 @@ TEST_CASE ("MxPanel lays out visible controls below its header", "[mx-ui]")
     CHECK (contentBounds.contains (first.getBounds()));
     CHECK (contentBounds.contains (second.getBounds()));
     CHECK (first.getX() < second.getX());
+}
+
+TEST_CASE ("MxPanel texture follows the shared root origin and refreshes its cache",
+           "[mx-ui]")
+{
+    juce::Component showcase;
+    showcase.setSize (320, 520);
+
+    mx::MxPanel first ({});
+    mx::MxPanel second ({});
+    mx::MxPanel third ({});
+    showcase.addAndMakeVisible (first);
+    showcase.addAndMakeVisible (second);
+    showcase.addAndMakeVisible (third);
+
+    const auto skin = mx::MxSkin::current();
+    const auto renderPanel = [] (mx::MxPanel& panel)
+    {
+        juce::Image image (juce::Image::ARGB, panel.getWidth(), panel.getHeight(), true);
+        juce::Graphics g (image);
+        panel.paintEntireComponent (g, false);
+        return image;
+    };
+    const auto renderExpected = [&] (int width, int height, juce::Point<int> position)
+    {
+        juce::Image image (juce::Image::ARGB, width, height, true);
+        juce::Graphics g (image);
+        mx::drawMetalPlate (g, juce::Rectangle<float> (0.0f, 0.0f,
+                                                        static_cast<float> (width),
+                                                        static_cast<float> (height)),
+                            skin, skin.sectionTexture, { -position.x, -position.y });
+        return image;
+    };
+    const auto imagesMatch = [] (const juce::Image& actual, const juce::Image& expected)
+    {
+        if (actual.getWidth() != expected.getWidth()
+            || actual.getHeight() != expected.getHeight())
+            return false;
+
+        for (int y = 12; y < actual.getHeight() - 12; ++y)
+            for (int x = 12; x < actual.getWidth() - 12; ++x)
+                if (actual.getPixelAt (x, y) != expected.getPixelAt (x, y))
+                    return false;
+        return true;
+    };
+
+    first.setBounds (16, 16, 240, 120);
+    second.setBounds (16, 140, 240, 120);
+    third.setBounds (16, 264, 240, 120);
+    CHECK (imagesMatch (renderPanel (first), renderExpected (240, 120, { 16, 16 })));
+    CHECK (imagesMatch (renderPanel (second), renderExpected (240, 120, { 16, 140 })));
+    CHECK (imagesMatch (renderPanel (third), renderExpected (240, 120, { 16, 264 })));
+
+    const auto beforeMove = renderPanel (second);
+    second.setTopLeftPosition (36, 156);
+    const auto afterMove = renderPanel (second);
+    CHECK_FALSE (imagesMatch (beforeMove, afterMove));
+    CHECK (imagesMatch (afterMove, renderExpected (240, 120, { 36, 156 })));
+
+    showcase.setSize (360, 620);
+    first.setBounds (24, 20, 280, 132);
+    second.setBounds (24, 156, 280, 132);
+    third.setBounds (24, 292, 280, 132);
+    CHECK (imagesMatch (renderPanel (first), renderExpected (280, 132, { 24, 20 })));
+    CHECK (imagesMatch (renderPanel (second), renderExpected (280, 132, { 24, 156 })));
+    CHECK (imagesMatch (renderPanel (third), renderExpected (280, 132, { 24, 292 })));
 }
 
 TEST_CASE ("MxComboBox keeps its popup anchor compact inside a tall panel", "[mx-ui]")

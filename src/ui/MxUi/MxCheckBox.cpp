@@ -52,35 +52,41 @@ void MxCheckBox::paint (juce::Graphics& g)
     g.setFont (Fonts::label (12.0f));
     const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
         g.getCurrentFont(), label);
-    const auto pairWidth = 17 + textWidth;
+    constexpr int boxSize = 14;
+    constexpr int labelGap = 6;
+    const auto pairWidth = boxSize + labelGap + textWidth;
     const auto pairX = juce::jmax (0, (getWidth() - pairWidth) / 2);
-    const auto ledBounds = juce::Rectangle<float> (
-        static_cast<float> (pairX), centreY - 5.0f, 10.0f, 10.0f);
+    const juce::Rectangle<float> boxBounds (
+        static_cast<float> (pairX), centreY - boxSize * 0.5f,
+        static_cast<float> (boxSize), static_cast<float> (boxSize));
     const auto isOn = button.getToggleState();
 
     if (isOn && glowCache.isValid())
-        g.drawImageAt (glowCache, pairX - 9, juce::roundToInt (centreY - 14.0f));
+        g.drawImageAt (glowCache, pairX - 7, juce::roundToInt (centreY - 14.0f));
 
-    const auto& ledImage = isOn ? skin.ledOnImage : skin.ledOffImage;
-    if (ledImage.isValid())
+    const auto fill = isOn ? skin.accentStart
+        : button.isMouseOverOrDragging() || button.isDown()
+            ? skin.bgSurfaceHover : skin.pillInactiveBg;
+    g.setColour (fill);
+    g.fillRoundedRectangle (boxBounds, 2.0f);
+
+    g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
+    g.drawRoundedRectangle (boxBounds.reduced (0.5f), 2.0f, 1.0f);
+
+    if (isOn)
     {
-        juce::Graphics::ScopedSaveState saveState (g);
-        juce::Path ledClip;
-        ledClip.addEllipse (ledBounds);
-        g.reduceClipRegion (ledClip);
-        g.drawImage (ledImage, ledBounds);
-    }
-    else
-    {
-        g.setColour (isOn ? skin.accentStart : skin.accentStart.darker (0.65f));
-        g.fillEllipse (ledBounds);
+        juce::Path tick;
+        tick.startNewSubPath (boxBounds.getX() + 3.2f, boxBounds.getCentreY());
+        tick.lineTo (boxBounds.getX() + 5.8f, boxBounds.getCentreY() + 2.7f);
+        tick.lineTo (boxBounds.getRight() - 2.8f, boxBounds.getY() + 3.2f);
+        g.setColour (skin.pillActiveBg);
+        g.strokePath (tick, juce::PathStrokeType (
+            1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    g.setColour (skin.rimDark);
-    g.drawEllipse (ledBounds, 1.0f);
-    g.setColour (skin.textPrimary);
-    g.drawText (label, pairX + 17, 0,
-                juce::jmax (0, getWidth() - pairX - 17), getHeight(),
+    g.setColour (skin.textSecondary);
+    g.drawText (label, pairX + boxSize + labelGap, 0,
+                juce::jmax (0, getWidth() - pairX - boxSize - labelGap), getHeight(),
                 juce::Justification::centredLeft, true);
 }
 
@@ -99,8 +105,9 @@ void MxCheckBox::rebuildGlowCache()
 
     juce::Graphics g (glowCache);
     g.addTransform (juce::AffineTransform::scale (scale));
-    juce::Path led;
-    led.addEllipse (9.0f, 9.0f, 10.0f, 10.0f);
-    juce::DropShadow (skin.accentGlow, 7, { 0, 0 }).drawForPath (g, led);
+    juce::Path box;
+    box.addRoundedRectangle (7.0f, 7.0f, 14.0f, 14.0f, 2.0f);
+    juce::DropShadow (skin.accentGlow.withAlpha (0.25f), 5, { 0, 0 })
+        .drawForPath (g, box);
 }
 }

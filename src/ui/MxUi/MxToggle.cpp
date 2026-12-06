@@ -66,13 +66,15 @@ void MxToggle::paint (juce::Graphics& g)
     const auto isOn = button.getToggleState();
     const auto trackBounds = getTrackBounds();
     const auto pairX = juce::roundToInt (trackBounds.getX());
+    const auto isHovering = button.isMouseOverOrDragging() || button.isDown();
 
     if (isOn && glowCache.isValid())
         g.drawImage (glowCache, glowBounds);
 
-    g.setColour (isOn ? skin.trackDim : skin.ringOuterBottom);
+    g.setColour (isHovering ? skin.bgSurfaceHover
+                            : isOn ? skin.pillActiveBg : skin.pillInactiveBg);
     g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
-    g.setColour (isOn ? skin.accentStart : skin.panelBorder);
+    g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
     g.drawRoundedRectangle (trackBounds.reduced (0.5f),
                             trackBounds.getHeight() * 0.5f - 0.5f, 1.0f);
 
@@ -83,16 +85,17 @@ void MxToggle::paint (juce::Graphics& g)
     const juce::Rectangle<float> thumbBounds (
         thumbX, centreY - thumbSize * 0.5f, thumbSize, thumbSize);
     g.setGradientFill (juce::ColourGradient (
-        skin.ringTop, thumbBounds.getCentreX(), thumbBounds.getY(),
-        skin.ringBottom, thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
+        isOn ? skin.pillActiveFg : skin.pillInactiveFg,
+        thumbBounds.getCentreX(), thumbBounds.getY(),
+        skin.pillInactiveBorder, thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
     g.fillEllipse (thumbBounds);
-    g.setColour (skin.rimDark);
+    g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
     g.drawEllipse (thumbBounds, 1.0f);
-    g.setColour (skin.rimLight);
+    g.setColour (skin.textSecondary.withAlpha (0.55f));
     g.drawLine (thumbBounds.getX() + 2.0f, thumbBounds.getY() + 1.0f,
                 thumbBounds.getRight() - 2.0f, thumbBounds.getY() + 1.0f, 1.0f);
 
-    g.setColour (skin.textPrimary);
+    g.setColour (isOn ? skin.pillActiveFg : skin.pillInactiveFg);
     g.drawText (label, pairX + juce::roundToInt (trackBounds.getWidth()) + labelGap, 0,
                 juce::jmax (0, getWidth() - pairX
                               - juce::roundToInt (trackBounds.getWidth()) - labelGap), getHeight(),

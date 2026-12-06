@@ -11,7 +11,7 @@ MxValueField::MxValueField (const juce::String& text)
 {
     setEditable (false, false, false);
     setJustificationType (juce::Justification::centred);
-    setFont (Fonts::mono (12.0f));
+    setFont (Fonts::mono (11.0f));
     setBorderSize (juce::BorderSize<int> (1));
     updateColours();
     MxSkinManager::getInstance().addChangeListener (this);
@@ -28,24 +28,27 @@ void MxValueField::paint (juce::Graphics& g)
     fieldBounds = fieldBounds.withSizeKeepingCentre (
         fieldBounds.getWidth(), juce::jmin (22.0f, fieldBounds.getHeight()));
 
-    g.setColour (skin.valueFieldBackground);
-    g.fillRoundedRectangle (fieldBounds, 3.0f);
+    if (! transparentBackground)
+    {
+        g.setColour (skin.valueFieldBackground);
+        g.fillRoundedRectangle (fieldBounds, 3.0f);
 
-    g.setColour (skin.valueFieldBorderDark);
-    g.drawLine (fieldBounds.getX() + 3.0f, fieldBounds.getY() + 0.5f,
-                fieldBounds.getRight() - 3.0f, fieldBounds.getY() + 0.5f, 1.0f);
-    g.drawLine (fieldBounds.getX() + 0.5f, fieldBounds.getY() + 3.0f,
-                fieldBounds.getX() + 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
+        g.setColour (skin.valueFieldBorderDark);
+        g.drawLine (fieldBounds.getX() + 3.0f, fieldBounds.getY() + 0.5f,
+                    fieldBounds.getRight() - 3.0f, fieldBounds.getY() + 0.5f, 1.0f);
+        g.drawLine (fieldBounds.getX() + 0.5f, fieldBounds.getY() + 3.0f,
+                    fieldBounds.getX() + 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
 
-    g.setColour (skin.valueFieldBorderLight);
-    g.drawLine (fieldBounds.getX() + 3.0f, fieldBounds.getBottom() - 0.5f,
-                fieldBounds.getRight() - 3.0f, fieldBounds.getBottom() - 0.5f, 1.0f);
-    g.drawLine (fieldBounds.getRight() - 0.5f, fieldBounds.getY() + 3.0f,
-                fieldBounds.getRight() - 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
+        g.setColour (skin.valueFieldBorderLight);
+        g.drawLine (fieldBounds.getX() + 3.0f, fieldBounds.getBottom() - 0.5f,
+                    fieldBounds.getRight() - 3.0f, fieldBounds.getBottom() - 0.5f, 1.0f);
+        g.drawLine (fieldBounds.getRight() - 0.5f, fieldBounds.getY() + 3.0f,
+                    fieldBounds.getRight() - 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
+    }
 
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (Fonts::mono (11.0f));
-    g.drawText (getText(), fieldBounds, juce::Justification::centred, true);
+    g.setFont (getFont());
+    g.drawText (getText(), fieldBounds, getJustificationType(), true);
 }
 
 void MxValueField::setSkin (MxSkin newSkin)
@@ -85,7 +88,7 @@ void MxValueField::updateColours()
 {
     const auto background = transparentBackground
         ? juce::Colours::transparentBlack
-        : accentBackground ? skin.accentStart : skin.panelBottom.darker (0.18f);
+        : accentBackground ? skin.accentStart : skin.pillInactiveBg;
     setColour (juce::Label::backgroundColourId, background);
     setColour (juce::Label::outlineColourId,
         transparentBackground || accentBackground

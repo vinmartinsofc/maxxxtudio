@@ -19,17 +19,26 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void moved() override;
+    void parentHierarchyChanged() override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    void drawBackground (juce::Graphics&, juce::Rectangle<float>) const;
-    void rebuildBackground();
+    void drawBackground (juce::Graphics&, juce::Rectangle<float>,
+                         juce::Point<int> textureAnchor) const;
+    juce::Point<int> getTextureOriginInRoot() const;
+    bool rebuildBackground (bool force = false);
     void layoutChildren();
 
     juce::String title;
     juce::String subtitle;
     MxSkin skin;
     juce::Image backgroundCache;
+    juce::Point<int> cachedTextureOrigin;
+    int cachedWidth = 0;
+    int cachedHeight = 0;
+    float cachedScaleFactor = 0.0f;
+    bool backgroundCacheKeyValid = false;
     std::vector<juce::Component::SafePointer<juce::Component>> contentChildren;
 };
 }

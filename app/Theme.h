@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Fonts.h"
+#include "MxTheme.h"
 #include <juce_graphics/juce_graphics.h>
 #include <algorithm>
 #include <array>
@@ -15,50 +16,9 @@ inline juce::String ui (const char* utf8) { return juce::String::fromUTF8 (utf8)
 
 struct ThemeColors final
 {
-    enum class Variant
-    {
-        neutralStudioGraphite,
-        darkTitaniumWarmAsh,
-        darkTitaniumAsh = darkTitaniumWarmAsh
-    };
-
-    struct Palette
-    {
-        juce::Colour bg_canvas;
-        juce::Colour bg_panel;
-        juce::Colour pill_inactive_bg;
-        juce::Colour bg_surface_hover;
-        juce::Colour pill_inactive_border;
-        juce::Colour pill_inactive_fg;
-        juce::Colour pill_active_bg;
-        juce::Colour pill_active_border;
-        juce::Colour pill_active_fg;
-        juce::Colour accent_neutral;
-        juce::Colour accent_mxui;
-        juce::Colour text_secondary;
-    };
-
-    inline static const std::array<Palette, 2> palettes {{
-        {
-            juce::Colour (0xff0c0c0e), juce::Colour (0xff151518),
-            juce::Colour (0xff1f1f24), juce::Colour (0xff2e2e36),
-            juce::Colour (0xff2b2b32),
-            juce::Colour (0xffececef), juce::Colour (0xff2e2e36),
-            juce::Colour (0xff5a5a66), juce::Colour (0xffffffff),
-            juce::Colour (0xffd4d4dc), juce::Colour (0xffffb36b),
-            juce::Colour (0xff858592)
-        },
-        {
-            juce::Colour (0xff100f0e), juce::Colour (0xff181716),
-            juce::Colour (0xff232220), juce::Colour (0xff33312e),
-            juce::Colour (0xff312f2c),
-            juce::Colour (0xffeae7e1), juce::Colour (0xff33312e),
-            juce::Colour (0xff6e6a63), juce::Colour (0xfff5f3ef),
-            juce::Colour (0xffc8c3b8), juce::Colour (0xffffb36b),
-            juce::Colour (0xff8c877e)
-        }
-    }};
-
+    using Variant = mx::MxTheme::Variant;
+    using Palette = mx::MxTheme::Palette;
+    inline static const auto& palettes = mx::MxTheme::palettes;
     inline static Variant activeVariant = Variant::neutralStudioGraphite;
     inline static juce::Colour bg_canvas = palettes[0].bg_canvas;
     inline static juce::Colour bg_panel = palettes[0].bg_panel;
@@ -70,7 +30,6 @@ struct ThemeColors final
     inline static juce::Colour pill_active_border = palettes[0].pill_active_border;
     inline static juce::Colour pill_active_fg = palettes[0].pill_active_fg;
     inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
-    inline static juce::Colour accent_mxui = palettes[0].accent_mxui;
     inline static juce::Colour text_secondary = palettes[0].text_secondary;
 
     inline static juce::Colour bg_surface = pill_inactive_bg;
@@ -79,11 +38,11 @@ struct ThemeColors final
     inline static juce::Colour border_active = pill_active_border;
     inline static juce::Colour text_primary = pill_inactive_fg;
 
-    inline static const juce::Colour transport_play   { 0xff34d399 };
-    inline static const juce::Colour transport_record { 0xffef4444 };
+    inline static const juce::Colour transport_play = mx::MxTheme::meter_green;
+    inline static const juce::Colour transport_record = mx::MxTheme::meter_red;
     inline static const juce::Colour mute             { 0xffd97706 };
     inline static const juce::Colour solo             { 0xff38bdf8 };
-    inline static const juce::Colour meter_yellow     { 0xfffacc15 };
+    inline static const juce::Colour meter_yellow = mx::MxTheme::meter_yellow;
     inline static const juce::Colour scale_highlight  { 0xff8279a8 };
     inline static const juce::Colour transparent      { 0x00000000 };
 
@@ -148,7 +107,6 @@ struct ThemeColors final
         pill_active_border = palette.pill_active_border;
         pill_active_fg = palette.pill_active_fg;
         accent_neutral = palette.accent_neutral;
-        accent_mxui = palette.accent_mxui;
         text_secondary = palette.text_secondary;
         bg_surface = pill_inactive_bg;
         bg_surface_active = pill_active_bg;
@@ -179,7 +137,7 @@ struct ThemeColors final
     static juce::Colour workAlternate() { return bg_surface; }
     static juce::Colour control()       { return bg_surface; }
     static juce::Colour hover()         { return bg_surface_hover; }
-    static juce::Colour pressed()       { return bg_surface_hover.darker (0.12f); }
+    static juce::Colour pressed()       { return bg_surface_hover; }
     static juce::Colour border()        { return border_subtle; }
     static juce::Colour controlBorder() { return border_subtle; }
     static juce::Colour gridLine()      { return border_subtle.withAlpha (0.55f); }

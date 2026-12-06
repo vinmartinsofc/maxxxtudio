@@ -122,13 +122,20 @@ MxKnob::~MxKnob()
 void MxKnob::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
-    labelField.setColour (juce::Label::textColourId,
-                          skin.textSecondary.withAlpha (0.7f));
-    valueField.setColour (juce::Label::textColourId,
-                          skin.textPrimary.withAlpha (0.85f));
+    labelField.setColour (juce::Label::textColourId, labelBelowKnob
+        ? skin.textPrimary : skin.textSecondary.withAlpha (0.7f));
+    valueField.setColour (juce::Label::textColourId, labelBelowKnob
+        ? skin.textSecondary : skin.textPrimary.withAlpha (0.85f));
     rebuildShadowCache();
     rebuildValueArcGlowCache();
     repaint();
+}
+
+void MxKnob::setLabelBelowKnob (bool shouldPlaceBelow)
+{
+    labelBelowKnob = shouldPlaceBelow;
+    setSkin (skin);
+    resized();
 }
 
 void MxKnob::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -217,6 +224,11 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
         g.reduceClipRegion (capClip);
         g.drawImage (skin.capImage, capBounds);
     }
+    if (skin.capTint.getAlpha() > 0)
+    {
+        g.setColour (skin.capTint);
+        g.fillEllipse (capBounds);
+    }
     g.setGradientFill (juce::ColourGradient (
         skin.capRimTop, centre.x, capBounds.getY(),
         skin.capRimBottom, centre.x, capBounds.getBottom(), false));
@@ -229,7 +241,7 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     const juce::Rectangle<float> valueTrackBounds (
         centre.x - arcRadius, centre.y - arcRadius, arcRadius * 2.0f, arcRadius * 2.0f);
     const auto arcWidth = juce::jmax (2.0f, radius * 0.055f);
-    g.setColour (skin.trackDim);
+    g.setColour (skin.pillInactiveBg);
     g.drawEllipse (valueTrackBounds, arcWidth);
 
     if (valueArcGlowCache.isValid())
@@ -264,9 +276,18 @@ void MxKnob::resized()
 {
     const auto diameter = static_cast<float> (diameterFor (size));
     const auto knobExtent = juce::roundToInt (diameter * 1.22f);
-    labelField.setBounds (0, 0, getWidth(), 18);
-    slider.setBounds ((getWidth() - knobExtent) / 2, 19, knobExtent, knobExtent);
-    valueField.setBounds (0, 20 + knobExtent, getWidth(), 17);
+    if (labelBelowKnob)
+    {
+        slider.setBounds ((getWidth() - knobExtent) / 2, 0, knobExtent, knobExtent);
+        labelField.setBounds (0, knobExtent + 1, getWidth(), 18);
+        valueField.setBounds (0, knobExtent + 19, getWidth(), 17);
+    }
+    else
+    {
+        labelField.setBounds (0, 0, getWidth(), 18);
+        slider.setBounds ((getWidth() - knobExtent) / 2, 19, knobExtent, knobExtent);
+        valueField.setBounds (0, 20 + knobExtent, getWidth(), 17);
+    }
     rebuildShadowCache();
     rebuildValueArcGlowCache();
 }

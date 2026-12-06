@@ -43,6 +43,7 @@ public:
     ~MxKnob() override;
 
     void setSkin (MxSkin);
+    void setLabelBelowKnob (bool);
     juce::Slider& getSlider() noexcept { return slider; }
     static int diameterFor (KnobSize) noexcept;
 
@@ -78,6 +79,7 @@ private:
 
     KnobSize size;
     ValueFormat valueFormat;
+    bool labelBelowKnob = false;
     MxSkin skin;
     RotaryLookAndFeel rotaryLookAndFeel;
     juce::Slider slider;

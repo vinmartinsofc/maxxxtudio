@@ -1,11 +1,16 @@
 #include "DelayMasterProcessor.h"
+#include "MxCheckBox.h"
 #include "MxComboBox.h"
+#include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxMeter.h"
 #include "MxPanel.h"
+#include "MxSkin.h"
+#include "MxToggle.h"
 #include <catch2/catch_test_macros.hpp>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -141,4 +146,70 @@ TEST_CASE ("Delay Master editor lays out its audio controls", "[delay-master]")
     REQUIRE (outputMeter != nullptr);
     REQUIRE (outputMeter->isVisible());
     REQUIRE (outputMeter->getWidth() > 0);
+}
+
+TEST_CASE ("Delay Master editor uses below-knob labels and LED checkboxes", "[delay-master]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DelayMasterProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    const auto skin = mx::MxSkin::current();
+    constexpr std::array<const char*, 6> checkboxNames {
+        "invert_left", "invert_right", "hp_enabled", "lp_enabled", "lofi", "filter_link"
+    };
+    std::array<bool, checkboxNames.size()> foundCheckboxes {};
+    int toggleCount = 0;
+    int knobsWithBelowLabels = 0;
+    int echoDisplays = 0;
+
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+    {
+        auto* child = editor->getChildComponent (index);
+        if (dynamic_cast<mx::MxCheckBox*> (child) != nullptr)
+        {
+            for (std::size_t checkboxIndex = 0; checkboxIndex < checkboxNames.size();
+                 ++checkboxIndex)
+                if (child->getName() == checkboxNames[checkboxIndex])
+                {
+                    foundCheckboxes[checkboxIndex] = child->isVisible()
+                                                   && child->getWidth() > 0;
+                    break;
+                }
+        }
+        if (dynamic_cast<mx::MxToggle*> (child) != nullptr)
+            ++toggleCount;
+        if (dynamic_cast<mx::MxGlassDisplay*> (child) != nullptr)
+            ++echoDisplays;
+
+        auto* knob = dynamic_cast<mx::MxKnob*> (child);
+        if (knob == nullptr)
+            continue;
+
+        juce::Label* nameLabel = nullptr;
+        juce::Label* valueLabel = nullptr;
+        for (int labelIndex = 0; labelIndex < knob->getNumChildComponents(); ++labelIndex)
+        {
+            auto* label = dynamic_cast<juce::Label*> (knob->getChildComponent (labelIndex));
+            if (label == nullptr)
+                continue;
+            if (label->getName().isEmpty())
+                nameLabel = label;
+            else if (label->getName() == knob->getName() + "_value")
+                valueLabel = label;
+        }
+        REQUIRE (nameLabel != nullptr);
+        REQUIRE (valueLabel != nullptr);
+        CHECK (nameLabel->getY() >= knob->getSlider().getBottom());
+        CHECK (nameLabel->findColour (juce::Label::textColourId)
+               == skin.textPrimary);
+        CHECK (valueLabel->findColour (juce::Label::textColourId)
+               == skin.textSecondary);
+        ++knobsWithBelowLabels;
+    }
+
+    for (const auto found : foundCheckboxes)
+        CHECK (found);
+    CHECK (toggleCount == 2);
+    CHECK (knobsWithBelowLabels == 10);
+    CHECK (echoDisplays == 0);
 }

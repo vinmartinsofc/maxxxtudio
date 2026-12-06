@@ -11,7 +11,8 @@ enum class Asset
     knobCapDark,
     ledOffDark,
     ledOnDark,
-    panelDark
+    panelDark,
+    sectionGraphite
 };
 
 class MxAssets final

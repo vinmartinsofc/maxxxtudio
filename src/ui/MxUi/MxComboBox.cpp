@@ -26,10 +26,10 @@ void MxComboBox::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
     lookAndFeel.setSkin (skin);
-    comboBox.setColour (juce::ComboBox::backgroundColourId, skin.panelBottom);
+    comboBox.setColour (juce::ComboBox::backgroundColourId, skin.pillInactiveBg);
     comboBox.setColour (juce::ComboBox::textColourId, skin.textPrimary);
-    comboBox.setColour (juce::ComboBox::outlineColourId, skin.panelBorder);
-    comboBox.setColour (juce::ComboBox::arrowColourId, skin.indicatorColour);
+    comboBox.setColour (juce::ComboBox::outlineColourId, skin.pillInactiveBorder);
+    comboBox.setColour (juce::ComboBox::arrowColourId, skin.textSecondary);
     comboBox.repaint();
     repaint();
 }
@@ -84,7 +84,7 @@ void MxComboBox::resized()
 
 juce::Font MxComboBox::ComboBoxLookAndFeel::getPopupMenuFont()
 {
-    return juce::Font (Fonts::label (12.0f));
+    return juce::Font (Fonts::body (12.0f));
 }
 
 juce::Font MxComboBox::ComboBoxLookAndFeel::getComboBoxFont (juce::ComboBox&)
@@ -92,14 +92,38 @@ juce::Font MxComboBox::ComboBoxLookAndFeel::getComboBoxFont (juce::ComboBox&)
     return juce::Font (Fonts::label (12.0f));
 }
 
-void MxComboBox::ComboBoxLookAndFeel::setSkin (const MxSkin& skin)
+void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
+    juce::Graphics& g, int width, int height, bool isButtonDown,
+    int buttonX, int buttonY, int buttonWidth, int buttonHeight, juce::ComboBox& box)
 {
+    const auto bounds = juce::Rectangle<float> (
+        0.5f, 0.5f, static_cast<float> (width) - 1.0f,
+        static_cast<float> (height) - 1.0f);
+    const auto isHovering = box.isMouseOverOrDragging();
+    g.setColour (isButtonDown || isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
+    g.fillRoundedRectangle (bounds, 4.0f);
+    g.setColour (skin.pillInactiveBorder);
+    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+
+    const auto centreX = static_cast<float> (buttonX) + buttonWidth * 0.5f;
+    const auto centreY = static_cast<float> (buttonY) + buttonHeight * 0.5f;
+    juce::Path chevron;
+    chevron.startNewSubPath (centreX - 4.0f, centreY - 2.0f);
+    chevron.lineTo (centreX, centreY + 2.0f);
+    chevron.lineTo (centreX + 4.0f, centreY - 2.0f);
+    g.setColour (skin.textSecondary);
+    g.strokePath (chevron, juce::PathStrokeType (
+        1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void MxComboBox::ComboBoxLookAndFeel::setSkin (const MxSkin& newSkin)
+{
+    skin = newSkin;
     setColour (juce::PopupMenu::backgroundColourId, skin.panelBottom);
     setColour (juce::PopupMenu::textColourId, skin.textPrimary);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId,
-               skin.accentStart.withAlpha (0.25f));
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, skin.bgSurfaceHover);
     setColour (juce::PopupMenu::highlightedTextColourId,
-               skin.textPrimary);
+               skin.pillActiveFg);
 }
 
 void MxComboBox::ComboBoxLookAndFeel::skinChanged()

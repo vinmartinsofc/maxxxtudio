@@ -21,6 +21,7 @@ public:
     void setSkin (MxSkin);
     void setValue (float);
     void setStereoLevels (float left, float right);
+    void setChannelLabelsVisible (bool);
     float getValue() const noexcept { return leftValue; }
     float getLeftValue() const noexcept { return leftValue; }
     float getRightValue() const noexcept { return rightValue; }
@@ -38,6 +39,7 @@ private:
     MxSkin skin;
     int segmentCount;
     Mode mode;
+    bool channelLabelsVisible = true;
     float leftValue = 0.0f;
     float rightValue = 0.0f;
     juce::Image glowCache;

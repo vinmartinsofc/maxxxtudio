@@ -14,6 +14,15 @@ struct MxSkin
     juce::Image ledOffImage;
     juce::Image ledOnImage;
     juce::Image panelTexture;
+    juce::Image sectionTexture;
+    juce::Colour capTint;
+    juce::Colour bgSurfaceHover;
+    juce::Colour pillInactiveBg;
+    juce::Colour pillInactiveBorder;
+    juce::Colour pillInactiveFg;
+    juce::Colour pillActiveBg;
+    juce::Colour pillActiveBorder;
+    juce::Colour pillActiveFg;
     juce::Colour ringTop;
     juce::Colour ringBottom;
     juce::Colour ringOuterTop;
@@ -22,7 +31,6 @@ struct MxSkin
     juce::Colour rimLight;
     juce::Colour tickColour;
     juce::Colour indicatorColour;
-    juce::Colour trackDim;
     juce::Colour shadowColour;
     juce::Colour panelTop;
     juce::Colour panelBottom;
@@ -30,6 +38,8 @@ struct MxSkin
     juce::Colour panelTint;
     juce::Colour panelGradientTop;
     juce::Colour panelGradientBottom;
+    juce::Colour headerGradientTop;
+    juce::Colour headerGradientBottom;
     juce::Colour plateTopHighlight;
     juce::Colour plateBottomShadow;
     juce::Colour plateCornerGlow;
@@ -44,6 +54,8 @@ struct MxSkin
     juce::Colour accentGlow;
     juce::Colour meterWell;
     juce::Colour meterScale;
+    juce::Colour meterGreen;
+    juce::Colour meterYellow;
     juce::Colour meterRed;
     juce::Colour meterSegmentOff;
     juce::Colour valueFieldBackground;

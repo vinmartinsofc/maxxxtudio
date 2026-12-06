@@ -23,7 +23,7 @@ MxPanel::~MxPanel()
 void MxPanel::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
-    rebuildBackground();
+    rebuildBackground (true);
     repaint();
 }
 
@@ -54,10 +54,15 @@ juce::Rectangle<int> MxPanel::getContentBounds() const noexcept
 
 void MxPanel::paint (juce::Graphics& g)
 {
+    rebuildBackground();
+
     if (backgroundCache.isValid())
         g.drawImage (backgroundCache, getLocalBounds().toFloat());
     else
-        drawBackground (g, getLocalBounds().toFloat());
+    {
+        const auto origin = getTextureOriginInRoot();
+        drawBackground (g, getLocalBounds().toFloat(), { -origin.x, -origin.y });
+    }
 
     if (title.isEmpty())
         return;
@@ -81,27 +86,63 @@ void MxPanel::resized()
     layoutChildren();
 }
 
-void MxPanel::drawBackground (juce::Graphics& g, juce::Rectangle<float> bounds) const
+void MxPanel::moved()
 {
-    drawMetalPlate (g, bounds, skin);
+    if (rebuildBackground())
+        repaint();
 }
 
-void MxPanel::rebuildBackground()
+void MxPanel::parentHierarchyChanged()
+{
+    if (rebuildBackground())
+        repaint();
+}
+
+void MxPanel::drawBackground (juce::Graphics& g, juce::Rectangle<float> bounds,
+                              juce::Point<int> textureAnchor) const
+{
+    drawMetalPlate (g, bounds, skin, skin.sectionTexture, textureAnchor);
+}
+
+juce::Point<int> MxPanel::getTextureOriginInRoot() const
+{
+    const auto* root = getTopLevelComponent();
+    return root->getLocalPoint (this, juce::Point<int>());
+}
+
+bool MxPanel::rebuildBackground (bool force)
 {
     const auto bounds = getLocalBounds();
     if (bounds.isEmpty())
     {
+        const auto cacheWasValid = backgroundCache.isValid() || backgroundCacheKeyValid;
         backgroundCache = {};
-        return;
+        backgroundCacheKeyValid = false;
+        return cacheWasValid;
     }
 
     const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
+    const auto textureOrigin = getTextureOriginInRoot();
+    if (! force && backgroundCache.isValid() && backgroundCacheKeyValid
+        && cachedWidth == bounds.getWidth()
+        && cachedHeight == bounds.getHeight()
+        && cachedScaleFactor == scale
+        && cachedTextureOrigin.x == textureOrigin.x
+        && cachedTextureOrigin.y == textureOrigin.y)
+        return false;
+
     const auto pixelWidth = juce::jmax (1, juce::roundToInt (bounds.getWidth() * scale));
     const auto pixelHeight = juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale));
     backgroundCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
     juce::Graphics g (backgroundCache);
     g.addTransform (juce::AffineTransform::scale (scale));
-    drawBackground (g, bounds.toFloat());
+    drawBackground (g, bounds.toFloat(), { -textureOrigin.x, -textureOrigin.y });
+    cachedTextureOrigin = textureOrigin;
+    cachedWidth = bounds.getWidth();
+    cachedHeight = bounds.getHeight();
+    cachedScaleFactor = scale;
+    backgroundCacheKeyValid = true;
+    return true;
 }
 
 void MxPanel::layoutChildren()

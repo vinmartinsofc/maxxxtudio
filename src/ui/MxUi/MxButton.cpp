@@ -51,8 +51,10 @@ MxButton::MxButton (const juce::String& text)
 {
     lookAndFeel.setSkin (skin);
     lookAndFeel.setFaceImage (&faceCache);
+    lookAndFeel.setIndicatorGlowImage (&indicatorGlowCache);
     setLookAndFeel (&lookAndFeel);
     rebuildFaceCache();
+    rebuildIndicatorGlowCache();
     MxSkinManager::getInstance().addChangeListener (this);
 }
 
@@ -67,6 +69,7 @@ void MxButton::setSkin (MxSkin newSkin)
     skin = std::move (newSkin);
     lookAndFeel.setSkin (skin);
     rebuildFaceCache();
+    rebuildIndicatorGlowCache();
     repaint();
 }
 
@@ -76,9 +79,16 @@ void MxButton::setActionStyle (bool shouldUseActionStyle)
     repaint();
 }
 
+void MxButton::setIndicatorVisible (bool shouldShowIndicator)
+{
+    lookAndFeel.setIndicatorVisible (shouldShowIndicator);
+    repaint();
+}
+
 void MxButton::resized()
 {
     rebuildFaceCache();
+    rebuildIndicatorGlowCache();
 }
 
 void MxButton::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -106,64 +116,49 @@ void MxButton::ButtonLookAndFeel::setActionStyle (bool shouldUseActionStyle)
     actionStyle = shouldUseActionStyle;
 }
 
+void MxButton::ButtonLookAndFeel::setIndicatorVisible (bool shouldShowIndicator)
+{
+    indicatorVisible = shouldShowIndicator;
+}
+
+void MxButton::ButtonLookAndFeel::setIndicatorGlowImage (const juce::Image* image)
+{
+    indicatorGlowImage = image;
+}
+
 void MxButton::ButtonLookAndFeel::drawButtonBackground (
     juce::Graphics& g, juce::Button& button, const juce::Colour&,
     bool isMouseOverButton, bool isButtonDown)
 {
     auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
-    if (faceImage != nullptr && faceImage->isValid())
-    {
-        g.drawImage (*faceImage, bounds);
-        if (isButtonDown)
-            g.setColour (juce::Colours::black.withAlpha (0.15f));
-        else if (isMouseOverButton)
-            g.setColour (juce::Colours::white.withAlpha (0.08f));
-        if (isButtonDown || isMouseOverButton)
-            g.fillRoundedRectangle (bounds, bounds.getHeight() * 0.5f);
-        if (actionStyle)
-        {
-            g.setGradientFill (juce::ColourGradient (
-                skin.actionBorderTop, bounds.getCentreX(), bounds.getY(),
-                skin.actionBorderBottom, bounds.getCentreX(), bounds.getBottom(), false));
-            g.drawRoundedRectangle (bounds.reduced (0.75f),
-                                    bounds.getHeight() * 0.5f - 0.75f, 1.5f);
-        }
-        else
-        {
-            g.setColour (skin.rimDark);
-            g.drawRoundedRectangle (bounds.reduced (0.5f),
-                                    bounds.getHeight() * 0.5f - 0.5f, 1.0f);
-        }
-    }
-    else
-    {
-        auto top = skin.panelTop;
-        auto bottom = skin.panelBottom;
-        if (isButtonDown)
-        {
-            top = top.darker (0.15f);
-            bottom = bottom.darker (0.15f);
-        }
-        else if (isMouseOverButton)
-        {
-            top = top.brighter (0.08f);
-            bottom = bottom.brighter (0.08f);
-        }
+    const auto isSelected = button.getClickingTogglesState() && button.getToggleState();
+    const auto isActive = isSelected || isButtonDown;
+    const auto fill = isMouseOverButton || isButtonDown
+        ? skin.bgSurfaceHover
+        : isSelected ? skin.pillActiveBg : skin.pillInactiveBg;
+    const auto border = isActive ? skin.pillActiveBorder : skin.pillInactiveBorder;
 
-        g.setGradientFill (juce::ColourGradient (top, bounds.getX(), bounds.getY(),
-                                                 bottom, bounds.getX(), bounds.getBottom(), false));
-        g.fillRoundedRectangle (bounds, bounds.getHeight() * 0.5f);
+    g.setColour (fill);
+    g.fillRoundedRectangle (bounds, bounds.getHeight() * 0.5f);
+    g.setColour (border);
+    g.drawRoundedRectangle (bounds.reduced (0.5f),
+                            bounds.getHeight() * 0.5f - 0.5f,
+                            actionStyle ? 1.5f : 1.0f);
+
+    if (indicatorVisible)
+    {
+        constexpr float indicatorSize = 6.0f;
+        const juce::Rectangle<float> led (
+            bounds.getRight() - 16.0f, bounds.getCentreY() - indicatorSize * 0.5f,
+            indicatorSize, indicatorSize);
+        if (indicatorGlowImage != nullptr && indicatorGlowImage->isValid())
+            g.drawImage (*indicatorGlowImage, led.expanded (6.0f));
+        g.setColour (skin.accentStart);
+        g.fillEllipse (led);
         g.setColour (skin.rimDark);
-        g.drawRoundedRectangle (bounds, bounds.getHeight() * 0.5f, 1.0f);
-        g.setColour (skin.rimLight);
-        g.drawLine (bounds.getX() + 6.0f, bounds.getY() + 1.0f,
-                    bounds.getRight() - 6.0f, bounds.getY() + 1.0f, 1.0f);
-        g.setColour (skin.rimDark.darker (0.2f));
-        g.drawLine (bounds.getX() + 6.0f, bounds.getBottom() - 1.0f,
-                    bounds.getRight() - 6.0f, bounds.getBottom() - 1.0f, 1.0f);
+        g.drawEllipse (led, 0.75f);
     }
-
-    if (isMouseOverButton || isButtonDown)
+    else if (isMouseOverButton || isButtonDown)
     {
         const juce::Rectangle<float> led (8.0f, bounds.getCentreY() - 3.0f, 6.0f, 6.0f);
         g.setColour (skin.accentStart);
@@ -172,11 +167,14 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
 }
 
 void MxButton::ButtonLookAndFeel::drawButtonText (
-    juce::Graphics& g, juce::TextButton& button, bool isMouseOverButton, bool isButtonDown)
+    juce::Graphics& g, juce::TextButton& button, bool, bool isButtonDown)
 {
     auto bounds = button.getLocalBounds().reduced (8, 0);
-    g.setColour (skin.textPrimary.withAlpha (
-        isButtonDown ? 0.85f : (isMouseOverButton ? 1.0f : 0.9f)));
+    if (indicatorVisible)
+        bounds.removeFromRight (16);
+    const auto isActive = button.getClickingTogglesState()
+        ? button.getToggleState() : isButtonDown;
+    g.setColour (isActive ? skin.pillActiveFg : skin.pillInactiveFg);
     g.setFont (Fonts::label (12.0f));
     g.drawFittedText (button.getButtonText(), bounds, juce::Justification::centred, 1);
 }
@@ -198,6 +196,20 @@ void MxButton::rebuildFaceCache()
     juce::Graphics g (faceCache);
     g.addTransform (juce::AffineTransform::scale (scale));
     drawPillSlice (g, skin.buttonFaceImage, bounds.reduced (1.0f));
+}
+
+void MxButton::rebuildIndicatorGlowCache()
+{
+    constexpr float size = 18.0f;
+    const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
+    const auto pixelSize = juce::jmax (1, juce::roundToInt (size * scale));
+    indicatorGlowCache = juce::Image (juce::Image::ARGB, pixelSize, pixelSize, true);
+
+    juce::Graphics g (indicatorGlowCache);
+    g.addTransform (juce::AffineTransform::scale (scale));
+    juce::Path led;
+    led.addEllipse (6.0f, 6.0f, 6.0f, 6.0f);
+    juce::DropShadow (skin.accentGlow, 6, { 0, 0 }).drawForPath (g, led);
 }
 
 }

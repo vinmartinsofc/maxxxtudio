@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -89,6 +90,11 @@ public:
         addAndMakeVisible (button);
     }
 
+    void setSkin (mx::MxSkin skin)
+    {
+        button.setSkin (std::move (skin));
+    }
+
     void resized() override
     {
         const auto width = juce::jmin (104, getWidth());
@@ -131,6 +137,13 @@ private:
     std::size_t knobCount = 0;
 };
 
+mx::MxSkin makeTokenShowcaseSkin()
+{
+    auto skin = mx::MxSkin::current();
+    skin.textureOpacity = 0.12f;
+    return skin;
+}
+
 class KnobShowcase final : public juce::Component
 {
 public:
@@ -152,6 +165,21 @@ public:
           modeBox ("MODE"),
           valueField ("-12.0 dB")
     {
+        showcaseSkin = makeTokenShowcaseSkin();
+        panel.setSkin (showcaseSkin);
+        arcPanel.setSkin (showcaseSkin);
+        componentPanel.setSkin (showcaseSkin);
+        glassDisplay.setSkin (showcaseSkin);
+        for (auto* knob : knobs())
+            knob->setSkin (showcaseSkin);
+        enableToggle.setSkin (showcaseSkin);
+        signalToggle.setSkin (showcaseSkin);
+        ledCheckBox.setSkin (showcaseSkin);
+        actionButton.setSkin (showcaseSkin);
+        meter.setSkin (showcaseSkin);
+        modeBox.setSkin (showcaseSkin);
+        valueField.setSkin (showcaseSkin);
+
         glassDisplay.setContentPainter ([this] (
             juce::Graphics& g, juce::Rectangle<float> bounds)
         {
@@ -170,7 +198,7 @@ public:
                     waveform.lineTo (x, y);
             }
 
-            g.setColour (mx::MxSkin::current().accentStart);
+            g.setColour (showcaseSkin.accentStart);
             g.strokePath (waveform, juce::PathStrokeType (
                 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         });
@@ -189,6 +217,7 @@ public:
                 processor.parameters, parameterId,
                 juce::String (percentage) + juce::String ("%"),
                 mx::KnobSize::M, mx::ValueFormat::normalizedPercent);
+            arcKnobs[index]->setSkin (showcaseSkin);
             arcKnobRow.addKnob (*arcKnobs[index]);
         }
         arcPanel.addAndMakeVisible (arcKnobRow);
@@ -320,9 +349,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto skin = mx::MxSkin::current();
-        g.fillAll (skin.windowBackground);
-        g.setColour (skin.windowTextureTint);
+        g.fillAll (showcaseSkin.windowBackground);
+        g.setColour (showcaseSkin.windowTextureTint);
         for (int offset = -getHeight(); offset < getWidth(); offset += 8)
             g.drawLine (static_cast<float> (offset), 0.0f,
                         static_cast<float> (offset + getHeight()),
@@ -348,6 +376,7 @@ private:
     }
 
     MxUiDemoProcessor processor;
+    mx::MxSkin showcaseSkin;
     mx::MxPanel panel;
     mx::MxPanel arcPanel;
     ArcKnobRow arcKnobRow;

@@ -60,7 +60,8 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_face_bright.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg")
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite.jpg")
 juce_add_binary_data(MxUiAssets
     NAMESPACE MxUiBinaryData
     HEADER_NAME MxUiBinaryData.h

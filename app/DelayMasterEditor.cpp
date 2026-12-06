@@ -1,14 +1,15 @@
 #include "DelayMasterEditor.h"
 
 #include "MxButton.h"
+#include "MxCheckBox.h"
 #include "MxComboBox.h"
-#include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxMeter.h"
 #include "MxPanel.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "Fonts.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,8 @@ public:
         : juce::AudioProcessorEditor (effect),
           processor (effect),
           state (effect.getParameters()),
-          title ("DELAY MASTER  /  STEREO ECHO ENGINE"),
+          title ("DELAY MASTER"),
+          subtitle ("STEREO ECHO ENGINE"),
           timePanel ("TIME", "FREE, HOST OR TEMPO GRID"),
           repeatsPanel ("REPEATS", "FEEDBACK AND STEREO"),
           movementPanel ("MOVEMENT", "LFO MODULATION"),
@@ -42,16 +44,25 @@ public:
           preset ("factory_presets"),
           tapButton ("TAP TEMPO"),
           resetButton ("RESET"),
-          leftMeter (20),
-          rightMeter (20)
+          outputMeter (42, mx::MxMeter::Mode::stereo)
     {
         setSize (1000, 620);
         setResizable (false, false);
         setBufferedToImage (true);
 
+        uiSkin = mx::MxSkin::current();
+        uiSkin.textureOpacity = 0.12f;
+
         title.setTransparentBackground (true);
         title.setTextRole (mx::MxValueField::TextRole::Primary);
+        title.setFont (Fonts::heading (20.0f));
+        title.setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (title);
+        subtitle.setTransparentBackground (true);
+        subtitle.setTextRole (mx::MxValueField::TextRole::Secondary);
+        subtitle.setFont (Fonts::label (10.0f));
+        subtitle.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (subtitle);
 
         for (auto* panel : { &timePanel, &repeatsPanel, &movementPanel, &tonePanel, &outputPanel })
             addAndMakeVisible (*panel);
@@ -88,12 +99,12 @@ public:
 
         addToggle ("dual", "DUAL TIME");
         addToggle ("ping_pong", "CROSS FEEDBACK");
-        addToggle ("invert_left", "INVERT L");
-        addToggle ("invert_right", "INVERT R");
-        addToggle ("hp_enabled", "HP ACTIVE");
-        addToggle ("lp_enabled", "LP ACTIVE");
-        addToggle ("lofi", "LO-FI");
-        addToggle ("filter_link", "LINK FILTERS");
+        addCheckBox ("invert_left", "INVERT L");
+        addCheckBox ("invert_right", "INVERT R");
+        addCheckBox ("hp_enabled", "HP ACTIVE");
+        addCheckBox ("lp_enabled", "LP ACTIVE");
+        addCheckBox ("lofi", "LO-FI");
+        addCheckBox ("filter_link", "LINK FILTERS");
 
         preset.addItemList ({
             "INIT", "SHORT ROOM SLAP", "SOFT TAPE", "STEREO BOUNCE",
@@ -105,29 +116,31 @@ public:
 
         tapButton.onClick = [this] { tapTempo(); };
         resetButton.onClick = [this] { loadFactoryPreset (0); };
+        tapButton.setIndicatorVisible (true);
+        resetButton.setIndicatorVisible (true);
         addAndMakeVisible (tapButton);
         addAndMakeVisible (resetButton);
 
-        status.setText ("READY", juce::dontSendNotification);
+        status.setText ("Init loaded", juce::dontSendNotification);
         status.setTextRole (mx::MxValueField::TextRole::Secondary);
+        status.setTransparentBackground (true);
+        status.setFont (Fonts::label (10.0f));
+        status.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (status);
 
-        leftMeter.setName ("output_meter_left");
-        rightMeter.setName ("output_meter_right");
+        outputMeter.setName ("output_meter_left");
+        outputMeter.setChannelLabelsVisible (false);
         leftLabel.setText ("L", juce::dontSendNotification);
         rightLabel.setText ("R", juce::dontSendNotification);
         leftLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
         rightLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+        leftLabel.setTransparentBackground (true);
+        rightLabel.setTransparentBackground (true);
+        leftLabel.setFont (Fonts::label (9.0f));
+        rightLabel.setFont (Fonts::label (9.0f));
         addAndMakeVisible (leftLabel);
         addAndMakeVisible (rightLabel);
-        addAndMakeVisible (leftMeter);
-        addAndMakeVisible (rightMeter);
-
-        echoDisplay.setContentPainter ([this] (juce::Graphics& graphics, juce::Rectangle<float> area)
-        {
-            drawEchoTimeline (graphics, area);
-        });
-        addAndMakeVisible (echoDisplay);
+        addAndMakeVisible (outputMeter);
 
         if (auto* rightGrid = comboFor ("division_right"))
         {
@@ -145,6 +158,7 @@ public:
         if (auto* lowPass = knobFor ("lp_hz"))
             lowPass->getSlider().addListener (this);
 
+        applySkin();
         resized();
         startTimerHz (30);
     }
@@ -158,7 +172,17 @@ public:
 
     void paint (juce::Graphics& graphics) override
     {
-        graphics.fillAll (mx::MxSkin::current().panelBottom);
+        graphics.fillAll (uiSkin.panelBottom);
+        const juce::Rectangle<float> headerBounds (
+            0.0f, 0.0f, static_cast<float> (getWidth()), 72.0f);
+        graphics.setGradientFill (juce::ColourGradient (
+            uiSkin.headerGradientTop, headerBounds.getX(), headerBounds.getY(),
+            uiSkin.headerGradientBottom, headerBounds.getX(), headerBounds.getBottom(), false));
+        graphics.fillRect (headerBounds);
+        graphics.setColour (uiSkin.plateTopHighlight.withAlpha (0.18f));
+        graphics.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
+        graphics.setColour (juce::Colours::black.withAlpha (0.40f));
+        graphics.drawHorizontalLine (71, 0.0f, static_cast<float> (getWidth()));
     }
 
     void resized() override
@@ -176,54 +200,57 @@ public:
         tonePanel.setBounds (tone);
         outputPanel.setBounds (output);
 
-        title.setBounds (20, 15, 420, 30);
-        preset.setBounds (getWidth() - 455, 16, 178, 30);
-        tapButton.setBounds (getWidth() - 267, 16, 128, 30);
-        resetButton.setBounds (getWidth() - 129, 16, 98, 30);
-        status.setBounds (getWidth() - 455, 47, 420, 22);
+        title.setBounds (20, 7, 330, 29);
+        subtitle.setBounds (20, 35, 330, 16);
+        preset.setBounds (getWidth() - 540, 15, 178, 30);
+        tapButton.setBounds (getWidth() - 352, 15, 128, 30);
+        resetButton.setBounds (getWidth() - 214, 15, 98, 30);
+        status.setBounds (getWidth() - 540, 46, 524, 20);
 
-        setKnobBounds ("delay_ms", { time.getX() + 8, time.getY() + 67, 100, 140 });
-        setKnobBounds ("delay_right_ms", { time.getX() + 110, time.getY() + 67, 100, 140 });
-        setKnobBounds ("tempo_bpm", { time.getRight() - 108, time.getY() + 67, 100, 140 });
-        setComboBounds ("sync_mode", { time.getX() + 14, time.getY() + 42, 172, 28 });
-        setComboBounds ("division_left", { time.getX() + 14, time.getY() + 215,
+        setComboBounds ("sync_mode", { time.getX() + 14, time.getY() + 58, 172, 27 });
+        setKnobBounds ("delay_ms", { time.getX() + 8, time.getY() + 86, 100, 140 });
+        setKnobBounds ("delay_right_ms", { time.getX() + 110, time.getY() + 86, 100, 140 });
+        setKnobBounds ("tempo_bpm", { time.getRight() - 108, time.getY() + 86, 100, 140 });
+        setComboBounds ("division_left", { time.getX() + 14, time.getY() + 242,
                                            (time.getWidth() - 40) / 2, 28 });
         setComboBounds ("division_right", { time.getX() + 26 + (time.getWidth() - 40) / 2,
-                                            time.getY() + 215, (time.getWidth() - 40) / 2, 28 });
+                                            time.getY() + 242, (time.getWidth() - 40) / 2, 28 });
 
         setKnobBounds ("feedback", { repeats.getX() + (repeats.getWidth() - 120) / 2,
-                                     repeats.getY() + 49, 120, 156 });
+                                     repeats.getY() + 42, 120, 140 });
         setToggleBounds ("dual", { repeats.getX() + 12, repeats.getY() + 184, 116, 28 });
         setToggleBounds ("ping_pong", { repeats.getX() + 132, repeats.getY() + 184,
                                         repeats.getWidth() - 144, 28 });
-        setToggleBounds ("invert_left", { repeats.getX() + 12, repeats.getY() + 218,
-                                          (repeats.getWidth() - 32) / 2, 28 });
-        setToggleBounds ("invert_right", { repeats.getX() + 20 + (repeats.getWidth() - 32) / 2,
-                                           repeats.getY() + 218, (repeats.getWidth() - 32) / 2, 28 });
+        setCheckBoxBounds ("invert_left", { repeats.getX() + 12, repeats.getY() + 220,
+                                            (repeats.getWidth() - 32) / 2, 26 });
+        setCheckBoxBounds ("invert_right", { repeats.getX() + 20 + (repeats.getWidth() - 32) / 2,
+                                             repeats.getY() + 220, (repeats.getWidth() - 32) / 2, 26 });
 
-        setKnobBounds ("mod_depth", { movement.getX() + 5, movement.getY() + 49, 104, 139 });
-        setKnobBounds ("mod_rate", { movement.getRight() - 109, movement.getY() + 49, 104, 139 });
-        setComboBounds ("mod_shape", { movement.getX() + 12, movement.getY() + 188,
+        setKnobBounds ("mod_depth", { movement.getX() + 5, movement.getY() + 43, 104, 140 });
+        setKnobBounds ("mod_rate", { movement.getRight() - 109, movement.getY() + 43, 104, 140 });
+        setComboBounds ("mod_shape", { movement.getX() + 12, movement.getY() + 207,
                                        movement.getWidth() - 24, 27 });
-        echoDisplay.setBounds (movement.getX() + 12, movement.getY() + 219,
-                               movement.getWidth() - 24, 42);
 
-        setKnobBounds ("hp_hz", { tone.getX() + 8, tone.getY() + 49, 112, 137 });
-        setKnobBounds ("lp_hz", { tone.getX() + 126, tone.getY() + 49, 112, 137 });
-        setToggleBounds ("hp_enabled", { tone.getX() + 8, tone.getY() + 186, 112, 28 });
-        setToggleBounds ("lp_enabled", { tone.getX() + 126, tone.getY() + 186, 112, 28 });
+        setKnobBounds ("hp_hz", { tone.getX() + 8, tone.getY() + 43, 112, 140 });
+        setKnobBounds ("lp_hz", { tone.getX() + 126, tone.getY() + 43, 112, 140 });
+        setCheckBoxBounds ("hp_enabled", { tone.getX() + 8, tone.getY() + 195, 112, 26 });
+        setCheckBoxBounds ("lp_enabled", { tone.getX() + 126, tone.getY() + 195, 112, 26 });
         setComboBounds ("analog_mode", { tone.getX() + 254, tone.getY() + 58,
                                          tone.getWidth() - 268, 29 });
-        setToggleBounds ("lofi", { tone.getX() + 254, tone.getY() + 112, 100, 28 });
-        setToggleBounds ("filter_link", { tone.getX() + 254, tone.getY() + 148,
-                                          tone.getWidth() - 268, 28 });
+        setCheckBoxBounds ("lofi", { tone.getX() + 254, tone.getY() + 125, 100, 26 });
+        setCheckBoxBounds ("filter_link", { tone.getX() + 356, tone.getY() + 125,
+                                            tone.getWidth() - 370, 26 });
 
-        setKnobBounds ("mix", { output.getX() + 8, output.getY() + 48, 112, 140 });
-        setKnobBounds ("output_db", { output.getX() + 126, output.getY() + 48, 112, 140 });
-        leftLabel.setBounds (output.getX() + 259, output.getY() + 44, 44, 20);
-        rightLabel.setBounds (output.getX() + 317, output.getY() + 44, 44, 20);
-        leftMeter.setBounds (output.getX() + 259, output.getY() + 64, 44, output.getHeight() - 76);
-        rightMeter.setBounds (output.getX() + 317, output.getY() + 64, 44, output.getHeight() - 76);
+        setKnobBounds ("mix", { output.getX() + 8, output.getY() + 43, 112, 140 });
+        setKnobBounds ("output_db", { output.getX() + 126, output.getY() + 43, 112, 140 });
+        constexpr int meterX = 257;
+        constexpr int meterWidth = 116;
+        outputMeter.setBounds (output.getX() + meterX, output.getY() + 49,
+                               meterWidth, output.getHeight() - 77);
+        leftLabel.setBounds (output.getX() + meterX + 49,
+                             output.getY() + output.getHeight() - 22, 8, 14);
+        rightLabel.setBounds (output.getX() + meterX + 59,
+                              output.getY() + output.getHeight() - 22, 8, 14);
     }
 
 private:
@@ -276,7 +303,7 @@ private:
         control->label = std::make_unique<mx::MxValueField> (label);
         control->label->setTransparentBackground (true);
         control->label->setTextRole (mx::MxValueField::TextRole::Secondary);
-        control->label->setVisible (id != "sync_mode");
+        control->label->setFont (Fonts::label (9.0f));
         control->combo = std::make_unique<mx::MxComboBox> (id);
         control->combo->addItemList (items, 1);
         control->combo->attachTo (state, id);
@@ -296,6 +323,47 @@ private:
             toggle->setTooltip ("Separately control the right delay time and grid.");
         addAndMakeVisible (*toggle);
         toggles.push_back (std::move (toggle));
+    }
+
+    void addCheckBox (const juce::String& id, const juce::String& label)
+    {
+        auto checkBox = std::make_unique<mx::MxCheckBox> (state, id, label);
+        checkBox->setName (id);
+        addAndMakeVisible (*checkBox);
+        checkBoxes.push_back (std::move (checkBox));
+    }
+
+    void applySkin()
+    {
+        for (auto* panel : { &timePanel, &repeatsPanel, &movementPanel, &tonePanel, &outputPanel })
+            panel->setSkin (uiSkin);
+
+        for (auto& knob : knobs)
+        {
+            knob->setSkin (uiSkin);
+            knob->setLabelBelowKnob (true);
+        }
+
+        for (auto& control : combos)
+        {
+            control->label->setSkin (uiSkin);
+            control->combo->setSkin (uiSkin);
+        }
+
+        for (auto& toggle : toggles)
+            toggle->setSkin (uiSkin);
+        for (auto& checkBox : checkBoxes)
+            checkBox->setSkin (uiSkin);
+
+        preset.setSkin (uiSkin);
+        tapButton.setSkin (uiSkin);
+        resetButton.setSkin (uiSkin);
+        title.setSkin (uiSkin);
+        subtitle.setSkin (uiSkin);
+        status.setSkin (uiSkin);
+        leftLabel.setSkin (uiSkin);
+        rightLabel.setSkin (uiSkin);
+        outputMeter.setSkin (uiSkin);
     }
 
     void setKnobBounds (const juce::String& id, juce::Rectangle<int> bounds)
@@ -324,6 +392,14 @@ private:
             return item->getName() == id;
         });
         if (found != toggles.end())
+            (*found)->setBounds (bounds);
+    }
+
+    void setCheckBoxBounds (const juce::String& id, juce::Rectangle<int> bounds)
+    {
+        const auto found = std::find_if (checkBoxes.begin(), checkBoxes.end(),
+            [&id] (const auto& item) { return item->getName() == id; });
+        if (found != checkBoxes.end())
             (*found)->setBounds (bounds);
     }
 
@@ -407,7 +483,12 @@ private:
         processor.setParameterValue ("dual", index == 3 || index == 6 ? 1.0f : 0.0f);
         processor.setParameterValue ("lofi", index == 5 ? 1.0f : 0.0f);
         preset.setSelectedId (index + 1, juce::dontSendNotification);
-        status.setText (preset.getComboBox().getText() + " LOADED", juce::dontSendNotification);
+        constexpr std::array<const char*, 7> presetNames {
+            "Init", "Short Room Slap", "Soft Tape", "Stereo Bounce",
+            "Dark Dub", "Modulated Glass", "Long Bloom"
+        };
+        status.setText (juce::String (presetNames[static_cast<std::size_t> (index)])
+                        + " loaded", juce::dontSendNotification);
     }
 
     void timerCallback() override
@@ -445,7 +526,6 @@ private:
         }
 
         updatePeakMeters();
-        echoDisplay.repaint();
     }
 
     void sliderValueChanged (juce::Slider* changedSlider) override
@@ -507,54 +587,24 @@ private:
                 peakHoldDb[channel] = juce::jmax (-60.0f, peakHoldDb[channel] - 1.5f);
             }
         }
-        leftMeter.setValue ((peakHoldDb[0] + 60.0f) / 60.0f);
-        rightMeter.setValue ((peakHoldDb[1] + 60.0f) / 60.0f);
-    }
-
-    void drawEchoTimeline (juce::Graphics& graphics, juce::Rectangle<float> area)
-    {
-        const auto skin = mx::MxSkin::current();
-        graphics.setColour (skin.trackDim.withAlpha (0.7f));
-        graphics.drawHorizontalLine (juce::roundToInt (area.getY() + area.getHeight() * 0.35f),
-                                     area.getX() + 4.0f, area.getRight() - 4.0f);
-        graphics.drawHorizontalLine (juce::roundToInt (area.getY() + area.getHeight() * 0.72f),
-                                     area.getX() + 4.0f, area.getRight() - 4.0f);
-
-        const auto feedback = state.getRawParameterValue ("feedback")->load() / 100.0f;
-        const auto dual = state.getRawParameterValue ("dual")->load() >= 0.5f;
-        const auto leftDelay = state.getRawParameterValue ("delay_ms")->load();
-        const auto rightDelay = state.getRawParameterValue ("delay_right_ms")->load();
-        const auto drawChannel = [&] (float delay, float y, juce::Colour colour)
-        {
-            const auto interval = juce::jlimit (0.0f, 1.0f, delay / 3500.0f);
-            for (int repeat = 1; repeat <= 5; ++repeat)
-            {
-                const auto x = area.getX() + 5.0f
-                             + juce::jlimit (0.0f, 1.0f, interval * repeat)
-                                   * (area.getWidth() - 10.0f);
-                const auto brightness = std::pow (juce::jlimit (0.0f, 1.0f, feedback),
-                                                   static_cast<float> (repeat - 1));
-                graphics.setColour (colour.withAlpha (juce::jmax (0.18f, brightness)));
-                graphics.fillEllipse (x - 2.0f, y - 2.0f, 4.0f, 4.0f);
-            }
-        };
-        drawChannel (leftDelay, area.getY() + area.getHeight() * 0.35f, skin.accentStart);
-        drawChannel (dual ? rightDelay : leftDelay,
-                     area.getY() + area.getHeight() * 0.72f, skin.accentEnd);
+        outputMeter.setStereoLevels ((peakHoldDb[0] + 60.0f) / 60.0f,
+                                     (peakHoldDb[1] + 60.0f) / 60.0f);
     }
 
     DelayMasterProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
+    mx::MxSkin uiSkin;
     mx::MxValueField title;
+    mx::MxValueField subtitle;
     mx::MxPanel timePanel, repeatsPanel, movementPanel, tonePanel, outputPanel;
     std::vector<std::unique_ptr<mx::MxKnob>> knobs;
     std::vector<std::unique_ptr<ComboControl>> combos;
     std::vector<std::unique_ptr<mx::MxToggle>> toggles;
+    std::vector<std::unique_ptr<mx::MxCheckBox>> checkBoxes;
     mx::MxComboBox preset;
     mx::MxButton tapButton, resetButton;
     mx::MxValueField status, leftLabel { "L" }, rightLabel { "R" };
-    mx::MxMeter leftMeter, rightMeter;
-    mx::MxGlassDisplay echoDisplay;
+    mx::MxMeter outputMeter;
     double lastTapTime = 0.0;
     float lastHighPass = 80.0f, lastLowPass = 16000.0f;
     std::array<float, 2> peakHoldDb { -60.0f, -60.0f };

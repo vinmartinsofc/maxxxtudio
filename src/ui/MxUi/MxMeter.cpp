@@ -58,6 +58,12 @@ void MxMeter::setStereoLevels (float left, float right)
     }
 }
 
+void MxMeter::setChannelLabelsVisible (bool visible)
+{
+    channelLabelsVisible = visible;
+    repaint();
+}
+
 void MxMeter::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().reduced (2);
@@ -80,7 +86,7 @@ void MxMeter::paint (juce::Graphics& g)
         return;
 
     g.setColour (skin.meterScale);
-    g.setFont (Fonts::label (8.0f));
+    g.setFont (Fonts::label (10.0f));
     constexpr std::array<const char*, 6> dbLabels { "0", "-6", "-12", "-18", "-30", "-60" };
     const auto sideLabelWidth = juce::jmin (24, juce::jmax (10, area.getWidth() / 4));
     for (int index = 0; index < static_cast<int> (dbLabels.size()); ++index)
@@ -127,11 +133,14 @@ void MxMeter::paint (juce::Graphics& g)
     {
         const auto leftBar = segmentBounds (false, 0);
         const auto rightBar = segmentBounds (true, 0);
-        g.setColour (skin.meterScale);
-        g.drawText ("L", leftBar.getX(), area.getY(), leftBar.getWidth(), 9,
-                    juce::Justification::centred);
-        g.drawText ("R", rightBar.getX(), area.getY(), rightBar.getWidth(), 9,
-                    juce::Justification::centred);
+        if (channelLabelsVisible)
+        {
+            g.setColour (skin.meterScale);
+            g.drawText ("L", leftBar.getX(), area.getY(), leftBar.getWidth(), 9,
+                        juce::Justification::centred);
+            g.drawText ("R", rightBar.getX(), area.getY(), rightBar.getWidth(), 9,
+                        juce::Justification::centred);
+        }
         if (glowCache.isValid())
             g.drawImageAt (glowCache, 0, 0);
         drawChannel (false, leftValue);
@@ -184,9 +193,11 @@ juce::Colour MxMeter::segmentColour (int index) const noexcept
 {
     const auto amount = static_cast<float> (index + 1)
                       / static_cast<float> (segmentCount);
-    return amount >= (11.0f / static_cast<float> (segmentCount))
-        ? skin.meterRed
-        : skin.accentStart;
+    if (amount >= 0.92f)
+        return skin.meterRed;
+    if (amount >= 0.72f)
+        return skin.meterYellow;
+    return skin.meterGreen;
 }
 
 void MxMeter::rebuildGlowCache()
