@@ -54,6 +54,43 @@ else()
         "Embedded font files are missing; MaXXXtudio will use JUCE defaults until they are added.")
 endif()
 
+set(MAXXXTUDIO_UI_ASSET_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_face_silver.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_bezel.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/materials/panel_silver.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/materials/display_glass.jpg")
+juce_add_binary_data(MxUiAssets
+    NAMESPACE MxUiBinaryData
+    HEADER_NAME MxUiBinaryData.h
+    SOURCES ${MAXXXTUDIO_UI_ASSET_FILES})
+
+add_library(MxUi STATIC
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxAssets.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxButton.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxComboBox.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGlassDisplay.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnob.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLookAndFeel.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeter.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPanel.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkinManager.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxToggle.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxValueField.cpp")
+target_include_directories(MxUi
+    PUBLIC
+        "${PROJECT_SOURCE_DIR}/src/ui/MxUi"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(MxUi
+    PUBLIC
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        MaXXXtudioTypography
+    PRIVATE
+        MxUiAssets
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 target_sources(MaXXXtudio PRIVATE
     Main.cpp
     Icons.cpp
@@ -112,6 +149,7 @@ target_link_libraries(MaXXXtudio
         roll_core
         MaXXXtudioIcons
         MaXXXtudioTypography
+        MxUi
         juce::juce_data_structures
         juce::juce_audio_utils
         juce::juce_audio_devices
@@ -289,6 +327,37 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
     add_test(NAME AudioEngineTests COMMAND audio_engine_tests)
+
+    add_executable(mx_ui_tests ../tests/MxUiTests.cpp)
+    target_compile_definitions(mx_ui_tests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(mx_ui_tests
+        PRIVATE
+            MxUi
+            Catch2::Catch2WithMain
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME MxUiTests COMMAND mx_ui_tests)
+
+    juce_add_gui_app(MxUiKnobTestWindow
+        PRODUCT_NAME "MxUi Silver Showcase"
+        COMPANY_NAME "rjc"
+        VERSION ${PROJECT_VERSION})
+    target_sources(MxUiKnobTestWindow PRIVATE ../tests/MxUiKnobTestWindow.cpp)
+    target_compile_definitions(MxUiKnobTestWindow PRIVATE
+        MX_DEV_TOOLS=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(MxUiKnobTestWindow
+        PRIVATE
+            MxUi
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    set_target_properties(MxUiKnobTestWindow PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxUiKnobTestWindow_artefacts/$<CONFIG>")
 
     add_executable(project_file_tests
         ../tests/ProjectFileTests.cpp

@@ -7,6 +7,7 @@
 #endif
 
 #include "MainComponent.h"
+#include "MxSkinManager.h"
 #include "StereoLevelMeter.h"
 #include "IconActionButton.h"
 #include "AppModalDialog.h"
@@ -5910,6 +5911,7 @@ void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)
 {
     const auto previous = theme::ThemeColors::activePalette();
     theme::ThemeColors::setVariant (variant);
+    mx::MxSkinManager::getInstance().notifyThemeChanged();
     const auto& current = theme::ThemeColors::activePalette();
 
     auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (

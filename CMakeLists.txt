@@ -30,4 +30,5 @@ if(ROLL_BUILD_APP)
     FetchContent_MakeAvailable(JUCE)
 
     add_subdirectory(app)
+    add_subdirectory(tools/AssetPrep "${CMAKE_CURRENT_BINARY_DIR}/tools/AssetPrep")
 endif()
