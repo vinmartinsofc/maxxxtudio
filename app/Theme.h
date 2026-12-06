@@ -34,6 +34,7 @@ struct ThemeColors final
         juce::Colour pill_active_border;
         juce::Colour pill_active_fg;
         juce::Colour accent_neutral;
+        juce::Colour accent_mxui;
         juce::Colour text_secondary;
     };
 
@@ -44,7 +45,8 @@ struct ThemeColors final
             juce::Colour (0xff2b2b32),
             juce::Colour (0xffececef), juce::Colour (0xff2e2e36),
             juce::Colour (0xff5a5a66), juce::Colour (0xffffffff),
-            juce::Colour (0xffd4d4dc), juce::Colour (0xff858592)
+            juce::Colour (0xffd4d4dc), juce::Colour (0xffffb36b),
+            juce::Colour (0xff858592)
         },
         {
             juce::Colour (0xff100f0e), juce::Colour (0xff181716),
@@ -52,7 +54,8 @@ struct ThemeColors final
             juce::Colour (0xff312f2c),
             juce::Colour (0xffeae7e1), juce::Colour (0xff33312e),
             juce::Colour (0xff6e6a63), juce::Colour (0xfff5f3ef),
-            juce::Colour (0xffc8c3b8), juce::Colour (0xff8c877e)
+            juce::Colour (0xffc8c3b8), juce::Colour (0xffffb36b),
+            juce::Colour (0xff8c877e)
         }
     }};
 
@@ -67,6 +70,7 @@ struct ThemeColors final
     inline static juce::Colour pill_active_border = palettes[0].pill_active_border;
     inline static juce::Colour pill_active_fg = palettes[0].pill_active_fg;
     inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
+    inline static juce::Colour accent_mxui = palettes[0].accent_mxui;
     inline static juce::Colour text_secondary = palettes[0].text_secondary;
 
     inline static juce::Colour bg_surface = pill_inactive_bg;
@@ -144,6 +148,7 @@ struct ThemeColors final
         pill_active_border = palette.pill_active_border;
         pill_active_fg = palette.pill_active_fg;
         accent_neutral = palette.accent_neutral;
+        accent_mxui = palette.accent_mxui;
         text_secondary = palette.text_secondary;
         bg_surface = pill_inactive_bg;
         bg_surface_active = pill_active_bg;

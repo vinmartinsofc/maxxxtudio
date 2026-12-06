@@ -1,6 +1,7 @@
 #include "MxKnob.h"
 #include "MxButton.h"
 #include "MxComboBox.h"
+#include "MxCheckBox.h"
 #include "MxGlassDisplay.h"
 #include "MxMeter.h"
 #include "MxPanel.h"
@@ -46,13 +47,15 @@ public:
             juce::ParameterID ("enabled", 1), "Enabled", false));
         layout.add (std::make_unique<juce::AudioParameterBool> (
             juce::ParameterID ("signal", 1), "Signal", true));
+        layout.add (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID ("checkbox_led", 1), "LED Checkbox", true));
         layout.add (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID ("mode", 1), "Mode",
             juce::StringArray { "Clean", "Warm", "Bright" }, 0));
         return layout;
     }
 
-    const juce::String getName() const override { return "MxUi Silver Showcase"; }
+    const juce::String getName() const override { return "MxUi Dark Showcase"; }
     void prepareToPlay (double, int) override {}
     void releaseResources() override {}
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
@@ -76,43 +79,13 @@ public:
     juce::AudioProcessorValueTreeState parameters;
 };
 
-class FramedToggleCell final : public juce::Component
-{
-public:
-    explicit FramedToggleCell (mx::MxToggle& control)
-        : toggle (control)
-    {
-        addAndMakeVisible (toggle);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        const auto size = juce::Point<float> (
-            juce::jmin (118.0f, static_cast<float> (getWidth())),
-            juce::jmin (42.0f, static_cast<float> (getHeight())));
-        const auto bounds = getLocalBounds().toFloat().withSizeKeepingCentre (
-            size.x, size.y).reduced (0.5f);
-        g.setColour (mx::MxSkin::current().panelBorder.withAlpha (0.42f));
-        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
-    }
-
-    void resized() override
-    {
-        const auto width = juce::jmin (118, getWidth());
-        const auto height = juce::jmin (42, getHeight());
-        toggle.setBounds (getLocalBounds().withSizeKeepingCentre (width, height).reduced (7, 5));
-    }
-
-private:
-    mx::MxToggle& toggle;
-};
-
 class CompactActionCell final : public juce::Component
 {
 public:
     CompactActionCell()
         : button ("ACTION")
     {
+        button.setActionStyle (true);
         addAndMakeVisible (button);
     }
 
@@ -162,9 +135,9 @@ class KnobShowcase final : public juce::Component
 {
 public:
     KnobShowcase()
-        : panel ("SILVER KNOBS", "Fixed steel face / machined bezel / full-range arc"),
+        : panel ("DARK KNOBS", "Fixed dark cap / shared skin ring / full-range arc"),
           arcPanel ("VALUE ARC", "MEDIUM / 0%, 25%, 50%, 75%, 100%"),
-          componentPanel ("SHARED CONTROLS", "Button / toggle / meter"),
+          componentPanel ("SHARED CONTROLS", "Button / toggle / checkbox / meter"),
           glassDisplay(),
           smallKnob (processor.parameters, "knob_s", "SMALL",
                      mx::KnobSize::S, mx::ValueFormat::normalizedPercent),
@@ -174,9 +147,8 @@ public:
                      mx::KnobSize::L, mx::ValueFormat::normalizedPercent),
           enableToggle (processor.parameters, "enabled", "ENABLE"),
           signalToggle (processor.parameters, "signal", "SIGNAL"),
-          enableCell (enableToggle),
-          signalCell (signalToggle),
-          meter (12),
+          ledCheckBox (processor.parameters, "checkbox_led", "CHECK"),
+          meter (12, mx::MxMeter::Mode::stereo),
           modeBox ("MODE"),
           valueField ("-12.0 dB")
     {
@@ -206,7 +178,7 @@ public:
         modeBox.addItem ("Warm", 2);
         modeBox.addItem ("Bright", 3);
         modeBox.attachTo (processor.parameters, "mode");
-        meter.setValue (1.0f);
+        meter.setStereoLevels (0.86f, 0.68f);
 
         constexpr std::array<int, 5> arcPercentages { 0, 25, 50, 75, 100 };
         for (std::size_t index = 0; index < arcPercentages.size(); ++index)
@@ -223,8 +195,9 @@ public:
 
         for (auto* knob : knobs())
             panel.addAndMakeVisible (*knob);
-        componentPanel.addAndMakeVisible (enableCell);
-        componentPanel.addAndMakeVisible (signalCell);
+        componentPanel.addAndMakeVisible (enableToggle);
+        componentPanel.addAndMakeVisible (signalToggle);
+        componentPanel.addAndMakeVisible (ledCheckBox);
         componentPanel.addAndMakeVisible (actionButton);
         componentPanel.addAndMakeVisible (meter);
         componentPanel.addAndMakeVisible (modeBox);
@@ -348,21 +321,23 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto skin = mx::MxSkin::current();
-        g.setTiledImageFill (skin.panelTexture, 0, 0, 1.0f);
-        g.fillAll();
+        g.fillAll (skin.windowBackground);
         g.setColour (skin.windowTextureTint);
-        g.fillAll();
+        for (int offset = -getHeight(); offset < getWidth(); offset += 8)
+            g.drawLine (static_cast<float> (offset), 0.0f,
+                        static_cast<float> (offset + getHeight()),
+                        static_cast<float> (getHeight()), 1.0f);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (16);
         panel.setBounds (area.removeFromTop (270));
-        area.removeFromTop (12);
+        area.removeFromTop (4);
         arcPanel.setBounds (area.removeFromTop (210));
-        area.removeFromTop (12);
+        area.removeFromTop (4);
         componentPanel.setBounds (area.removeFromTop (145));
-        area.removeFromTop (12);
+        area.removeFromTop (4);
         glassDisplay.setBounds (area);
     }
 
@@ -383,8 +358,7 @@ private:
     mx::MxKnob largeKnob;
     mx::MxToggle enableToggle;
     mx::MxToggle signalToggle;
-    FramedToggleCell enableCell;
-    FramedToggleCell signalCell;
+    mx::MxCheckBox ledCheckBox;
     CompactActionCell actionButton;
     mx::MxMeter meter;
     mx::MxComboBox modeBox;
@@ -396,13 +370,13 @@ class MainWindow final : public juce::DocumentWindow
 {
 public:
     MainWindow()
-        : juce::DocumentWindow ("MxUi Silver Showcase", theme::panel(),
+        : juce::DocumentWindow ("MxUi Dark Showcase", theme::panel(),
                                 juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
         setResizable (false, false);
         setColour (juce::ResizableWindow::backgroundColourId,
-                   mx::MxSkin::current().panelBottom);
+                   mx::MxSkin::current().windowBackground);
         setContentOwned (new KnobShowcase(), true);
         centreWithSize (920, 880);
         setVisible (true);
@@ -417,7 +391,7 @@ public:
 class MxUiKnobTestApplication final : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override { return "MxUi Silver Showcase"; }
+    const juce::String getApplicationName() override { return "MxUi Dark Showcase"; }
     const juce::String getApplicationVersion() override { return "1.0"; }
 
     void initialise (const juce::String& commandLine) override

@@ -16,10 +16,12 @@ const char* resourceName (mx::Asset asset)
 {
     switch (asset)
     {
-        case mx::Asset::knobBezelSilver: return "knob_bezel_png";
-        case mx::Asset::knobFaceSilver:  return "knob_face_silver_png";
-        case mx::Asset::panelSilver:     return "panel_silver_jpg";
-        case mx::Asset::displayGlass:    return "display_glass_jpg";
+        case mx::Asset::buttonFaceDark: return "button_face_png";
+        case mx::Asset::knobFaceBright: return "knob_face_bright_png";
+        case mx::Asset::knobCapDark: return "knob_cap_dark_png";
+        case mx::Asset::ledOffDark:  return "led_off_dark_png";
+        case mx::Asset::ledOnDark:   return "led_on_dark_png";
+        case mx::Asset::panelDark:   return "panel_dark_2_jpg";
     }
 
     return "";
@@ -109,16 +111,7 @@ juce::Image MxAssets::getImage (Asset asset, int width, int height, float scaleF
     if (image.isNull())
         return {};
 
-    if (asset == Asset::knobBezelSilver)
-    {
-        const auto side = juce::roundToInt (
-            static_cast<float> (juce::jmin (image.getWidth(), image.getHeight())) * 0.82f);
-        image = image.getClippedImage ({ (image.getWidth() - side) / 2,
-                                         (image.getHeight() - side) / 2,
-                                         side, side });
-    }
-
-    image = asset == Asset::knobFaceSilver
+    image = asset != Asset::panelDark
         ? rescaleWithMipmaps (image, pixelWidth, pixelHeight)
         : image.rescaled (pixelWidth, pixelHeight,
                           juce::Graphics::ResamplingQuality::highResamplingQuality);

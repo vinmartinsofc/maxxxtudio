@@ -1,4 +1,8 @@
 #include "DelayMasterProcessor.h"
+#include "MxComboBox.h"
+#include "MxKnob.h"
+#include "MxMeter.h"
+#include "MxPanel.h"
 #include <catch2/catch_test_macros.hpp>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -90,36 +94,46 @@ TEST_CASE ("Delay Master editor lays out its audio controls", "[delay-master]")
     juce::ScopedJuceInitialiser_GUI gui;
     DelayMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-    juce::Slider* feedback = nullptr;
+    mx::MxKnob* feedbackKnob = nullptr;
     juce::Label* feedbackValue = nullptr;
-    juce::ComboBox* timeMode = nullptr;
-    juce::ComboBox* rightGrid = nullptr;
-    juce::Component* outputMeter = nullptr;
+    mx::MxComboBox* timeMode = nullptr;
+    mx::MxComboBox* rightGrid = nullptr;
+    mx::MxMeter* outputMeter = nullptr;
+    int visiblePanels = 0;
 
     for (int index = 0; index < editor->getNumChildComponents(); ++index)
     {
         auto* child = editor->getChildComponent (index);
         if (child->getName() == "feedback")
-            feedback = dynamic_cast<juce::Slider*> (child);
-        else if (child->getName() == "feedback_value")
-            feedbackValue = dynamic_cast<juce::Label*> (child);
+            feedbackKnob = dynamic_cast<mx::MxKnob*> (child);
         else if (child->getName() == "sync_mode")
-            timeMode = dynamic_cast<juce::ComboBox*> (child);
+            timeMode = dynamic_cast<mx::MxComboBox*> (child);
         else if (child->getName() == "division_right")
-            rightGrid = dynamic_cast<juce::ComboBox*> (child);
-        else if (child->getName() == "output_meter")
-            outputMeter = child;
+            rightGrid = dynamic_cast<mx::MxComboBox*> (child);
+        else if (child->getName() == "output_meter_left")
+            outputMeter = dynamic_cast<mx::MxMeter*> (child);
+        else if (dynamic_cast<mx::MxPanel*> (child) != nullptr)
+        {
+            REQUIRE (child->isVisible());
+            REQUIRE (child->getWidth() > 0);
+            REQUIRE (child->getHeight() > 0);
+            ++visiblePanels;
+        }
     }
 
-    REQUIRE (feedback != nullptr);
-    REQUIRE (feedback->isVisible());
-    REQUIRE (feedback->getWidth() > 0);
+    REQUIRE (visiblePanels == 5);
+    REQUIRE (feedbackKnob != nullptr);
+    REQUIRE (feedbackKnob->isVisible());
+    REQUIRE (feedbackKnob->getWidth() > 0);
     REQUIRE (timeMode != nullptr);
     REQUIRE (timeMode->isVisible());
     REQUIRE (timeMode->getWidth() > 0);
+    for (int index = 0; index < feedbackKnob->getNumChildComponents(); ++index)
+        if (feedbackKnob->getChildComponent (index)->getName() == "feedback_value")
+            feedbackValue = dynamic_cast<juce::Label*> (feedbackKnob->getChildComponent (index));
     REQUIRE (feedbackValue != nullptr);
     REQUIRE (feedbackValue->getText() == "38%");
-    feedback->setValue (75.0, juce::sendNotificationSync);
+    feedbackKnob->getSlider().setValue (75.0, juce::sendNotificationSync);
     REQUIRE (feedbackValue->getText() == "75%");
     REQUIRE (rightGrid != nullptr);
     rightGrid->setSelectedId (5, juce::sendNotificationSync);

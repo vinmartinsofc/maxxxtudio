@@ -55,10 +55,12 @@ else()
 endif()
 
 set(MAXXXTUDIO_UI_ASSET_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_face_silver.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_bezel.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/materials/panel_silver.jpg"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/materials/display_glass.jpg")
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/button_face.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_cap_dark.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_face_bright.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg")
 juce_add_binary_data(MxUiAssets
     NAMESPACE MxUiBinaryData
     HEADER_NAME MxUiBinaryData.h
@@ -67,10 +69,12 @@ juce_add_binary_data(MxUiAssets
 add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxAssets.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxButton.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCheckBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxComboBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGlassDisplay.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnob.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLookAndFeel.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMetalPlate.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeter.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPanel.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkin.cpp"
@@ -104,6 +108,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
+    DelayMasterEditor.cpp
     DelayMasterProcessor.cpp
     EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
@@ -300,6 +305,7 @@ if(ROLL_BUILD_TESTS)
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
+        DelayMasterEditor.cpp
         DelayMasterProcessor.cpp
         EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
@@ -319,6 +325,7 @@ if(ROLL_BUILD_TESTS)
             Catch2::Catch2WithMain
             MaXXXtudioIcons
             MaXXXtudioTypography
+            MxUi
             juce::juce_audio_utils
             juce::juce_audio_devices
             juce::juce_audio_processors
@@ -341,7 +348,7 @@ if(ROLL_BUILD_TESTS)
     add_test(NAME MxUiTests COMMAND mx_ui_tests)
 
     juce_add_gui_app(MxUiKnobTestWindow
-        PRODUCT_NAME "MxUi Silver Showcase"
+        PRODUCT_NAME "MxUi Dark Showcase"
         COMPANY_NAME "rjc"
         VERSION ${PROJECT_VERSION})
     target_sources(MxUiKnobTestWindow PRIVATE ../tests/MxUiKnobTestWindow.cpp)

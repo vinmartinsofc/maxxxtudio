@@ -14,7 +14,7 @@ public:
     ~MxButton() override;
 
     void setSkin (MxSkin);
-    void paint (juce::Graphics&) override;
+    void setActionStyle (bool);
     void resized() override;
 
 private:
@@ -22,6 +22,8 @@ private:
     {
     public:
         void setSkin (MxSkin);
+        void setFaceImage (const juce::Image*);
+        void setActionStyle (bool);
         void drawButtonBackground (juce::Graphics&, juce::Button&,
                                    const juce::Colour&, bool, bool) override;
         void drawButtonText (juce::Graphics&, juce::TextButton&, bool, bool) override;
@@ -29,13 +31,15 @@ private:
     private:
         void skinChanged() override;
         MxSkin skin;
+        const juce::Image* faceImage = nullptr;
+        bool actionStyle = false;
     };
 
-    void rebuildGlowCache();
+    void rebuildFaceCache();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     MxSkin skin;
+    juce::Image faceCache;
     ButtonLookAndFeel lookAndFeel;
-    juce::Image glowCache;
 };
 }

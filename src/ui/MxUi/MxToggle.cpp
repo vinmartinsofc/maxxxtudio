@@ -14,18 +14,18 @@ MxToggle::MxToggle (juce::AudioProcessorValueTreeState& state,
     button.setButtonText ({});
     button.setLookAndFeel (&lookAndFeel);
     button.setClickingTogglesState (true);
-    button.onClick = [this] { repaint(); };
+    button.addListener (this);
     addAndMakeVisible (button);
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         state, parameterId, button);
-    rebuildGlowCache();
     MxSkinManager::getInstance().addChangeListener (this);
 }
 
 MxToggle::~MxToggle()
 {
     MxSkinManager::getInstance().removeChangeListener (this);
+    button.removeListener (this);
     button.setLookAndFeel (nullptr);
 }
 
@@ -41,6 +41,16 @@ void MxToggle::changeListenerCallback (juce::ChangeBroadcaster*)
     setSkin (MxSkin::current (256, 256, getDesktopScaleFactor()));
 }
 
+void MxToggle::buttonClicked (juce::Button*)
+{
+    repaint();
+}
+
+void MxToggle::buttonStateChanged (juce::Button*)
+{
+    repaint();
+}
+
 void MxToggle::setTooltip (const juce::String& tooltip)
 {
     button.setTooltip (tooltip);
@@ -49,34 +59,43 @@ void MxToggle::setTooltip (const juce::String& tooltip)
 void MxToggle::paint (juce::Graphics& g)
 {
     const auto centreY = static_cast<float> (getHeight()) * 0.5f;
-    g.setFont (Fonts::label (12.0f));
-    const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
-        g.getCurrentFont(), label);
-    const auto pairWidth = 17 + textWidth;
-    const auto pairX = juce::jmax (0, (getWidth() - pairWidth) / 2);
-    const auto ledX = static_cast<float> (pairX);
+    const auto labelFont = Fonts::label (12.0f);
+    g.setFont (labelFont);
+    constexpr int switchHeight = 16;
+    constexpr int labelGap = 8;
+    const auto isOn = button.getToggleState();
+    const auto trackBounds = getTrackBounds();
+    const auto pairX = juce::roundToInt (trackBounds.getX());
 
-    const auto ledBounds = juce::Rectangle<float> (ledX, centreY - 5.0f, 10.0f, 10.0f);
-    if (button.getToggleState() && glowCache.isValid())
-        g.drawImageAt (glowCache, pairX - 9, juce::roundToInt (centreY - 14.0f));
+    if (isOn && glowCache.isValid())
+        g.drawImage (glowCache, glowBounds);
 
-    if (button.getToggleState())
-    {
-        g.setGradientFill (juce::ColourGradient (skin.accentStart, ledBounds.getX(),
-                                                 ledBounds.getY(), skin.accentEnd,
-                                                 ledBounds.getRight(),
-                                                 ledBounds.getBottom(), false));
-    }
-    else
-    {
-        g.setColour (skin.trackDim);
-    }
-    g.fillEllipse (ledBounds);
+    g.setColour (isOn ? skin.trackDim : skin.ringOuterBottom);
+    g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+    g.setColour (isOn ? skin.accentStart : skin.panelBorder);
+    g.drawRoundedRectangle (trackBounds.reduced (0.5f),
+                            trackBounds.getHeight() * 0.5f - 0.5f, 1.0f);
+
+    constexpr float thumbSize = switchHeight - 4.0f;
+    const auto thumbX = isOn
+        ? trackBounds.getRight() - thumbSize - 2.0f
+        : trackBounds.getX() + 2.0f;
+    const juce::Rectangle<float> thumbBounds (
+        thumbX, centreY - thumbSize * 0.5f, thumbSize, thumbSize);
+    g.setGradientFill (juce::ColourGradient (
+        skin.ringTop, thumbBounds.getCentreX(), thumbBounds.getY(),
+        skin.ringBottom, thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
+    g.fillEllipse (thumbBounds);
     g.setColour (skin.rimDark);
-    g.drawEllipse (ledBounds, 1.0f);
+    g.drawEllipse (thumbBounds, 1.0f);
+    g.setColour (skin.rimLight);
+    g.drawLine (thumbBounds.getX() + 2.0f, thumbBounds.getY() + 1.0f,
+                thumbBounds.getRight() - 2.0f, thumbBounds.getY() + 1.0f, 1.0f);
 
     g.setColour (skin.textPrimary);
-    g.drawText (label, pairX + 17, 0, juce::jmax (0, getWidth() - pairX - 17), getHeight(),
+    g.drawText (label, pairX + juce::roundToInt (trackBounds.getWidth()) + labelGap, 0,
+                juce::jmax (0, getWidth() - pairX
+                              - juce::roundToInt (trackBounds.getWidth()) - labelGap), getHeight(),
                 juce::Justification::centredLeft, true);
 }
 
@@ -86,17 +105,44 @@ void MxToggle::resized()
     rebuildGlowCache();
 }
 
+juce::Rectangle<float> MxToggle::getTrackBounds() const
+{
+    const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
+        Fonts::label (12.0f), label);
+    constexpr int switchWidth = 30;
+    constexpr int labelGap = 8;
+    const auto pairWidth = switchWidth + labelGap + textWidth;
+    const auto pairX = juce::jmax (0, (getWidth() - pairWidth) / 2);
+    constexpr float switchHeight = 16.0f;
+    const auto centreY = static_cast<float> (getHeight()) * 0.5f;
+    return { static_cast<float> (pairX), centreY - switchHeight * 0.5f,
+             static_cast<float> (switchWidth), switchHeight };
+}
+
 void MxToggle::rebuildGlowCache()
 {
-    constexpr int cacheSize = 28;
+    const auto trackBounds = getTrackBounds();
+    if (trackBounds.isEmpty())
+    {
+        glowCache = {};
+        glowBounds = {};
+        return;
+    }
+
+    constexpr float padding = 8.0f;
+    glowBounds = trackBounds.expanded (padding);
     const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
-    const auto pixelSize = juce::jmax (1, juce::roundToInt (cacheSize * scale));
-    glowCache = juce::Image (juce::Image::ARGB, pixelSize, pixelSize, true);
+    const auto pixelWidth = juce::jmax (1, juce::roundToInt (glowBounds.getWidth() * scale));
+    const auto pixelHeight = juce::jmax (1, juce::roundToInt (glowBounds.getHeight() * scale));
+    glowCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
 
     juce::Graphics g (glowCache);
     g.addTransform (juce::AffineTransform::scale (scale));
-    juce::Path led;
-    led.addEllipse (9.0f, 9.0f, 10.0f, 10.0f);
-    juce::DropShadow (skin.accentGlow, 7, { 0, 0 }).drawForPath (g, led);
+    juce::Path track;
+    track.addRoundedRectangle (
+        trackBounds.translated (-glowBounds.getX(), -glowBounds.getY()),
+        trackBounds.getHeight() * 0.5f);
+    juce::DropShadow (skin.accentGlow.withAlpha (0.35f), 6, { 0, 0 })
+        .drawForPath (g, track);
 }
 }

@@ -1,5 +1,6 @@
 #include "MxGlassDisplay.h"
 
+#include "MxMetalPlate.h"
 #include "MxSkinManager.h"
 
 namespace mx
@@ -65,24 +66,17 @@ void MxGlassDisplay::drawBackground (juce::Graphics& g,
     if (bounds.isEmpty())
         return;
 
-    constexpr float cornerRadius = 8.0f;
-    const auto surfaceBounds = bounds.reduced (0.5f);
+    drawMetalPlate (g, bounds, skin);
+
+    const auto surfaceBounds = bounds.reduced (5.0f);
+    if (surfaceBounds.isEmpty())
+        return;
+
     juce::Path surface;
-    surface.addRoundedRectangle (surfaceBounds, cornerRadius);
-    g.setGradientFill (juce::ColourGradient (
-        skin.meterWell.brighter (0.35f), surfaceBounds.getX(), surfaceBounds.getY(),
-        skin.meterWell, surfaceBounds.getX(), surfaceBounds.getBottom(), false));
-    g.fillPath (surface);
+    surface.addRoundedRectangle (surfaceBounds, 7.0f);
 
     juce::Graphics::ScopedSaveState saveState (g);
     g.reduceClipRegion (surface);
-
-    if (skin.glassTexture.isValid())
-    {
-        juce::Graphics::ScopedSaveState textureState (g);
-        g.setOpacity (0.9f);
-        g.drawImage (skin.glassTexture, surfaceBounds);
-    }
 
     const auto gridColour = skin.accentStart;
     constexpr float gridSpacing = 18.0f;
@@ -107,15 +101,6 @@ void MxGlassDisplay::drawBackground (juce::Graphics& g,
     g.setGradientFill (reflection);
     g.fillRect (surfaceBounds.getX(), surfaceBounds.getY(),
                 surfaceBounds.getWidth(), reflectionHeight);
-
-    g.setColour (skin.panelBorder);
-    g.strokePath (surface, juce::PathStrokeType (1.0f));
-    g.setColour (skin.rimLight.withAlpha (0.45f));
-    g.drawLine (surfaceBounds.getX() + cornerRadius, surfaceBounds.getY() + 0.5f,
-                surfaceBounds.getRight() - cornerRadius, surfaceBounds.getY() + 0.5f, 1.0f);
-    g.setColour (skin.rimDark.withAlpha (0.8f));
-    g.drawLine (surfaceBounds.getX() + cornerRadius, surfaceBounds.getBottom() - 0.5f,
-                surfaceBounds.getRight() - cornerRadius, surfaceBounds.getBottom() - 0.5f, 1.0f);
 }
 
 void MxGlassDisplay::rebuildBackground()

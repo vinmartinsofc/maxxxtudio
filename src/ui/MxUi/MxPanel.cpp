@@ -1,6 +1,7 @@
 #include "MxPanel.h"
 
 #include "Fonts.h"
+#include "MxMetalPlate.h"
 #include "MxSkinManager.h"
 #include <algorithm>
 
@@ -82,55 +83,7 @@ void MxPanel::resized()
 
 void MxPanel::drawBackground (juce::Graphics& g, juce::Rectangle<float> bounds) const
 {
-    if (bounds.isEmpty())
-        return;
-
-    constexpr float cornerRadius = 8.0f;
-    juce::Path surface;
-    surface.addRoundedRectangle (bounds.reduced (0.5f), cornerRadius);
-
-    if (skin.panelTexture.isValid())
-    {
-        juce::Graphics::ScopedSaveState saveState (g);
-        g.reduceClipRegion (surface);
-        g.setTiledImageFill (skin.panelTexture, 0, 0, skin.textureOpacity);
-        g.fillRect (bounds);
-
-        g.setColour (skin.panelTint);
-        g.fillPath (surface);
-        g.setGradientFill (juce::ColourGradient (
-            skin.panelGradientTop, bounds.getCentreX(), bounds.getY(),
-            skin.panelGradientBottom, bounds.getCentreX(), bounds.getBottom(),
-            false));
-        g.fillPath (surface);
-    }
-    else
-    {
-        g.setGradientFill (juce::ColourGradient (skin.panelTop, bounds.getX(), bounds.getY(),
-                                                 skin.panelBottom, bounds.getX(),
-                                                 bounds.getBottom(), false));
-        g.fillPath (surface);
-    }
-
-    juce::Path innerShadowShape;
-    innerShadowShape.addRoundedRectangle (bounds.reduced (3.0f), cornerRadius - 3.0f);
-    juce::Path innerShadowStroke;
-    juce::PathStrokeType (6.0f).createStrokedPath (innerShadowStroke, innerShadowShape);
-    {
-        juce::Graphics::ScopedSaveState saveState (g);
-        g.reduceClipRegion (surface);
-        juce::DropShadow (skin.shadowColour.withAlpha (0.28f), 5, { 0, 0 })
-            .drawForPath (g, innerShadowStroke);
-    }
-
-    g.setColour (skin.panelBorder);
-    g.strokePath (surface, juce::PathStrokeType (1.0f));
-    g.setColour (skin.panelBorder.brighter (0.3f));
-    g.drawLine (bounds.getX() + cornerRadius, bounds.getY() + 0.5f,
-                bounds.getRight() - cornerRadius, bounds.getY() + 0.5f, 1.0f);
-    g.setColour (skin.panelBorder.darker (0.3f));
-    g.drawLine (bounds.getX() + cornerRadius, bounds.getBottom() - 0.5f,
-                bounds.getRight() - cornerRadius, bounds.getBottom() - 0.5f, 1.0f);
+    drawMetalPlate (g, bounds, skin);
 }
 
 void MxPanel::rebuildBackground()

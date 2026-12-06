@@ -6,10 +6,12 @@ namespace mx
 {
 enum class Asset
 {
-    knobBezelSilver,
-    knobFaceSilver,
-    panelSilver,
-    displayGlass
+    buttonFaceDark,
+    knobFaceBright,
+    knobCapDark,
+    ledOffDark,
+    ledOnDark,
+    panelDark
 };
 
 class MxAssets final

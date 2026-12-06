@@ -307,7 +307,7 @@ public:
         title.setText ("Appearance", juce::dontSendNotification);
         addAndMakeVisible (title);
 
-        description.setText ("Choose the accent palette; plugin interfaces use the silver MxUi style.",
+        description.setText ("Choose the accent palette used by plugin interfaces and MxUi.",
                              juce::dontSendNotification);
         description.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (description);

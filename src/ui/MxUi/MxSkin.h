@@ -8,9 +8,12 @@ namespace mx
 struct MxSkin
 {
     juce::Image capImage;
-    juce::Image bezelImage;
+    juce::Colour capRimTop;
+    juce::Colour capRimBottom;
+    juce::Image buttonFaceImage;
+    juce::Image ledOffImage;
+    juce::Image ledOnImage;
     juce::Image panelTexture;
-    juce::Image glassTexture;
     juce::Colour ringTop;
     juce::Colour ringBottom;
     juce::Colour ringOuterTop;
@@ -27,7 +30,13 @@ struct MxSkin
     juce::Colour panelTint;
     juce::Colour panelGradientTop;
     juce::Colour panelGradientBottom;
+    juce::Colour plateTopHighlight;
+    juce::Colour plateBottomShadow;
+    juce::Colour plateCornerGlow;
+    juce::Colour windowBackground;
     juce::Colour windowTextureTint;
+    juce::Colour actionBorderTop;
+    juce::Colour actionBorderBottom;
     juce::Colour textPrimary;
     juce::Colour textSecondary;
     juce::Colour accentStart;
@@ -36,6 +45,7 @@ struct MxSkin
     juce::Colour meterWell;
     juce::Colour meterScale;
     juce::Colour meterRed;
+    juce::Colour meterSegmentOff;
     juce::Colour valueFieldBackground;
     juce::Colour valueFieldBorderDark;
     juce::Colour valueFieldBorderLight;
@@ -44,7 +54,5 @@ struct MxSkin
 
     static MxSkin current (int imageWidth = 256, int imageHeight = 256,
                            float scaleFactor = 1.0f);
-    static MxSkin silver (int imageWidth = 256, int imageHeight = 256,
-                          float scaleFactor = 1.0f);
 };
 }

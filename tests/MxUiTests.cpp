@@ -2,82 +2,86 @@
 #include "MxComboBox.h"
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
+#include "MxMeter.h"
 #include "MxPanel.h"
 #include "MxSkin.h"
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cmath>
 
-TEST_CASE ("MxUi uses the silver skin and its embedded assets", "[mx-ui]")
+TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
 {
-    const auto silver = mx::MxSkin::silver (40, 40);
+    const auto dark = mx::MxSkin::current (40, 40);
+    const auto buttonFace = mx::MxAssets::getOriginalImage (mx::Asset::buttonFaceDark);
+    const auto brightKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceBright);
+    const auto darkKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobCapDark);
 
-    REQUIRE_FALSE (silver.capImage.isNull());
-    REQUIRE_FALSE (silver.bezelImage.isNull());
-    REQUIRE_FALSE (silver.panelTexture.isNull());
-    REQUIRE_FALSE (silver.glassTexture.isNull());
-    CHECK (silver.capImage.getWidth() == 40);
-    CHECK (silver.bezelImage.getWidth() == 40);
-    CHECK (silver.capImage.getPixelAt (0, 0).getAlpha() == 0);
-    CHECK (silver.capImage.getPixelAt (20, 20).getAlpha() > 0);
-    CHECK (silver.bezelImage.getPixelAt (20, 20).getAlpha() == 0);
-    CHECK (silver.panelTexture.getWidth() == 1024);
-    CHECK (silver.panelTexture.getHeight() == 1024);
-    CHECK (silver.glassTexture.getHeight() == 40);
-    CHECK (silver.ringTop.getBrightness() > silver.ringBottom.getBrightness());
-    CHECK (silver.panelTop.getBrightness() > silver.panelBottom.getBrightness());
-    CHECK (mx::MxSkin::current (40, 40).ringTop == silver.ringTop);
-}
-
-TEST_CASE ("Glass texture preserves the full source image", "[mx-ui]")
-{
-    const auto original = mx::MxAssets::getOriginalImage (mx::Asset::displayGlass);
-    const auto texture = mx::MxAssets::getImage (mx::Asset::displayGlass, 40, 40);
-    REQUIRE_FALSE (original.isNull());
-    REQUIRE_FALSE (texture.isNull());
-
-    const auto expected = original.rescaled (
-        40, 40, juce::Graphics::ResamplingQuality::highResamplingQuality);
-
-    CHECK (texture.getWidth() == 40);
-    CHECK (texture.getPixelAt (0, 0) == expected.getPixelAt (0, 0));
-    CHECK (texture.getPixelAt (20, 20) == expected.getPixelAt (20, 20));
-    CHECK (texture.getPixelAt (39, 39) == expected.getPixelAt (39, 39));
-}
-
-TEST_CASE ("Only the small silver knob face uses softened contrast", "[mx-ui]")
-{
-    const auto source = mx::MxAssets::getImage (mx::Asset::knobFaceSilver, 40, 40);
-    const auto small = mx::MxSkin::silver (40, 40).capImage;
-    const auto medium = mx::MxSkin::silver (80, 80).capImage;
-    const auto mediumSource = mx::MxAssets::getImage (mx::Asset::knobFaceSilver, 80, 80);
-
-    const auto contrastEnergy = [] (const juce::Image& image)
+    REQUIRE_FALSE (buttonFace.isNull());
+    REQUIRE_FALSE (brightKnobFace.isNull());
+    REQUIRE_FALSE (darkKnobFace.isNull());
+    REQUIRE_FALSE (dark.capImage.isNull());
+    REQUIRE_FALSE (dark.ledOffImage.isNull());
+    REQUIRE_FALSE (dark.ledOnImage.isNull());
+    REQUIRE_FALSE (dark.panelTexture.isNull());
+    CHECK (dark.capImage.getWidth() == 40);
+    CHECK (dark.capImage.getPixelAt (0, 0).getAlpha() == 0);
+    CHECK (dark.capImage.getPixelAt (20, 20).getAlpha() > 0);
+    CHECK (brightKnobFace.getPixelAt (brightKnobFace.getWidth() / 2,
+                                      brightKnobFace.getHeight() / 2).getBrightness()
+           > darkKnobFace.getPixelAt (darkKnobFace.getWidth() / 2,
+                                      darkKnobFace.getHeight() / 2).getBrightness());
+    const auto averageSaturation = [] (const juce::Image& image)
     {
-        double energy = 0.0;
+        double total = 0.0;
         int samples = 0;
         for (int y = 0; y < image.getHeight(); ++y)
-        {
             for (int x = 0; x < image.getWidth(); ++x)
             {
                 const auto pixel = image.getPixelAt (x, y);
-                if (pixel.getAlpha() == 0)
-                    continue;
-
-                const auto average = (static_cast<float> (pixel.getRed())
-                                    + static_cast<float> (pixel.getGreen())
-                                    + static_cast<float> (pixel.getBlue())) / 3.0f;
-                const auto distance = average - 127.5f;
-                energy += distance * distance;
-                ++samples;
+                if (pixel.getAlpha() > 240)
+                {
+                    total += pixel.getSaturation();
+                    ++samples;
+                }
             }
-        }
-        return energy / static_cast<double> (juce::jmax (1, samples));
+        return samples > 0 ? total / samples : 0.0;
     };
-
-    REQUIRE_FALSE (source.isNull());
-    CHECK (contrastEnergy (small) < contrastEnergy (source));
-    CHECK (medium.getPixelAt (40, 40) == mediumSource.getPixelAt (40, 40));
+    CHECK (averageSaturation (brightKnobFace)
+           < averageSaturation (darkKnobFace) * 0.5);
+    CHECK (dark.panelTexture.getWidth() == 1024);
+    CHECK (dark.panelTexture.getHeight() == 1024);
+    CHECK (buttonFace.getPixelAt (0, 0).getAlpha() == 0);
+    CHECK (buttonFace.getPixelAt (0, buttonFace.getHeight() / 2).getAlpha() == 0);
+    CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2, 1).getBrightness() < 0.5f);
+    CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2,
+                                  buttonFace.getHeight() - 2).getBrightness() < 0.5f);
+    CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2,
+                                  buttonFace.getHeight() / 2).getAlpha() == 255);
+    CHECK (dark.ledOnImage.getPixelAt (8, 8).getRed()
+           > dark.ledOnImage.getPixelAt (8, 8).getBlue());
+    CHECK (dark.ringTop.getBrightness() > dark.ringBottom.getBrightness());
+    CHECK (dark.panelTop == juce::Colour (0xff15171a));
+    CHECK (dark.panelBorder == juce::Colour (0xff2a2d33));
+    CHECK (dark.textureOpacity == 0.30f);
+    CHECK (dark.windowBackground == juce::Colour (0xff0a0b0d));
+    CHECK (dark.windowTextureTint == juce::Colours::white.withAlpha (0.05f));
+    CHECK (dark.panelGradientTop == juce::Colour (0xff17191c));
+    CHECK (dark.panelGradientBottom == juce::Colour (0xff121316));
+    CHECK (dark.plateTopHighlight == juce::Colours::white.withAlpha (0.12f));
+    CHECK (dark.plateBottomShadow == juce::Colours::black.withAlpha (0.50f));
+    CHECK (dark.plateCornerGlow == juce::Colours::white.withAlpha (0.04f));
+    CHECK (dark.indicatorColour == juce::Colour (0xffffb36b));
+    CHECK (dark.capRimTop == juce::Colours::white.withAlpha (0.55f));
+    CHECK (dark.capRimBottom == juce::Colours::white.withAlpha (0.08f));
+    CHECK (dark.trackDim == juce::Colour (0xff3a1d18));
+    CHECK (dark.accentStart == juce::Colour (0xffffb36b));
+    CHECK (dark.accentEnd == juce::Colour (0xffe0482a));
+    CHECK (dark.actionBorderTop == juce::Colour (0xffb8bcc2).withAlpha (0.70f));
+    CHECK (dark.actionBorderBottom == juce::Colour (0xffb8bcc2).withAlpha (0.25f));
+    CHECK (dark.meterSegmentOff == juce::Colour (0xff1f2024));
+    CHECK (dark.panelTop == dark.panelBottom);
+    CHECK (dark.accentStart.getRed() > dark.accentStart.getBlue());
+    CHECK (dark.accentGlow.getAlpha() > 0);
 }
 
 TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
@@ -113,10 +117,10 @@ TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
 TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]")
 {
     mx::MxAssets::clearCache();
-    const auto originalTexture = mx::MxAssets::getOriginalImage (mx::Asset::panelSilver);
-    const auto standard = mx::MxAssets::getImage (mx::Asset::knobFaceSilver, 40, 32, 1.0f);
-    const auto repeated = mx::MxAssets::getImage (mx::Asset::knobFaceSilver, 40, 32, 1.0f);
-    const auto highDpi = mx::MxAssets::getImage (mx::Asset::knobFaceSilver, 40, 32, 2.0f);
+    const auto originalTexture = mx::MxAssets::getOriginalImage (mx::Asset::panelDark);
+    const auto standard = mx::MxAssets::getImage (mx::Asset::knobCapDark, 40, 32, 1.0f);
+    const auto repeated = mx::MxAssets::getImage (mx::Asset::knobCapDark, 40, 32, 1.0f);
+    const auto highDpi = mx::MxAssets::getImage (mx::Asset::knobCapDark, 40, 32, 2.0f);
 
     REQUIRE_FALSE (originalTexture.isNull());
     CHECK (originalTexture.getWidth() == 1024);
@@ -129,6 +133,20 @@ TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]"
     CHECK (highDpi.getWidth() == 80);
     CHECK (highDpi.getHeight() == 64);
     mx::MxAssets::clearCache();
+}
+
+TEST_CASE ("MxMeter supports stereo values and keeps setValue compatible", "[mx-ui]")
+{
+    mx::MxMeter meter { 12, mx::MxMeter::Mode::stereo };
+    meter.setStereoLevels (-0.2f, 1.4f);
+
+    CHECK (meter.getLeftValue() == 0.0f);
+    CHECK (meter.getRightValue() == 1.0f);
+
+    meter.setValue (0.42f);
+    CHECK (meter.getValue() == 0.42f);
+    CHECK (meter.getLeftValue() == 0.42f);
+    CHECK (meter.getRightValue() == 0.42f);
 }
 
 TEST_CASE ("MxPanel lays out visible controls below its header", "[mx-ui]")

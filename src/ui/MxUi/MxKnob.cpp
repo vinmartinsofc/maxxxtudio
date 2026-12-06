@@ -192,23 +192,35 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     if (shadowCache.isValid())
         g.drawImage (shadowCache, shadowBounds);
 
-    const auto capRadius = radius * 0.58f;
+    const auto ringBounds = juce::Rectangle<float> (
+        centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
+    juce::Path ring;
+    ring.addEllipse (ringBounds);
+    ring.addEllipse (ringBounds.reduced (radius * 0.15f));
+    ring.setUsingNonZeroWinding (false);
+    g.setGradientFill (juce::ColourGradient (
+        skin.ringTop, centre.x, ringBounds.getY(),
+        skin.ringBottom, centre.x, ringBounds.getBottom(), false));
+    g.fillPath (ring);
+    g.setColour (skin.ringOuterTop);
+    g.strokePath (ring, juce::PathStrokeType (1.0f));
+
+    const auto capRadius = radius * 0.82f;
     const auto capBounds = juce::Rectangle<float> (
         centre.x - capRadius, centre.y - capRadius,
         capRadius * 2.0f, capRadius * 2.0f);
     if (skin.capImage.isValid())
-        g.drawImage (skin.capImage, capBounds);
-
-    const auto ringBounds = juce::Rectangle<float> (
-        centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
-    if (skin.bezelImage.isValid())
     {
         juce::Graphics::ScopedSaveState saveState (g);
-        juce::Path bezelClip;
-        bezelClip.addEllipse (ringBounds);
-        g.reduceClipRegion (bezelClip);
-        g.drawImage (skin.bezelImage, ringBounds);
+        juce::Path capClip;
+        capClip.addEllipse (capBounds);
+        g.reduceClipRegion (capClip);
+        g.drawImage (skin.capImage, capBounds);
     }
+    g.setGradientFill (juce::ColourGradient (
+        skin.capRimTop, centre.x, capBounds.getY(),
+        skin.capRimBottom, centre.x, capBounds.getBottom(), false));
+    g.drawEllipse (capBounds, 1.2f);
 
     const auto proportion = proportionForStep (detail::quantizedKnobProportionStep (
         static_cast<float> (slider.valueToProportionOfLength (slider.getValue()))));
@@ -216,8 +228,8 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     const auto arcRadius = radius * 1.035f;
     const juce::Rectangle<float> valueTrackBounds (
         centre.x - arcRadius, centre.y - arcRadius, arcRadius * 2.0f, arcRadius * 2.0f);
-    const auto arcWidth = juce::jmax (1.5f, radius * 0.035f);
-    g.setColour (skin.trackDim.withAlpha (0.48f));
+    const auto arcWidth = juce::jmax (2.0f, radius * 0.055f);
+    g.setColour (skin.trackDim);
     g.drawEllipse (valueTrackBounds, arcWidth);
 
     if (valueArcGlowCache.isValid())
@@ -226,38 +238,26 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     if (proportion > 0.0f)
     {
         const auto valueArc = detail::knobValueArcPath (centre, arcRadius, proportion);
-        g.setColour (skin.accentStart);
+        const auto arcStart = detail::knobIndicatorPoint (centre, arcRadius, 0.0f);
+        const auto arcEnd = detail::knobIndicatorPoint (centre, arcRadius, proportion);
+        g.setGradientFill (juce::ColourGradient (
+            skin.accentStart, arcStart, skin.accentEnd, arcEnd, false));
         g.strokePath (valueArc, juce::PathStrokeType (
-            juce::jmax (1.5f, radius * 0.035f),
+            arcWidth,
             juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
     const auto indicatorStart = detail::knobIndicatorPoint (
-        centre, radius * 0.10f, proportion);
+        centre, radius * 0.50f, proportion);
     const auto indicatorEnd = detail::knobIndicatorPoint (
-        centre, radius * 0.72f, proportion);
-    const auto indicatorWidth = size == KnobSize::L ? 2.5f
-                                : (size == KnobSize::S ? 2.0f : 2.0f);
+        centre, radius * 0.80f, proportion);
     g.setColour (skin.indicatorColour);
     juce::Path indicator;
     indicator.startNewSubPath (indicatorStart);
     indicator.lineTo (indicatorEnd);
     g.strokePath (indicator, juce::PathStrokeType (
-        indicatorWidth, juce::PathStrokeType::curved,
+        2.5f, juce::PathStrokeType::curved,
         juce::PathStrokeType::rounded));
-
-    const int tickCount = size == KnobSize::S ? 5 : 11;
-    for (int tick = 0; tick < tickCount; ++tick)
-    {
-        const auto proportionAlongArc = static_cast<float> (tick)
-                                      / static_cast<float> (tickCount - 1);
-        const auto inner = detail::knobIndicatorPoint (
-            centre, radius * 1.08f, proportionAlongArc);
-        const auto outer = detail::knobIndicatorPoint (
-            centre, radius * 1.22f, proportionAlongArc);
-        g.setColour (skin.tickColour);
-        g.drawLine (inner.x, inner.y, outer.x, outer.y, 1.5f);
-    }
 }
 
 void MxKnob::resized()
@@ -305,37 +305,51 @@ void MxKnob::rebuildValueArcGlowCache()
     }
 
     const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
-    const auto pixelWidth = juce::jmax (1, juce::roundToInt (bounds.getWidth() * scale));
-    const auto pixelHeight = juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale));
+    constexpr float cachePadding = 14.0f;
+    const auto cacheBounds = bounds.toFloat().expanded (cachePadding);
+    const auto pixelWidth = juce::jmax (1, juce::roundToInt (cacheBounds.getWidth() * scale));
+    const auto pixelHeight = juce::jmax (1, juce::roundToInt (cacheBounds.getHeight() * scale));
     const auto proportionStep = detail::quantizedKnobProportionStep (static_cast<float> (
         slider.valueToProportionOfLength (slider.getValue())));
     const auto newCacheKey = ValueArcGlowCacheKey {
         proportionStep, size, scale, pixelWidth, pixelHeight, skin.accentGlow.getARGB()
     };
-    valueArcGlowBounds = bounds.toFloat();
+    valueArcGlowBounds = cacheBounds;
     if (valueArcGlowCache.isValid() && valueArcGlowCacheKey == newCacheKey)
         return;
 
     valueArcGlowCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
     valueArcGlowCacheKey = newCacheKey;
 
-    const auto proportion = proportionForStep (proportionStep);
-    if (proportion <= 0.0f)
-        return;
-
     juce::Graphics g (valueArcGlowCache);
     g.addTransform (juce::AffineTransform::scale (scale));
-    const juce::Point<float> centre (bounds.getWidth() * 0.5f,
-                                     bounds.getHeight() * 0.5f);
+    const auto proportion = proportionForStep (proportionStep);
+    const juce::Point<float> centre (cachePadding + bounds.getWidth() * 0.5f,
+                                     cachePadding + bounds.getHeight() * 0.5f);
     const auto radius = static_cast<float> (diameterFor (size)) * 0.5f;
-    const auto arc = detail::knobValueArcPath (centre, radius * 1.035f, proportion);
-    juce::Path glowShape;
-    juce::PathStrokeType (juce::jmax (2.0f, radius * 0.035f),
-                          juce::PathStrokeType::curved,
-                          juce::PathStrokeType::rounded)
-        .createStrokedPath (glowShape, arc);
-    juce::DropShadow (skin.accentGlow.withAlpha (0.25f),
-                      juce::jmax (1, juce::roundToInt (radius * 0.08f)),
-                      { 0, 0 }).drawForPath (g, glowShape);
+    const auto drawGlow = [&] (const juce::Path& path, float coreWidth)
+    {
+        const auto drawGlowStroke = [&] (float width, float alpha)
+        {
+            g.setColour (skin.accentGlow.withAlpha (alpha));
+            g.strokePath (path, juce::PathStrokeType (
+                width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
+        drawGlowStroke (coreWidth + 10.0f, 0.06f);
+        drawGlowStroke (coreWidth + 7.0f, 0.10f);
+        drawGlowStroke (coreWidth + 4.0f, 0.18f);
+        drawGlowStroke (coreWidth + 2.0f, 0.30f);
+    };
+
+    if (proportion > 0.0f)
+    {
+        const auto arc = detail::knobValueArcPath (centre, radius * 1.035f, proportion);
+        drawGlow (arc, juce::jmax (2.0f, radius * 0.055f));
+    }
+
+    juce::Path indicator;
+    indicator.startNewSubPath (detail::knobIndicatorPoint (centre, radius * 0.50f, proportion));
+    indicator.lineTo (detail::knobIndicatorPoint (centre, radius * 0.80f, proportion));
+    drawGlow (indicator, 2.5f);
 }
 }
