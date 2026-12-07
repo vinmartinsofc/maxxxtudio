@@ -1,12 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 #include "AudioEngine.h"
 #include "HarmonicMasterProcessor.h"
+#include "MxButton.h"
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
+#include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
 #include "MxPluginShell.h"
 #include "MxToggle.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -53,6 +56,7 @@ TEST_CASE ("Harmonic Master effect amount at zero is transparent")
 TEST_CASE ("Harmonic Master adds a smooth, curve-controlled harmonic response")
 {
     HarmonicMasterProcessor processor;
+    processor.setParameterValue ("effect", 100.0f);
     processor.prepareToPlay (44100.0, 1);
     juce::AudioBuffer<float> buffer (1, 1);
     buffer.setSample (0, 0, 0.25f);
@@ -127,6 +131,30 @@ TEST_CASE ("Harmonic Master three-band crossover remains finite and state is res
              < 0.02f);
 }
 
+TEST_CASE ("Harmonic Master meter peaks can be cleared without changing processing")
+{
+    HarmonicMasterProcessor processor;
+    processor.setParameterValue ("input_db", 12.0f);
+    processor.setParameterValue ("output_db", 12.0f);
+    processor.prepareToPlay (44100.0, 1);
+    juce::AudioBuffer<float> buffer (2, 1);
+    buffer.setSample (0, 0, 0.5f);
+    buffer.setSample (1, 0, 0.25f);
+    process (processor, buffer);
+
+    REQUIRE (processor.getInputPeak (0) > 0.0f);
+    REQUIRE (processor.getOutputPeak (0) > 0.0f);
+    REQUIRE (processor.inputOverloaded());
+    REQUIRE (processor.outputOverloaded());
+    processor.clearInputMeterPeaks();
+    processor.clearOutputMeterPeaks();
+    CHECK (processor.getInputPeak (0) == 0.0f);
+    CHECK (processor.getOutputPeak (0) == 0.0f);
+    CHECK (processor.getEffectActivity() == 0.0f);
+    CHECK_FALSE (processor.inputOverloaded());
+    CHECK_FALSE (processor.outputOverloaded());
+}
+
 TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is registered")
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -136,12 +164,11 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
     REQUIRE (editor->getHeight() == 360);
 
     int meterCount = 0;
-    bool hasInputKnob = false;
-    bool hasCurveKnob = false;
+    std::array<bool, 4> hasKnob {};
     bool hasTransferDisplay = false;
-    bool hasEnabledToggle = false;
-    bool hasBandSplitToggle = false;
+    int toggleCount = 0;
     mx::MxPluginShell* shell = nullptr;
+    mx::MxButton* resetButton = nullptr;
     juce::Component* clipControl = nullptr;
     juce::Component* inputMeter = nullptr;
     juce::Component* outputMeter = nullptr;
@@ -156,41 +183,57 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
             outputMeter = &child;
         else if (child.getName() == "effect_meter")
             activityMeter = &child;
-        if (dynamic_cast<mx::MxToggle*> (&child) != nullptr
-            && child.getName() == "clip_0db")
-            clipControl = &child;
         if (dynamic_cast<mx::MxToggle*> (&child) != nullptr)
         {
-            hasEnabledToggle = hasEnabledToggle || child.getName() == "enabled";
-            hasBandSplitToggle = hasBandSplitToggle || child.getName() == "band_split";
+            ++toggleCount;
+            if (child.getName() == "clip_0db")
+                clipControl = &child;
         }
         if (auto* knob = dynamic_cast<mx::MxKnob*> (&child))
         {
-            hasInputKnob = hasInputKnob || (knob->getName() == "input_db"
-                                             && knob->getDiameter() == 48);
-            hasCurveKnob = hasCurveKnob || (knob->getName() == "curve"
-                                             && knob->getDiameter() == 48);
+            constexpr std::array<const char*, 4> parameterIds {
+                "input_db", "effect", "curve", "output_db"
+            };
+            for (std::size_t index = 0; index < parameterIds.size(); ++index)
+                if (knob->getName() == parameterIds[index]
+                    && knob->getDiameter() == mx::MxLayoutTokens::mainKnob)
+                    hasKnob[index] = true;
         }
         if (child.getName() == "transfer_display")
             hasTransferDisplay = true;
         if (auto* pluginShell = dynamic_cast<mx::MxPluginShell*> (&child))
             shell = pluginShell;
+        if (auto* button = dynamic_cast<mx::MxButton*> (&child);
+            button != nullptr && button->getButtonText() == "RESET")
+            resetButton = button;
     });
 
     REQUIRE (meterCount == 5);
-    REQUIRE (hasInputKnob);
-    REQUIRE (hasCurveKnob);
+    for (const auto foundKnob : hasKnob)
+        REQUIRE (foundKnob);
     REQUIRE (hasTransferDisplay);
-    REQUIRE (hasEnabledToggle);
-    REQUIRE (hasBandSplitToggle);
+    REQUIRE (toggleCount == 3);
     REQUIRE (clipControl != nullptr);
     REQUIRE (inputMeter != nullptr);
     REQUIRE (outputMeter != nullptr);
     REQUIRE (activityMeter != nullptr);
     REQUIRE (shell != nullptr);
+    REQUIRE (resetButton != nullptr);
+    CHECK_FALSE (shell->arePresetControlsVisible());
+    CHECK (shell->getSelectedPresetId() == 0);
     CHECK (shell->getSizeClass() == mx::MxSizeClass::M);
+    CHECK (shell->getWidth() == mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::M));
+    CHECK (shell->getHeight() == mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::M));
     CHECK (shell->getDisplayBounds().getHeight() == 120);
     CHECK (shell->getDisplayBounds().getBottom() < shell->getBodyBounds().getY());
+
+    CHECK (processor.getParameters().getRawParameterValue ("effect")->load() == 0.0f);
+    processor.setParameterValue ("input_db", 12.0f);
+    processor.setParameterValue ("effect", 25.0f);
+    resetButton->triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+    CHECK (processor.getParameters().getRawParameterValue ("input_db")->load() == 0.0f);
+    CHECK (processor.getParameters().getRawParameterValue ("effect")->load() == 0.0f);
 
     REQUIRE (AudioEngine::isNativeEffectIdentifier (HarmonicMasterProcessor::pluginIdentifier));
     AudioEngine engine;

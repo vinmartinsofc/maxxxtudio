@@ -1,19 +1,21 @@
 #include "DelayMasterEditor.h"
 
+#include "Fonts.h"
 #include "MxButton.h"
-#include "MxCheckBox.h"
 #include "MxComboBox.h"
+#include "MxGlassDisplay.h"
 #include "MxKnob.h"
-#include "MxPanel.h"
+#include "MxKnobRow.h"
+#include "MxLayoutTokens.h"
+#include "MxMeterBar.h"
+#include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
-#include "Fonts.h"
-#include "StereoLevelMeter.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -25,8 +27,890 @@ int selectedIndex (float value, int count)
     return std::clamp (static_cast<int> (std::round (value)), 0, count - 1);
 }
 
+const juce::StringArray& delayDivisionNames()
+{
+    static const juce::StringArray names {
+        "1/1", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted",
+        "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16",
+        "1/16 triplet", "1/32"
+    };
+    return names;
+}
+
+constexpr std::array<double, 13> divisionBeats {
+    4.0, 2.0, 3.0, 4.0 / 3.0, 1.0, 1.5, 2.0 / 3.0,
+    0.5, 0.75, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125
+};
+
+class DelayChoiceControl final : public juce::Component
+{
+public:
+    DelayChoiceControl (juce::AudioProcessorValueTreeState& state,
+                        const juce::String& parameterId, const juce::String& labelText,
+                        const juce::StringArray& choices)
+        : label (labelText),
+          combo (parameterId)
+    {
+        setName (parameterId);
+        label.setName (parameterId + "_label");
+        label.setTransparentBackground (true);
+        label.setTextRole (mx::MxValueField::TextRole::Secondary);
+        label.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        label.setJustificationType (juce::Justification::centredLeft);
+        combo.addItemList (choices, 1);
+        combo.attachTo (state, parameterId);
+        addAndMakeVisible (label);
+        addAndMakeVisible (combo);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        label.setSkin (skin);
+        combo.setSkin (std::move (skin));
+    }
+
+    mx::MxComboBox& getCombo() noexcept { return combo; }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::choiceLabelWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1))
+        };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight))
+        };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (label));
+        grid.items.add (juce::GridItem (combo));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxValueField label;
+    mx::MxComboBox combo;
+};
+
+class DelayOutputMeters final : public juce::Component
+{
+public:
+    DelayOutputMeters()
+    {
+        setName ("output_meter_strip");
+        leftMeter.setName ("output_meter_left");
+        rightMeter.setName ("output_meter_right");
+        leftCaption.setText ("L", juce::dontSendNotification);
+        rightCaption.setText ("R", juce::dontSendNotification);
+        for (auto* caption : { &leftCaption, &rightCaption })
+        {
+            caption->setTransparentBackground (true);
+            caption->setTextRole (mx::MxValueField::TextRole::Secondary);
+            caption->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+            caption->setJustificationType (juce::Justification::centred);
+            caption->setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (*caption);
+        }
+        addAndMakeVisible (leftMeter);
+        addAndMakeVisible (rightMeter);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        leftCaption.setSkin (skin);
+        rightCaption.setSkin (skin);
+        leftMeter.setSkin (skin);
+        rightMeter.setSkin (std::move (skin));
+    }
+
+    void setLevels (float left, float right)
+    {
+        leftMeter.setValue (left);
+        rightMeter.setValue (right);
+    }
+
+    void resized() override
+    {
+        const auto barWidth = mx::MxMeterBar::preferredWidth();
+        const auto captionWidth = mx::MxLayoutTokens::meterCaptionWidth;
+        const auto gap = mx::MxLayoutTokens::stereoMeterGap;
+        const auto groupWidth = barWidth * 2 + gap;
+        const auto startX = (getWidth() - groupWidth) / 2;
+        auto meterArea = getLocalBounds();
+        auto captionArea = meterArea.removeFromBottom (
+            mx::MxLayoutTokens::meterCaptionHeight);
+        const auto leftX = startX;
+        const auto rightX = startX + barWidth + gap;
+        leftMeter.setBounds (leftX, meterArea.getY(), barWidth, meterArea.getHeight());
+        rightMeter.setBounds (rightX, meterArea.getY(), barWidth, meterArea.getHeight());
+        leftCaption.setBounds (
+            leftX - (captionWidth - barWidth) / 2, captionArea.getY(),
+            captionWidth, captionArea.getHeight());
+        rightCaption.setBounds (
+            rightX - (captionWidth - barWidth) / 2, captionArea.getY(),
+            captionWidth, captionArea.getHeight());
+    }
+
+private:
+    mx::MxValueField leftCaption { "L" };
+    mx::MxValueField rightCaption { "R" };
+    mx::MxMeterBar leftMeter;
+    mx::MxMeterBar rightMeter;
+};
+
+class DelayCompactChoice final : public juce::Component
+{
+public:
+    DelayCompactChoice (juce::AudioProcessorValueTreeState& state,
+                        const juce::String& parameterId, const juce::String& labelText,
+                        const juce::StringArray& choices)
+        : label (labelText),
+          combo (parameterId)
+    {
+        setName (parameterId);
+        label.setName (parameterId + "_label");
+        label.setTransparentBackground (true);
+        label.setTextRole (mx::MxValueField::TextRole::Secondary);
+        label.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        label.setJustificationType (juce::Justification::centred);
+        combo.addItemList (choices, 1);
+        combo.attachTo (state, parameterId);
+        addAndMakeVisible (label);
+        addAndMakeVisible (combo);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        label.setSkin (skin);
+        combo.setSkin (std::move (skin));
+    }
+
+    mx::MxComboBox& getCombo() noexcept { return combo; }
+
+    int getPreferredHeight() const noexcept
+    {
+        return mx::MxLayoutTokens::groupLabelHeight + mx::MxLayoutTokens::gap
+             + mx::MxLayoutTokens::controlHeight;
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::groupLabelHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1))
+        };
+        grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (label).withArea (1, 1));
+        grid.items.add (juce::GridItem (combo).withArea (2, 1));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxValueField label;
+    mx::MxComboBox combo;
+};
+
+class DelayBpmField final : public juce::Component
+{
+public:
+    explicit DelayBpmField (juce::AudioProcessorValueTreeState& state)
+    {
+        setName ("tempo_bpm_field");
+        value.setName ("tempo_bpm_value");
+        value.setTooltip ("Standalone tempo in BPM");
+        value.setEditable (true, true, false);
+        value.setHideTextWhileEditing (true);
+        value.onEditorShow = [this]
+        {
+            if (auto* editor = value.getCurrentTextEditor())
+                editor->setInputRestrictions (6, "0123456789.");
+        };
+        valueFieldSlider.setName ("tempo_bpm");
+        valueFieldSlider.setSliderStyle (juce::Slider::LinearBar);
+        valueFieldSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        attachment = std::make_unique<
+            juce::AudioProcessorValueTreeState::SliderAttachment> (
+                state, "tempo_bpm", valueFieldSlider);
+        value.onTextChange = [this]
+        {
+            const auto requested = value.getText().getDoubleValue();
+            const auto bpm = juce::jlimit (valueFieldSlider.getMinimum(),
+                                           valueFieldSlider.getMaximum(), requested);
+            valueFieldSlider.setValue (bpm, juce::sendNotificationSync);
+            setBpm (valueFieldSlider.getValue());
+        };
+        addAndMakeVisible (value);
+        addChildComponent (valueFieldSlider);
+        setBpm (state.getRawParameterValue ("tempo_bpm")->load());
+    }
+
+    void setSkin (mx::MxSkin skin) { value.setSkin (std::move (skin)); }
+
+    void setBpm (double bpm)
+    {
+        const auto bounded = juce::jlimit (valueFieldSlider.getMinimum(),
+                                           valueFieldSlider.getMaximum(), bpm);
+        const auto nearestInteger = juce::roundToInt (bounded);
+        const auto text = std::abs (bounded - nearestInteger) < 0.005
+            ? juce::String (nearestInteger) : juce::String (bounded, 2);
+        if (! value.isBeingEdited() && value.getText() != text)
+            value.setText (text, juce::dontSendNotification);
+    }
+
+    void resized() override { value.setBounds (getLocalBounds()); }
+
+private:
+    mx::MxValueField value;
+    juce::Slider valueFieldSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+class DelayDisplayControls final : public juce::Component
+{
+public:
+    explicit DelayDisplayControls (juce::AudioProcessorValueTreeState& state)
+        : parameterState (&state),
+          timeMode (state, "sync_mode", "TIME MODE",
+                      { "HOST", "BPM", "MS" }),
+          bpmField (state),
+          dualTime (state, "dual", "DUAL TIME"),
+          crossFeedback (state, "ping_pong", "CROSS FEEDBACK"),
+          invertLeft (state, "invert_left", "INVERT L"),
+          invertRight (state, "invert_right", "INVERT R")
+    {
+        setName ("display_controls");
+        dualTime.setName ("dual");
+        crossFeedback.setName ("ping_pong");
+        invertLeft.setName ("invert_left");
+        invertRight.setName ("invert_right");
+        dualTime.setTooltip ("Use an independent right-channel delay time");
+        crossFeedback.setTooltip ("Route repeats across the stereo channels");
+        invertLeft.setTooltip ("Invert the left-channel repeats");
+        invertRight.setTooltip ("Invert the right-channel repeats");
+        dualTime.setPairLeftAligned (true);
+        crossFeedback.setPairLeftAligned (true);
+        invertLeft.setPairLeftAligned (true);
+        invertRight.setPairLeftAligned (true);
+        const std::array<juce::Component*, 6> displayControls {
+            &timeMode, &bpmField, &dualTime, &crossFeedback, &invertLeft, &invertRight
+        };
+        for (auto* component : displayControls)
+            addAndMakeVisible (*component);
+        timeMode.getCombo().getComboBox().onChange = [this]
+        {
+            update();
+            if (onTimeModeChanged)
+                onTimeModeChanged();
+        };
+        update();
+    }
+
+    std::function<void()> onTimeModeChanged;
+
+    void setSkin (mx::MxSkin skin)
+    {
+        timeMode.setSkin (skin);
+        bpmField.setSkin (skin);
+        dualTime.setSkin (skin);
+        crossFeedback.setSkin (skin);
+        invertLeft.setSkin (skin);
+        invertRight.setSkin (std::move (skin));
+    }
+
+    void update()
+    {
+        const auto mode = timeMode.getCombo().getSelectedId();
+        if (mode != lastTimeMode)
+        {
+            bpmField.setVisible (mode == 2);
+            lastTimeMode = mode;
+            resized();
+        }
+        if (mode == 2)
+            bpmField.setBpm (stateTempo());
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::bpmValueFieldWidth))
+        };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight))
+        };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (timeMode).withArea (1, 1));
+        grid.items.add (juce::GridItem (bpmField).withArea (1, 2));
+        grid.items.add (juce::GridItem (dualTime).withArea (2, 1, 2, 2));
+        grid.items.add (juce::GridItem (crossFeedback).withArea (3, 1, 3, 2));
+        grid.items.add (juce::GridItem (invertLeft).withArea (4, 1, 4, 2));
+        grid.items.add (juce::GridItem (invertRight).withArea (5, 1, 5, 2));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    double stateTempo() const
+    {
+        return parameterState->getRawParameterValue ("tempo_bpm")->load();
+    }
+
+    juce::AudioProcessorValueTreeState* parameterState = nullptr;
+    DelayChoiceControl timeMode;
+    DelayBpmField bpmField;
+    mx::MxToggle dualTime, crossFeedback, invertLeft, invertRight;
+    int lastTimeMode = 0;
+};
+
+class DelayDisplayRow final : public juce::Component
+{
+public:
+    explicit DelayDisplayRow (juce::AudioProcessorValueTreeState& state)
+        : controls (state)
+    {
+        setName ("delay_display_row");
+        visualizer.setName ("tap_visualizer");
+        controls.onTimeModeChanged = [this]
+        {
+            if (onTimeModeChanged)
+                onTimeModeChanged();
+        };
+        addAndMakeVisible (visualizer);
+        addAndMakeVisible (controls);
+    }
+
+    std::function<void()> onTimeModeChanged;
+
+    mx::MxGlassDisplay& getVisualizer() noexcept { return visualizer; }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        visualizer.setSkin (skin);
+        controls.setSkin (std::move (skin));
+    }
+
+    void update()
+    {
+        controls.update();
+        visualizer.repaint();
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::displayControlColumnWidth))
+        };
+        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::groupGap);
+        grid.items.add (juce::GridItem (visualizer).withArea (1, 1));
+        grid.items.add (juce::GridItem (controls).withArea (1, 2));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxGlassDisplay visualizer;
+    DelayDisplayControls controls;
+};
+
+class DelayModulationGroup final : public juce::Component
+{
+public:
+    DelayModulationGroup (juce::AudioProcessorValueTreeState& state,
+                          mx::MxKnob& depth, mx::MxKnob& rate)
+        : knobsHeight (depth.getPreferredHeight()),
+          shape (state, "mod_shape", "LFO SHAPE",
+                 { "SINE", "TRI", "SQR" })
+    {
+        setName ("modulation_group");
+        title.setName ("modulation_group_label");
+        title.setText ("MODULATION", juce::dontSendNotification);
+        title.setTransparentBackground (true);
+        title.setTextRole (mx::MxValueField::TextRole::Secondary);
+        title.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        title.setJustificationType (juce::Justification::centredLeft);
+        knobs.setName ("modulation_knobs");
+        knobs.setKnob (0, &depth);
+        knobs.setKnob (1, &rate);
+        addAndMakeVisible (title);
+        addAndMakeVisible (knobs);
+        addAndMakeVisible (shape);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        title.setSkin (skin);
+        shape.setSkin (std::move (skin));
+    }
+
+    int getPreferredHeight() const noexcept
+    {
+        return mx::MxLayoutTokens::groupLabelHeight + mx::MxLayoutTokens::gap
+             + knobsHeight;
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::knobCellWidth * 2)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1))
+        };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::groupLabelHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (knobsHeight))
+        };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (title).withArea (1, 1, 1, 2));
+        grid.items.add (juce::GridItem (knobs).withArea (2, 1));
+        grid.items.add (juce::GridItem (shape).withArea (2, 2));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxValueField title;
+    mx::MxKnobRow knobs { 2 };
+    int knobsHeight;
+    DelayCompactChoice shape;
+};
+
+class DelayFilterControlsRow final : public juce::Component
+{
+public:
+    DelayFilterControlsRow (mx::MxKnob& highPass, mx::MxToggle& highPassActive,
+                            mx::MxToggle& linkFilters, mx::MxKnob& lowPass,
+                            mx::MxToggle& lowPassActive)
+        : highPassKnob (highPass),
+          highPassToggle (highPassActive),
+          linkToggle (linkFilters),
+          lowPassKnob (lowPass),
+          lowPassToggle (lowPassActive)
+    {
+        setName ("filter_controls_row");
+        addAndMakeVisible (highPassKnob);
+        addAndMakeVisible (highPassToggle);
+        addAndMakeVisible (linkToggle);
+        addAndMakeVisible (lowPassKnob);
+        addAndMakeVisible (lowPassToggle);
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::knobCellWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::filterToggleWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::filterToggleWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::knobCellWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::filterToggleWidth))
+        };
+        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (highPassKnob).withArea (1, 1));
+        grid.items.add (juce::GridItem (highPassToggle).withArea (1, 2));
+        grid.items.add (juce::GridItem (linkToggle).withArea (1, 3));
+        grid.items.add (juce::GridItem (lowPassKnob).withArea (1, 4));
+        grid.items.add (juce::GridItem (lowPassToggle).withArea (1, 5));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxKnob& highPassKnob;
+    mx::MxToggle& highPassToggle;
+    mx::MxToggle& linkToggle;
+    mx::MxKnob& lowPassKnob;
+    mx::MxToggle& lowPassToggle;
+};
+
+class DelayFiltersGroup final : public juce::Component
+{
+public:
+    DelayFiltersGroup (DelayFilterControlsRow& controls, mx::MxKnob& highPass)
+        : controlsRow (controls),
+          controlHeight (highPass.getPreferredHeight())
+    {
+        setName ("filters_group");
+        title.setName ("filters_group_label");
+        title.setText ("FILTERS", juce::dontSendNotification);
+        title.setTransparentBackground (true);
+        title.setTextRole (mx::MxValueField::TextRole::Secondary);
+        title.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        title.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (title);
+        addAndMakeVisible (controlsRow);
+    }
+
+    void setSkin (mx::MxSkin skin) { title.setSkin (std::move (skin)); }
+
+    int getPreferredHeight() const noexcept
+    {
+        return mx::MxLayoutTokens::groupLabelHeight + mx::MxLayoutTokens::gap
+             + controlHeight;
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::groupLabelHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Px (controlHeight))
+        };
+        grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (title).withArea (1, 1));
+        grid.items.add (juce::GridItem (controlsRow).withArea (2, 1));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxValueField title;
+    DelayFilterControlsRow& controlsRow;
+    int controlHeight;
+};
+
+class DelaySecondaryRow final : public juce::Component
+{
+public:
+    DelaySecondaryRow (DelayModulationGroup& modulation, DelayFiltersGroup& filters)
+        : modulationGroup (modulation),
+          filtersGroup (filters)
+    {
+        setName ("secondary_controls_row");
+        addAndMakeVisible (modulationGroup);
+        addAndMakeVisible (filtersGroup);
+    }
+
+    int getPreferredHeight() const noexcept
+    {
+        return juce::jmax (modulationGroup.getPreferredHeight(),
+                           filtersGroup.getPreferredHeight());
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::knobCellWidth * 2
+                + mx::MxLayoutTokens::gap + mx::MxLayoutTokens::compactChoiceWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1))
+        };
+        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::groupGap);
+        grid.items.add (juce::GridItem (modulationGroup).withArea (1, 1));
+        grid.items.add (juce::GridItem (filtersGroup).withArea (1, 2));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    DelayModulationGroup& modulationGroup;
+    DelayFiltersGroup& filtersGroup;
+};
+
+class DelayBottomControlsRow final : public juce::Component
+{
+public:
+    DelayBottomControlsRow (DelayChoiceControl& color, mx::MxToggle& loFi)
+        : colorControl (color),
+          loFiToggle (loFi)
+    {
+        setName ("bottom_controls_row");
+        addAndMakeVisible (colorControl);
+        addAndMakeVisible (loFiToggle);
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::bottomColorControlWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::bottomToggleWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1))
+        };
+        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Px (
+            mx::MxLayoutTokens::controlHeight)) };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::groupGap);
+        grid.items.add (juce::GridItem (colorControl).withArea (1, 2));
+        grid.items.add (juce::GridItem (loFiToggle).withArea (1, 3));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    DelayChoiceControl& colorControl;
+    mx::MxToggle& loFiToggle;
+};
+
+class DelayMainRow final : public juce::Component
+{
+public:
+    DelayMainRow (mx::MxKnobRow& knobs, DelayOutputMeters& meters)
+        : knobRow (knobs),
+          outputMeters (meters)
+    {
+        setName ("main_controls_row");
+        addAndMakeVisible (knobRow);
+        addAndMakeVisible (outputMeters);
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::stereoMeterStripWidth))
+        };
+        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::groupGap);
+        grid.items.add (juce::GridItem (knobRow).withArea (1, 1));
+        grid.items.add (juce::GridItem (outputMeters).withArea (1, 2));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    mx::MxKnobRow& knobRow;
+    DelayOutputMeters& outputMeters;
+};
+
+class DelayControlsBody final : public juce::Component,
+                                private juce::Slider::Listener
+{
+public:
+    DelayControlsBody (juce::AudioProcessorValueTreeState& parameterState,
+                       DelayMasterProcessor& effect)
+        : state (parameterState),
+          processor (effect),
+          timeLeft (state, "delay_ms", "TIME L", mx::MxPluginKnobSize::Main,
+                    mx::ValueFormat::milliseconds),
+          timeRight (state, "delay_right_ms", "TIME R", mx::MxPluginKnobSize::Main,
+                     mx::ValueFormat::milliseconds),
+          feedback (state, "feedback", "FEEDBACK", mx::MxPluginKnobSize::Main,
+                    mx::ValueFormat::percent),
+          mix (state, "mix", "MIX", mx::MxPluginKnobSize::Main,
+               mx::ValueFormat::percent),
+          output (state, "output_db", "OUTPUT", mx::MxPluginKnobSize::Main,
+                  mx::ValueFormat::decibels),
+          movement (state, "mod_depth", "MOVEMENT", mx::MxPluginKnobSize::Secondary,
+                    mx::ValueFormat::milliseconds),
+          modRate (state, "mod_rate", "LFO RATE", mx::MxPluginKnobSize::Secondary,
+                   mx::ValueFormat::hertz),
+          highPass (state, "hp_hz", "HIGH PASS", mx::MxPluginKnobSize::Secondary,
+                    mx::ValueFormat::hertz),
+          lowPass (state, "lp_hz", "LOW PASS", mx::MxPluginKnobSize::Secondary,
+                   mx::ValueFormat::hertz),
+          highPassActive (state, "hp_enabled", "HP ACTIVE"),
+          linkFilters (state, "filter_link", "LINK FILTERS"),
+          lowPassActive (state, "lp_enabled", "LP ACTIVE"),
+          loFi (state, "lofi", "LO-FI"),
+          colorMode (state, "analog_mode", "COLOR",
+                     { "CLEAN", "WARM", "TAPE", "VALVE", "DUST" }),
+          mainRow (mainKnobs, outputMeters),
+          modulationGroup (state, movement, modRate),
+          filterControls (highPass, highPassActive, linkFilters,
+                          lowPass, lowPassActive),
+          filtersGroup (filterControls, highPass),
+          secondaryRow (modulationGroup, filtersGroup),
+          bottomRow (colorMode, loFi)
+    {
+        setName ("delay_controls_body");
+        highPassActive.setName ("hp_enabled");
+        linkFilters.setName ("filter_link");
+        lowPassActive.setName ("lp_enabled");
+        loFi.setName ("lofi");
+        mainKnobs.setName ("main_knob_row");
+        mainKnobs.setKnob (0, &timeLeft);
+        mainKnobs.setKnob (1, &timeRight);
+        mainKnobs.setKnob (2, &feedback);
+        mainKnobs.setKnob (3, &mix);
+        mainKnobs.setKnob (4, &output);
+
+        timeLeft.setValueTextOverride ([this] { return divisionText ("division_left"); });
+        timeRight.setValueTextOverride ([this] { return divisionText ("division_right"); });
+        timeLeft.getSlider().addListener (this);
+        timeRight.getSlider().addListener (this);
+        highPass.getSlider().addListener (this);
+        lowPass.getSlider().addListener (this);
+
+        addAndMakeVisible (mainRow);
+        addAndMakeVisible (secondaryRow);
+        addAndMakeVisible (bottomRow);
+        lastHighPass = static_cast<float> (highPass.getSlider().getValue());
+        lastLowPass = static_cast<float> (lowPass.getSlider().getValue());
+        updateTimeMode();
+    }
+
+    ~DelayControlsBody() override
+    {
+        timeLeft.getSlider().removeListener (this);
+        timeRight.getSlider().removeListener (this);
+        highPass.getSlider().removeListener (this);
+        lowPass.getSlider().removeListener (this);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        for (auto* knob : { &timeLeft, &timeRight, &feedback, &mix, &output,
+                            &movement, &modRate, &highPass, &lowPass })
+            knob->setSkin (skin);
+        for (auto* toggle : { &highPassActive, &linkFilters, &lowPassActive, &loFi })
+            toggle->setSkin (skin);
+        colorMode.setSkin (skin);
+        modulationGroup.setSkin (skin);
+        filtersGroup.setSkin (skin);
+        outputMeters.setSkin (std::move (skin));
+    }
+
+    int getPreferredHeight() const noexcept
+    {
+        return timeLeft.getPreferredHeight() + secondaryRow.getPreferredHeight()
+             + mx::MxLayoutTokens::controlHeight + 2 * mx::MxLayoutTokens::gap;
+    }
+
+    void update()
+    {
+        updateTimeMode();
+        outputMeters.setLevels (processor.getOutputPeakLeft(),
+                                processor.getOutputPeakRight());
+        lastHighPass = static_cast<float> (highPass.getSlider().getValue());
+        lastLowPass = static_cast<float> (lowPass.getSlider().getValue());
+    }
+
+    void resized() override
+    {
+        juce::Grid grid;
+        grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
+        grid.templateRows = {
+            juce::Grid::TrackInfo (juce::Grid::Px (timeLeft.getPreferredHeight())),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                secondaryRow.getPreferredHeight())),
+            juce::Grid::TrackInfo (juce::Grid::Px (
+                mx::MxLayoutTokens::controlHeight))
+        };
+        grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        grid.items.add (juce::GridItem (mainRow).withArea (1, 1));
+        grid.items.add (juce::GridItem (secondaryRow).withArea (2, 1));
+        grid.items.add (juce::GridItem (bottomRow).withArea (3, 1));
+        grid.performLayout (getLocalBounds());
+    }
+
+private:
+    juce::String divisionText (const juce::String& parameterId) const
+    {
+        if (selectedIndex (state.getRawParameterValue ("sync_mode")->load(), 3) == 2)
+            return {};
+
+        const auto index = selectedIndex (
+            state.getRawParameterValue (parameterId)->load(),
+            static_cast<int> (delayDivisionNames().size()));
+        return delayDivisionNames()[index];
+    }
+
+    void updateTimeMode()
+    {
+        const auto mode = selectedIndex (
+            state.getRawParameterValue ("sync_mode")->load(), 3);
+        if (mode == timeBindingMode)
+            return;
+
+        updatingTimeAttachments = true;
+        timeLeft.setParameterAttachment (state, mode == 2 ? "delay_ms" : "division_left");
+        timeRight.setParameterAttachment (
+            state, mode == 2 ? "delay_right_ms" : "division_right");
+        timeBindingMode = mode;
+        updatingTimeAttachments = false;
+    }
+
+    void sliderValueChanged (juce::Slider* changedSlider) override
+    {
+        if (updatingTimeAttachments)
+            return;
+
+        if (changedSlider == &timeRight.getSlider()
+            && state.getRawParameterValue ("dual")->load() < 0.5f)
+            processor.setParameterValue ("dual", 1.0f);
+
+        if (linkingFilters || state.getRawParameterValue ("filter_link")->load() < 0.5f)
+            return;
+
+        const auto value = static_cast<float> (changedSlider->getValue());
+        const bool changedHighPass = changedSlider == &highPass.getSlider();
+        if (! changedHighPass && changedSlider != &lowPass.getSlider())
+            return;
+
+        constexpr double minimumCutoff = 20.0;
+        constexpr double maximumCutoff = 20000.0;
+        const auto previousHighPass = juce::jlimit (
+            minimumCutoff, maximumCutoff, static_cast<double> (lastHighPass));
+        const auto previousLowPass = juce::jlimit (
+            minimumCutoff, maximumCutoff, static_cast<double> (lastLowPass));
+        const auto previousChangedValue = changedHighPass
+            ? previousHighPass : previousLowPass;
+        const auto requestedScale = static_cast<double> (value) / previousChangedValue;
+        const auto minimumScale = juce::jmax (minimumCutoff / previousHighPass,
+                                              minimumCutoff / previousLowPass);
+        const auto maximumScale = juce::jmin (maximumCutoff / previousHighPass,
+                                              maximumCutoff / previousLowPass);
+        const auto linkedScale = juce::jlimit (minimumScale, maximumScale, requestedScale);
+        const auto linkedHighPass = previousHighPass * linkedScale;
+        const auto linkedLowPass = previousLowPass * linkedScale;
+        linkingFilters = true;
+        highPass.getSlider().setValue (linkedHighPass, juce::sendNotificationSync);
+        lowPass.getSlider().setValue (linkedLowPass, juce::sendNotificationSync);
+        linkingFilters = false;
+        processor.setParameterValue (
+            changedHighPass ? "lp_hz" : "hp_hz",
+            static_cast<float> (changedHighPass ? linkedLowPass : linkedHighPass));
+        lastHighPass = static_cast<float> (highPass.getSlider().getValue());
+        lastLowPass = static_cast<float> (lowPass.getSlider().getValue());
+    }
+
+    juce::AudioProcessorValueTreeState& state;
+    DelayMasterProcessor& processor;
+    mx::MxKnob timeLeft, timeRight, feedback, mix, output;
+    mx::MxKnob movement, modRate, highPass, lowPass;
+    mx::MxToggle highPassActive, linkFilters, lowPassActive, loFi;
+    DelayChoiceControl colorMode;
+    mx::MxKnobRow mainKnobs { 5 };
+    DelayOutputMeters outputMeters;
+    DelayMainRow mainRow;
+    DelayModulationGroup modulationGroup;
+    DelayFilterControlsRow filterControls;
+    DelayFiltersGroup filtersGroup;
+    DelaySecondaryRow secondaryRow;
+    DelayBottomControlsRow bottomRow;
+    int timeBindingMode = -1;
+    float lastHighPass = 80.0f;
+    float lastLowPass = 16000.0f;
+    bool updatingTimeAttachments = false;
+    bool linkingFilters = false;
+};
+
 class DelayMasterEditor final : public juce::AudioProcessorEditor,
-                                private juce::Slider::Listener,
                                 private juce::Timer
 {
 public:
@@ -34,374 +918,77 @@ public:
         : juce::AudioProcessorEditor (effect),
           processor (effect),
           state (effect.getParameters()),
-          title ("DELAY MASTER"),
-          subtitle ("STEREO ECHO ENGINE"),
-          timePanel ("TIME", "FREE, HOST OR TEMPO GRID"),
-          repeatsPanel ("REPEATS", "FEEDBACK AND STEREO"),
-          movementPanel ("MOVEMENT", "LFO MODULATION"),
-          tonePanel ("TONE", "SHAPE THE ECHO RETURNS"),
-          outputPanel ("OUTPUT", "LEVEL AND STEREO METER"),
-          preset ("factory_presets"),
-          tapButton ("TAP TEMPO"),
-          resetButton ("RESET")
+          uiSkin (mx::MxSkin::current()),
+          shell ("DELAY MASTER", "STEREO ECHO ENGINE", mx::MxSizeClass::L),
+          display (state),
+          controls (state, effect),
+          tapButton ("TAP")
     {
-        setSize (1000, 620);
-        setResizable (false, false);
-        setBufferedToImage (true);
-
-        uiSkin = mx::MxSkin::current();
         uiSkin.textureOpacity = 0.12f;
+        tapButton.setActionStyle (true);
+        tapButton.setPluginStandardStyle (true);
+        tapButton.setIndicatorVisible (true);
+        tapButton.setTooltip ("Tap Tempo");
+        tapButton.onClick = [this] { tapTempo(); };
+        shell.addExtraAction (tapButton, mx::MxLayoutTokens::headerWideActionWidth);
 
-        title.setTransparentBackground (true);
-        title.setTextRole (mx::MxValueField::TextRole::Primary);
-        title.setFont (Fonts::heading (20.0f));
-        title.setJustificationType (juce::Justification::centredLeft);
-        addAndMakeVisible (title);
-        subtitle.setTransparentBackground (true);
-        subtitle.setTextRole (mx::MxValueField::TextRole::Secondary);
-        subtitle.setFont (Fonts::label (10.0f));
-        subtitle.setJustificationType (juce::Justification::centredLeft);
-        addAndMakeVisible (subtitle);
-
-        for (auto* panel : { &timePanel, &repeatsPanel, &movementPanel, &tonePanel, &outputPanel })
-            addAndMakeVisible (*panel);
-        timePanel.setName ("time_panel");
-        repeatsPanel.setName ("repeats_panel");
-        movementPanel.setName ("movement_panel");
-        tonePanel.setName ("tone_panel");
-        outputPanel.setName ("output_panel");
-
-        addKnob ("delay_ms", "LEFT TIME", mx::KnobSize::M, mx::ValueFormat::milliseconds);
-        addKnob ("delay_right_ms", "RIGHT TIME", mx::KnobSize::M, mx::ValueFormat::milliseconds);
-        addKnob ("tempo_bpm", "TEMPO", mx::KnobSize::M, mx::ValueFormat::bpm);
-        addKnob ("feedback", "FEEDBACK", mx::KnobSize::M, mx::ValueFormat::percent);
-        addKnob ("mod_depth", "DEPTH", mx::KnobSize::M, mx::ValueFormat::milliseconds);
-        addKnob ("mod_rate", "RATE", mx::KnobSize::M, mx::ValueFormat::hertz);
-        addKnob ("hp_hz", "HIGH PASS", mx::KnobSize::M, mx::ValueFormat::hertz);
-        addKnob ("lp_hz", "LOW PASS", mx::KnobSize::M, mx::ValueFormat::hertz);
-        addKnob ("mix", "WET / DRY", mx::KnobSize::M, mx::ValueFormat::percent);
-        addKnob ("output_db", "OUTPUT", mx::KnobSize::M, mx::ValueFormat::decibels);
-
-        addCombo ("sync_mode", "TIME MODE", { "HOST", "BPM", "MILLISECONDS" });
-        addCombo ("division_left", "LEFT GRID", {
-            "1/1", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted",
-            "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16",
-            "1/16 triplet", "1/32"
+        display.setSkin (uiSkin);
+        display.getVisualizer().setContentPainter ([this] (
+            juce::Graphics& graphics, juce::Rectangle<float> bounds)
+        {
+            drawTapVisualizer (graphics, bounds);
         });
-        addCombo ("division_right", "RIGHT GRID", {
-            "1/1", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted",
-            "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16",
-            "1/16 triplet", "1/32"
-        });
-        addCombo ("mod_shape", "LFO", { "SINE", "TRIANGLE", "SQUARE" });
-        addCombo ("analog_mode", "COLOR", { "CLEAN", "WARM", "TAPE", "VALVE", "DUST" });
+        display.onTimeModeChanged = [this] { controls.update(); };
 
-        addToggle ("dual", "DUAL TIME");
-        addToggle ("ping_pong", "CROSS FEEDBACK");
-        addCheckBox ("invert_left", "INVERT L");
-        addCheckBox ("invert_right", "INVERT R");
-        addCheckBox ("hp_enabled", "HP ACTIVE");
-        addCheckBox ("lp_enabled", "LP ACTIVE");
-        addCheckBox ("lofi", "LO-FI");
-        addCheckBox ("filter_link", "LINK FILTERS");
-
-        preset.addItemList ({
+        shell.setPresetNames ({
             "INIT", "SHORT ROOM SLAP", "SOFT TAPE", "STEREO BOUNCE",
             "DARK DUB", "MODULATED GLASS", "LONG BLOOM"
-        }, 1);
-        preset.setSelectedId (1, juce::dontSendNotification);
-        preset.getComboBox().onChange = [this] { loadFactoryPreset (preset.getSelectedId() - 1); };
-        addAndMakeVisible (preset);
+        });
+        shell.onPresetChanged = [this] (int index) { loadFactoryPreset (index); };
+        shell.onResetRequested = [this] { loadFactoryPreset (0); };
 
-        tapButton.onClick = [this] { tapTempo(); };
-        resetButton.onClick = [this] { loadFactoryPreset (0); };
-        tapButton.setIndicatorVisible (true);
-        resetButton.setIndicatorVisible (true);
-        addAndMakeVisible (tapButton);
-        addAndMakeVisible (resetButton);
+        controls.setSkin (uiSkin);
+        tapButton.setSkin (uiSkin);
+        shell.setSkin (uiSkin);
+        shell.setDisplay (&display);
+        shell.setBody (controls);
+        shell.setFooter (nullptr);
+        shell.setFooterVisible (false);
+        updateDisplayHeight();
+        addAndMakeVisible (shell);
 
-        status.setText ("Init loaded", juce::dontSendNotification);
-        status.setTextRole (mx::MxValueField::TextRole::Secondary);
-        status.setTransparentBackground (true);
-        status.setFont (Fonts::label (10.0f));
-        status.setJustificationType (juce::Justification::centredRight);
-        addAndMakeVisible (status);
-
-        addAndMakeVisible (outputMeter);
-
-        if (auto* rightGrid = comboFor ("division_right"))
-        {
-            rightGrid->getComboBox().onChange = [this]
-            {
-                processor.setParameterValue ("dual", 1.0f);
-                status.setText ("DUAL TIME ENABLED", juce::dontSendNotification);
-            };
-        }
-
-        if (auto* rightTime = knobFor ("delay_right_ms"))
-            rightTime->getSlider().addListener (this);
-        if (auto* highPass = knobFor ("hp_hz"))
-            highPass->getSlider().addListener (this);
-        if (auto* lowPass = knobFor ("lp_hz"))
-            lowPass->getSlider().addListener (this);
-
-        applySkin();
-        resized();
+        const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::L);
+        setSize (size.x, size.y);
+        setResizable (false, false);
+        lastDualEnabled = state.getRawParameterValue ("dual")->load() >= 0.5f;
+        lastFeedbackAlert = state.getRawParameterValue ("feedback")->load() > 100.0f;
         startTimerHz (30);
     }
 
     ~DelayMasterEditor() override
     {
         stopTimer();
-        for (auto& control : knobs)
-            control->getSlider().removeListener (this);
-    }
-
-    void paint (juce::Graphics& graphics) override
-    {
-        graphics.fillAll (uiSkin.panelBottom);
-        const juce::Rectangle<float> headerBounds (
-            0.0f, 0.0f, static_cast<float> (getWidth()), 72.0f);
-        graphics.setGradientFill (juce::ColourGradient (
-            uiSkin.headerGradientTop, headerBounds.getX(), headerBounds.getY(),
-            uiSkin.headerGradientBottom, headerBounds.getX(), headerBounds.getBottom(), false));
-        graphics.fillRect (headerBounds);
-        graphics.setColour (uiSkin.plateTopHighlight.withAlpha (0.18f));
-        graphics.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
-        graphics.setColour (juce::Colours::black.withAlpha (0.40f));
-        graphics.drawHorizontalLine (71, 0.0f, static_cast<float> (getWidth()));
     }
 
     void resized() override
     {
-        const auto panels = getPanelBounds();
-        const auto time = panels[0];
-        const auto repeats = panels[1];
-        const auto movement = panels[2];
-        const auto tone = panels[3];
-        const auto output = panels[4];
-
-        timePanel.setBounds (time);
-        repeatsPanel.setBounds (repeats);
-        movementPanel.setBounds (movement);
-        tonePanel.setBounds (tone);
-        outputPanel.setBounds (output);
-
-        title.setBounds (20, 7, 330, 29);
-        subtitle.setBounds (20, 35, 330, 16);
-        preset.setBounds (getWidth() - 540, 15, 178, 30);
-        tapButton.setBounds (getWidth() - 352, 15, 128, 30);
-        resetButton.setBounds (getWidth() - 214, 15, 98, 30);
-        status.setBounds (getWidth() - 540, 46, 524, 20);
-
-        setComboBounds ("sync_mode", { time.getX() + 14, time.getY() + 58, 172, 27 });
-        setKnobBounds ("delay_ms", { time.getX() + 8, time.getY() + 86, 100, 140 });
-        setKnobBounds ("delay_right_ms", { time.getX() + 110, time.getY() + 86, 100, 140 });
-        setKnobBounds ("tempo_bpm", { time.getRight() - 108, time.getY() + 86, 100, 140 });
-        setComboBounds ("division_left", { time.getX() + 14, time.getY() + 242,
-                                           (time.getWidth() - 40) / 2, 28 });
-        setComboBounds ("division_right", { time.getX() + 26 + (time.getWidth() - 40) / 2,
-                                            time.getY() + 242, (time.getWidth() - 40) / 2, 28 });
-
-        setKnobBounds ("feedback", { repeats.getX() + (repeats.getWidth() - 120) / 2,
-                                     repeats.getY() + 42, 120, 140 });
-        setToggleBounds ("dual", { repeats.getX() + 12, repeats.getY() + 184, 116, 28 });
-        setToggleBounds ("ping_pong", { repeats.getX() + 132, repeats.getY() + 184,
-                                        repeats.getWidth() - 144, 28 });
-        setCheckBoxBounds ("invert_left", { repeats.getX() + 12, repeats.getY() + 220,
-                                            (repeats.getWidth() - 32) / 2, 26 });
-        setCheckBoxBounds ("invert_right", { repeats.getX() + 20 + (repeats.getWidth() - 32) / 2,
-                                             repeats.getY() + 220, (repeats.getWidth() - 32) / 2, 26 });
-
-        setKnobBounds ("mod_depth", { movement.getX() + 5, movement.getY() + 43, 104, 140 });
-        setKnobBounds ("mod_rate", { movement.getRight() - 109, movement.getY() + 43, 104, 140 });
-        setComboBounds ("mod_shape", { movement.getX() + 12, movement.getY() + 207,
-                                       movement.getWidth() - 24, 27 });
-
-        setKnobBounds ("hp_hz", { tone.getX() + 8, tone.getY() + 43, 112, 140 });
-        setKnobBounds ("lp_hz", { tone.getX() + 126, tone.getY() + 43, 112, 140 });
-        setCheckBoxBounds ("hp_enabled", { tone.getX() + 8, tone.getY() + 195, 112, 26 });
-        setCheckBoxBounds ("lp_enabled", { tone.getX() + 126, tone.getY() + 195, 112, 26 });
-        setComboBounds ("analog_mode", { tone.getX() + 254, tone.getY() + 58,
-                                         tone.getWidth() - 268, 29 });
-        setCheckBoxBounds ("lofi", { tone.getX() + 254, tone.getY() + 125, 100, 26 });
-        setCheckBoxBounds ("filter_link", { tone.getX() + 356, tone.getY() + 125,
-                                            tone.getWidth() - 370, 26 });
-
-        setKnobBounds ("mix", { output.getX() + 8, output.getY() + 43, 112, 140 });
-        setKnobBounds ("output_db", { output.getX() + 126, output.getY() + 43, 112, 140 });
-        constexpr int meterWidth = 52;
-        const auto meterX = output.getWidth() - meterWidth - 24;
-        outputMeter.setBounds (output.getX() + meterX, output.getY() + 49,
-                               meterWidth, output.getHeight() - 77);
+        shell.setBounds (getLocalBounds());
     }
 
 private:
-    struct ComboControl
+    void updateDisplayHeight()
     {
-        juce::String id;
-        std::unique_ptr<mx::MxValueField> label;
-        std::unique_ptr<mx::MxComboBox> combo;
-    };
-
-    std::array<juce::Rectangle<int>, 5> getPanelBounds() const
-    {
-        constexpr int margin = 14;
-        constexpr int gap = 12;
-        const auto contentWidth = getWidth() - margin * 2 - gap * 2;
-        const auto timeWidth = static_cast<int> (std::round (contentWidth * 0.44));
-        const auto repeatsWidth = static_cast<int> (std::round (contentWidth * 0.30));
-        const auto movementWidth = contentWidth - timeWidth - repeatsWidth;
-        constexpr int topY = 76;
-        constexpr int topHeight = 270;
-        constexpr int bottomY = topY + topHeight + gap;
-        const auto bottomWidth = getWidth() - margin * 2 - gap;
-        const auto toneWidth = static_cast<int> (std::round (bottomWidth * 0.54));
-        const auto outputWidth = bottomWidth - toneWidth;
-        const auto bottomHeight = getHeight() - bottomY - margin;
-        return {
-            juce::Rectangle<int> (margin, topY, timeWidth, topHeight),
-            juce::Rectangle<int> (margin + timeWidth + gap, topY, repeatsWidth, topHeight),
-            juce::Rectangle<int> (margin + timeWidth + gap + repeatsWidth + gap, topY,
-                                  movementWidth, topHeight),
-            juce::Rectangle<int> (margin, bottomY, toneWidth, bottomHeight),
-            juce::Rectangle<int> (margin + toneWidth + gap, bottomY, outputWidth, bottomHeight)
-        };
+        const auto availableHeight =
+            mx::MxLayoutTokens::sizeClassHeight (shell.getSizeClass())
+            - 2 * mx::MxLayoutTokens::outerMargin
+            - mx::MxLayoutTokens::headerHeight
+            - 2 * mx::MxLayoutTokens::gap;
+        shell.setDisplayHeightOverride (availableHeight - controls.getPreferredHeight());
     }
 
-    void addKnob (const juce::String& id, const juce::String& label,
-                  mx::KnobSize size, mx::ValueFormat format)
+    void setStatus (const juce::String& message)
     {
-        auto knob = std::make_unique<mx::MxKnob> (state, id, label, size, format);
-        knob->setName (id);
-        addAndMakeVisible (*knob);
-        knobs.push_back (std::move (knob));
-    }
-
-    void addCombo (const juce::String& id, const juce::String& label,
-                   const juce::StringArray& items)
-    {
-        auto control = std::make_unique<ComboControl>();
-        control->id = id;
-        control->label = std::make_unique<mx::MxValueField> (label);
-        control->label->setTransparentBackground (true);
-        control->label->setTextRole (mx::MxValueField::TextRole::Secondary);
-        control->label->setFont (Fonts::label (9.0f));
-        control->combo = std::make_unique<mx::MxComboBox> (id);
-        control->combo->addItemList (items, 1);
-        control->combo->attachTo (state, id);
-        if (id == "division_right")
-            control->combo->getComboBox().setTooltip (
-                "Choosing a right grid turns on Dual Time automatically.");
-        addAndMakeVisible (*control->label);
-        addAndMakeVisible (*control->combo);
-        combos.push_back (std::move (control));
-    }
-
-    void addToggle (const juce::String& id, const juce::String& label)
-    {
-        auto toggle = std::make_unique<mx::MxToggle> (state, id, label);
-        toggle->setName (id);
-        if (id == "dual")
-            toggle->setTooltip ("Separately control the right delay time and grid.");
-        addAndMakeVisible (*toggle);
-        toggles.push_back (std::move (toggle));
-    }
-
-    void addCheckBox (const juce::String& id, const juce::String& label)
-    {
-        auto checkBox = std::make_unique<mx::MxCheckBox> (state, id, label);
-        checkBox->setName (id);
-        addAndMakeVisible (*checkBox);
-        checkBoxes.push_back (std::move (checkBox));
-    }
-
-    void applySkin()
-    {
-        for (auto* panel : { &timePanel, &repeatsPanel, &movementPanel, &tonePanel, &outputPanel })
-            panel->setSkin (uiSkin);
-
-        for (auto& knob : knobs)
-        {
-            knob->setSkin (uiSkin);
-            knob->setLabelBelowKnob (true);
-        }
-
-        for (auto& control : combos)
-        {
-            control->label->setSkin (uiSkin);
-            control->combo->setSkin (uiSkin);
-        }
-
-        for (auto& toggle : toggles)
-            toggle->setSkin (uiSkin);
-        for (auto& checkBox : checkBoxes)
-            checkBox->setSkin (uiSkin);
-
-        preset.setSkin (uiSkin);
-        tapButton.setSkin (uiSkin);
-        resetButton.setSkin (uiSkin);
-        title.setSkin (uiSkin);
-        subtitle.setSkin (uiSkin);
-        status.setSkin (uiSkin);
-    }
-
-    void setKnobBounds (const juce::String& id, juce::Rectangle<int> bounds)
-    {
-        if (auto* knob = knobFor (id))
-            knob->setBounds (bounds);
-    }
-
-    void setComboBounds (const juce::String& id, juce::Rectangle<int> bounds)
-    {
-        const auto found = std::find_if (combos.begin(), combos.end(), [&id] (const auto& item)
-        {
-            return item->id == id;
-        });
-        if (found == combos.end())
-            return;
-
-        if (id == "sync_mode")
-            (*found)->label->setBounds ({});
-        else
-            (*found)->label->setBounds (bounds.getX(), bounds.getY() - 14, bounds.getWidth(), 13);
-        (*found)->combo->setBounds (bounds);
-    }
-
-    void setToggleBounds (const juce::String& id, juce::Rectangle<int> bounds)
-    {
-        const auto found = std::find_if (toggles.begin(), toggles.end(), [&id] (const auto& item)
-        {
-            return item->getName() == id;
-        });
-        if (found != toggles.end())
-            (*found)->setBounds (bounds);
-    }
-
-    void setCheckBoxBounds (const juce::String& id, juce::Rectangle<int> bounds)
-    {
-        const auto found = std::find_if (checkBoxes.begin(), checkBoxes.end(),
-            [&id] (const auto& item) { return item->getName() == id; });
-        if (found != checkBoxes.end())
-            (*found)->setBounds (bounds);
-    }
-
-    mx::MxKnob* knobFor (const juce::String& id)
-    {
-        const auto found = std::find_if (knobs.begin(), knobs.end(), [&id] (const auto& item)
-        {
-            return item->getName() == id;
-        });
-        return found == knobs.end() ? nullptr : found->get();
-    }
-
-    mx::MxComboBox* comboFor (const juce::String& id)
-    {
-        const auto found = std::find_if (combos.begin(), combos.end(), [&id] (const auto& item)
-        {
-            return item->id == id;
-        });
-        return found == combos.end() ? nullptr : (*found)->combo.get();
+        shell.setSubtitle (message);
     }
 
     void tapTempo()
@@ -413,7 +1000,7 @@ private:
             if (interval >= 200.0 && interval <= 2000.0)
             {
                 processor.applyTap (interval);
-                status.setText ("TAP TEMPO UPDATED", juce::dontSendNotification);
+                setStatus ("TAP TEMPO UPDATED");
             }
         }
         lastTapTime = now;
@@ -421,13 +1008,14 @@ private:
 
     void loadFactoryPreset (int index)
     {
-        if (index < 0 || index >= 7)
+        constexpr int presetCount = 7;
+        if (index < 0 || index >= presetCount)
             return;
 
         processor.resetParametersToDefaults();
 
         using Setting = std::pair<const char*, float>;
-        const std::array<std::vector<Setting>, 7> presets {{
+        const std::array<std::vector<Setting>, presetCount> presets {{
             { { "delay_ms", 375.0f }, { "delay_right_ms", 500.0f }, { "feedback", 35.0f },
               { "mod_depth", 0.0f }, { "mod_rate", 0.35f }, { "hp_hz", 80.0f },
               { "lp_hz", 16000.0f }, { "mix", 35.0f }, { "output_db", 0.0f } },
@@ -460,41 +1048,122 @@ private:
 
         const auto syncMode = index == 3 ? 1.0f : index == 6 ? 0.0f : 2.0f;
         processor.setParameterValue ("sync_mode", syncMode);
-        processor.setParameterValue ("division_left", index == 3 ? 4.0f : index == 6 ? 0.0f : 7.0f);
-        processor.setParameterValue ("division_right", index == 3 ? 7.0f : index == 6 ? 1.0f : 10.0f);
+        processor.setParameterValue ("division_left",
+                                     index == 3 ? 4.0f : index == 6 ? 0.0f : 7.0f);
+        processor.setParameterValue ("division_right",
+                                     index == 3 ? 7.0f : index == 6 ? 1.0f : 10.0f);
         processor.setParameterValue ("ping_pong", index == 3 ? 1.0f : 0.0f);
         processor.setParameterValue ("dual", index == 3 || index == 6 ? 1.0f : 0.0f);
         processor.setParameterValue ("lofi", index == 5 ? 1.0f : 0.0f);
-        preset.setSelectedId (index + 1, juce::dontSendNotification);
-        constexpr std::array<const char*, 7> presetNames {
+        shell.setSelectedPresetId (index + 1, juce::dontSendNotification);
+        constexpr std::array<const char*, presetCount> presetNames {
             "Init", "Short Room Slap", "Soft Tape", "Stereo Bounce",
             "Dark Dub", "Modulated Glass", "Long Bloom"
         };
-        status.setText (juce::String (presetNames[static_cast<std::size_t> (index)])
-                        + " loaded", juce::dontSendNotification);
+        setStatus (juce::String (presetNames[static_cast<std::size_t> (index)]) + " loaded");
+    }
+
+    double getTempoForVisualizer() const
+    {
+        const auto mode = selectedIndex (state.getRawParameterValue ("sync_mode")->load(), 3);
+        auto bpm = static_cast<double> (
+            state.getRawParameterValue ("tempo_bpm")->load());
+        if (mode == 0)
+            if (auto* playHead = processor.getPlayHead())
+                if (const auto position = playHead->getPosition())
+                    if (const auto hostBpm = position->getBpm())
+                        bpm = *hostBpm;
+        return std::max (bpm, 1.0);
+    }
+
+    void drawTapVisualizer (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+    {
+        bounds = bounds.reduced (static_cast<float> (mx::MxLayoutTokens::displayInset));
+        const auto mode = selectedIndex (state.getRawParameterValue ("sync_mode")->load(), 3);
+        const auto feedbackAmount = state.getRawParameterValue ("feedback")->load() / 100.0f;
+        std::array<double, 2> delayMilliseconds {
+            state.getRawParameterValue ("delay_ms")->load(),
+            state.getRawParameterValue ("delay_right_ms")->load()
+        };
+        if (mode != 2)
+        {
+            const auto beatMilliseconds = 60000.0 / getTempoForVisualizer();
+            const auto leftDivision = selectedIndex (
+                state.getRawParameterValue ("division_left")->load(),
+                static_cast<int> (divisionBeats.size()));
+            const auto rightDivision = selectedIndex (
+                state.getRawParameterValue ("division_right")->load(),
+                static_cast<int> (divisionBeats.size()));
+            delayMilliseconds[0] = beatMilliseconds
+                * divisionBeats[static_cast<std::size_t> (leftDivision)];
+            delayMilliseconds[1] = beatMilliseconds
+                * divisionBeats[static_cast<std::size_t> (rightDivision)];
+        }
+        if (state.getRawParameterValue ("dual")->load() < 0.5f
+            || state.getRawParameterValue ("ping_pong")->load() >= 0.5f)
+            delayMilliseconds[1] = delayMilliseconds[0];
+
+        const auto timeline = std::max (
+            static_cast<double> (mx::MxLayoutTokens::displayTapMinTimelineMilliseconds),
+            *std::max_element (delayMilliseconds.begin(), delayMilliseconds.end())
+                * mx::MxLayoutTokens::displayTapMaxRepeats);
+        const auto labelWidth = static_cast<float> (mx::MxLayoutTokens::meterCaptionWidth);
+        const auto laneGap = static_cast<float> (mx::MxLayoutTokens::displayTapLaneGap);
+        const auto laneHeight = (bounds.getHeight() - laneGap) * 0.5f;
+        const auto plotX = bounds.getX() + labelWidth + laneGap;
+        const auto plotWidth = bounds.getRight() - plotX;
+        const auto skin = mx::MxSkin::current();
+        graphics.setFont (Fonts::label (mx::MxLayoutTokens::displayTapLabelFontSize));
+
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            const auto laneY = bounds.getY()
+                + static_cast<float> (channel) * (laneHeight + laneGap);
+            const auto baseline = laneY + laneHeight
+                - mx::MxLayoutTokens::displayTapDotRadius;
+            const auto colour = channel == 0 ? skin.accentStart : skin.meterYellow;
+            graphics.setColour (skin.textSecondary);
+            graphics.drawText (channel == 0 ? "L" : "R",
+                               juce::Rectangle<int> (
+                                   juce::roundToInt (bounds.getX()),
+                                   juce::roundToInt (laneY),
+                                   mx::MxLayoutTokens::meterCaptionWidth,
+                                   juce::roundToInt (laneHeight)),
+                               juce::Justification::centredLeft);
+            graphics.setColour (skin.textSecondary.withAlpha (0.28f));
+            graphics.drawLine (plotX, baseline, bounds.getRight(), baseline,
+                               mx::MxLayoutTokens::displayTapBaselineWidth);
+
+            for (int repeat = 0; repeat < mx::MxLayoutTokens::displayTapMaxRepeats; ++repeat)
+            {
+                const auto time = delayMilliseconds[static_cast<std::size_t> (channel)]
+                                * static_cast<double> (repeat + 1);
+                const auto proportion = static_cast<float> (time / timeline);
+                const auto x = plotX + proportion * plotWidth;
+                const auto amplitude = juce::jlimit (
+                    0.0f, 1.0f, std::pow (feedbackAmount, static_cast<float> (repeat)));
+                const auto top = baseline - amplitude * laneHeight
+                    * mx::MxLayoutTokens::displayTapHeightFraction;
+                graphics.setColour (colour.withAlpha (juce::jmax (0.16f, amplitude)));
+                graphics.drawLine (x, baseline, x, top,
+                                   mx::MxLayoutTokens::displayTapLineWidth);
+                const auto radius = mx::MxLayoutTokens::displayTapDotRadius;
+                graphics.fillEllipse (x - radius, top - radius, radius * 2.0f,
+                                      radius * 2.0f);
+            }
+        }
     }
 
     void timerCallback() override
     {
-        const auto mode = selectedIndex (state.getRawParameterValue ("sync_mode")->load(), 3);
-        if (auto* knob = knobFor ("delay_ms"))
-            knob->setEnabled (mode == 2);
-        if (auto* knob = knobFor ("delay_right_ms"))
-            knob->setEnabled (mode == 2);
-        if (auto* knob = knobFor ("tempo_bpm"))
-            knob->setEnabled (mode == 1);
-        if (auto* combo = comboFor ("division_left"))
-            combo->getComboBox().setEnabled (mode != 2);
-        if (auto* combo = comboFor ("division_right"))
-            combo->getComboBox().setEnabled (mode != 2);
-        lastHighPass = static_cast<float> (knobFor ("hp_hz")->getSlider().getValue());
-        lastLowPass = static_cast<float> (knobFor ("lp_hz")->getSlider().getValue());
+        controls.update();
+        display.update();
 
         const auto dualEnabled = state.getRawParameterValue ("dual")->load() >= 0.5f;
         if (dualEnabled != lastDualEnabled)
         {
-            status.setText (dualEnabled ? "DUAL TIME ENABLED" : "ENABLE DUAL TIME FOR RIGHT GRID",
-                            juce::dontSendNotification);
+            setStatus (dualEnabled ? "DUAL TIME ENABLED"
+                                   : "ENABLE DUAL TIME FOR RIGHT TIME");
             lastDualEnabled = dualEnabled;
         }
 
@@ -502,69 +1171,23 @@ private:
         if (feedbackAlert != lastFeedbackAlert)
         {
             if (feedbackAlert)
-                status.setText ("FEEDBACK ABOVE 100%", juce::dontSendNotification);
+                setStatus ("FEEDBACK ABOVE 100%");
             else
-                status.setText ("READY", juce::dontSendNotification);
+                setStatus ("READY");
             lastFeedbackAlert = feedbackAlert;
         }
-
-        outputMeter.setLevels (processor.getOutputPeakLeft(), processor.getOutputPeakRight());
-    }
-
-    void sliderValueChanged (juce::Slider* changedSlider) override
-    {
-        if (changedSlider->getName() == "delay_right_ms"
-            && state.getRawParameterValue ("dual")->load() < 0.5f)
-        {
-            processor.setParameterValue ("dual", 1.0f);
-            status.setText ("DUAL TIME ENABLED", juce::dontSendNotification);
-        }
-
-        if (linkingFilters || state.getRawParameterValue ("filter_link")->load() < 0.5f)
-            return;
-
-        const auto value = static_cast<float> (changedSlider->getValue());
-        const bool changedHighPass = changedSlider->getName() == "hp_hz";
-        const auto otherId = changedHighPass ? "lp_hz" : "hp_hz";
-        auto* otherKnob = knobFor (otherId);
-        if (otherKnob == nullptr)
-            return;
-
-        const auto previous = changedHighPass ? lastHighPass : lastLowPass;
-        const auto otherValue = static_cast<float> (otherKnob->getSlider().getValue());
-        const auto ratio = changedHighPass ? otherValue / std::max (previous, 20.0f)
-                                           : previous / std::max (otherValue, 20.0f);
-        const auto linkedValue = changedHighPass ? value * ratio
-                                                 : value / std::max (ratio, 0.01f);
-        linkingFilters = true;
-        otherKnob->getSlider().setValue (
-            juce::jlimit (20.0, 20000.0, static_cast<double> (linkedValue)));
-        processor.setParameterValue (otherId,
-                                     static_cast<float> (otherKnob->getSlider().getValue()));
-        linkingFilters = false;
-        lastHighPass = static_cast<float> (knobFor ("hp_hz")->getSlider().getValue());
-        lastLowPass = static_cast<float> (knobFor ("lp_hz")->getSlider().getValue());
     }
 
     DelayMasterProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
     mx::MxSkin uiSkin;
-    mx::MxValueField title;
-    mx::MxValueField subtitle;
-    mx::MxPanel timePanel, repeatsPanel, movementPanel, tonePanel, outputPanel;
-    std::vector<std::unique_ptr<mx::MxKnob>> knobs;
-    std::vector<std::unique_ptr<ComboControl>> combos;
-    std::vector<std::unique_ptr<mx::MxToggle>> toggles;
-    std::vector<std::unique_ptr<mx::MxCheckBox>> checkBoxes;
-    mx::MxComboBox preset;
-    mx::MxButton tapButton, resetButton;
-    mx::MxValueField status;
-    StereoLevelMeter outputMeter { StereoLevelMeter::Density::Detailed, true };
+    mx::MxPluginShell shell;
+    DelayDisplayRow display;
+    DelayControlsBody controls;
+    mx::MxButton tapButton;
     double lastTapTime = 0.0;
-    float lastHighPass = 80.0f, lastLowPass = 16000.0f;
     bool lastDualEnabled = false;
     bool lastFeedbackAlert = false;
-    bool linkingFilters = false;
 };
 }
 

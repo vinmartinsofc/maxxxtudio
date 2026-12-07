@@ -11,6 +11,12 @@ TEST_CASE ("MxPluginShell provides the three standard size classes", "[mx-plugin
     CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::S) == juce::Point<int> (520, 300));
     CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M) == juce::Point<int> (640, 360));
     CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::L) == juce::Point<int> (760, 440));
+    mx::MxPluginShell shell ("DEMO", "Standard editor");
+    CHECK (shell.arePresetControlsVisible());
+    shell.setPresetControlsVisible (false);
+    CHECK_FALSE (shell.arePresetControlsVisible());
+    shell.setPresetControlsVisible (true);
+    CHECK (shell.arePresetControlsVisible());
     CHECK (mx::MxLayoutTokens::mainKnob == 48);
     CHECK (mx::MxLayoutTokens::secondaryKnob == 36);
     CHECK (mx::MxLayoutTokens::tabButtonHeight >= 24);
@@ -53,6 +59,23 @@ TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[m
         CHECK (body.getBottom() <= footer.getY() - mx::MxLayoutTokens::gap);
         CHECK (footer.getHeight() == mx::MxLayoutTokens::footerHeight);
     }
+
+    shell.setFooterVisible (false);
+    CHECK_FALSE (shell.isFooterVisible());
+    CHECK_FALSE (footer.isVisible());
+    CHECK (body.getBottom() == shell.getHeight() - mx::MxLayoutTokens::outerMargin);
+    shell.setFooterVisible (true);
+    CHECK (shell.isFooterVisible());
+    CHECK (footer.isVisible());
+
+    shell.setSizeClass (mx::MxSizeClass::M);
+    shell.setDisplayHeightOverride (160);
+    CHECK (shell.getDisplayBounds().getHeight() == 160);
+    CHECK (shell.getDisplayBounds().getBottom()
+           <= shell.getBodyBounds().getY() - mx::MxLayoutTokens::gap);
+    shell.clearDisplayHeightOverride();
+    CHECK (shell.getDisplayBounds().getHeight()
+           == mx::MxLayoutTokens::displayHeight (mx::MxSizeClass::M));
 
     shell.setPresetNames ({ "Init", "Wide", "Soft" });
     CHECK (shell.getSelectedPresetId() == 1);

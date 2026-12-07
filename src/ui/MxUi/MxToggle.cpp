@@ -57,6 +57,16 @@ void MxToggle::setTooltip (const juce::String& tooltip)
     button.setTooltip (tooltip);
 }
 
+void MxToggle::setPairLeftAligned (bool shouldAlignLeft)
+{
+    if (pairLeftAligned == shouldAlignLeft)
+        return;
+
+    pairLeftAligned = shouldAlignLeft;
+    rebuildGlowCache();
+    repaint();
+}
+
 void MxToggle::paint (juce::Graphics& g)
 {
     const auto centreY = static_cast<float> (getHeight()) * 0.5f;
@@ -116,7 +126,8 @@ juce::Rectangle<float> MxToggle::getTrackBounds() const
     constexpr int switchWidth = 30;
     constexpr int labelGap = 8;
     const auto pairWidth = switchWidth + labelGap + textWidth;
-    const auto pairX = juce::jmax (0, (getWidth() - pairWidth) / 2);
+    const auto pairX = pairLeftAligned ? 0
+                                       : juce::jmax (0, (getWidth() - pairWidth) / 2);
     constexpr float switchHeight = 16.0f;
     const auto centreY = static_cast<float> (getHeight()) * 0.5f;
     return { static_cast<float> (pairX), centreY - switchHeight * 0.5f,

@@ -16,6 +16,8 @@ public:
 
     void setSkin (MxSkin);
     void setTooltip (const juce::String&);
+    void setPairLeftAligned (bool);
+    bool isPairLeftAligned() const noexcept { return pairLeftAligned; }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -38,5 +40,6 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
     juce::Image glowCache;
     juce::Rectangle<float> glowBounds;
+    bool pairLeftAligned = false;
 };
 }

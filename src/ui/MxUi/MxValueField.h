@@ -24,6 +24,7 @@ public:
     void setTransparentBackground (bool);
     void setAccentBackground (bool);
     void setTextRole (TextRole);
+    void setHideTextWhileEditing (bool);
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -33,5 +34,6 @@ private:
     TextRole textRole = TextRole::Value;
     bool transparentBackground = false;
     bool accentBackground = false;
+    bool hideTextWhileEditing = false;
 };
 }

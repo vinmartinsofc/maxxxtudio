@@ -97,6 +97,7 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
       skin (MxSkin::current (diameter, diameter))
 {
     setName (parameterId);
+    attachedParameterId = parameterId;
     slider.setName (parameterId);
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -159,6 +160,25 @@ void MxKnob::setLabelBelowKnob (bool shouldPlaceBelow)
     resized();
 }
 
+void MxKnob::setParameterAttachment (
+    juce::AudioProcessorValueTreeState& state, const juce::String& parameterId)
+{
+    if (attachedParameterId == parameterId)
+        return;
+
+    attachment.reset();
+    attachedParameterId = parameterId;
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        state, parameterId, slider);
+    refreshValue();
+}
+
+void MxKnob::setValueTextOverride (std::function<juce::String()> overrideText)
+{
+    valueTextOverride = std::move (overrideText);
+    refreshValue();
+}
+
 void MxKnob::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     setSkin (MxSkin::current (diameter, diameter, getDesktopScaleFactor()));
@@ -213,7 +233,10 @@ juce::String MxKnob::formatValue (float value, ValueFormat format)
 
 void MxKnob::refreshValue()
 {
-    valueField.setText (formatValue (static_cast<float> (slider.getValue()), valueFormat),
+    const auto overrideText = valueTextOverride ? valueTextOverride() : juce::String();
+    valueField.setText (overrideText.isNotEmpty()
+                            ? overrideText
+                            : formatValue (static_cast<float> (slider.getValue()), valueFormat),
                         juce::dontSendNotification);
     rebuildValueArcGlowCache();
     repaint();

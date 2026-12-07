@@ -20,14 +20,26 @@ public:
     void setSubtitle (const juce::String&);
     void setSizeClass (MxSizeClass);
     MxSizeClass getSizeClass() const noexcept { return sizeClass; }
+    void setDisplayHeightOverride (int height);
+    void clearDisplayHeightOverride();
+    void setPresetControlsVisible (bool);
+    bool arePresetControlsVisible() const noexcept;
     static juce::Point<int> sizeForClass (MxSizeClass) noexcept;
 
     void setDisplay (juce::Component*);
     void setBody (juce::Component&);
     void setFooter (juce::Component*);
+    void setFooterVisible (bool);
+    bool isFooterVisible() const noexcept
+    {
+        return footerVisible && footer.getComponent() != nullptr;
+    }
     void addExtraAction (juce::Component&);
+    void addExtraAction (juce::Component&, int width);
     void setPresetNames (const juce::StringArray&);
     int getSelectedPresetId() const;
+    void setSelectedPresetId (int itemId,
+                              juce::NotificationType = juce::sendNotificationSync);
     void setSkin (MxSkin);
     juce::Rectangle<int> getBodyBounds() const noexcept;
     juce::Rectangle<int> getDisplayBounds() const noexcept;
@@ -52,6 +64,8 @@ private:
     juce::Component::SafePointer<juce::Component> footer;
     MxSkin skin;
     MxSizeClass sizeClass;
+    int displayHeightOverride = -1;
+    bool footerVisible = true;
     juce::Rectangle<int> bodyBounds;
     juce::Rectangle<int> displayBounds;
 };

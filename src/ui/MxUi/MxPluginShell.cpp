@@ -69,6 +69,20 @@ public:
         subtitle.setText (text, juce::dontSendNotification);
     }
 
+    void setPresetControlsVisible (bool shouldBeVisible)
+    {
+        presetControlsVisible = shouldBeVisible;
+        previousButton.setVisible (shouldBeVisible);
+        presetBox.setVisible (shouldBeVisible);
+        nextButton.setVisible (shouldBeVisible);
+        resized();
+    }
+
+    bool arePresetControlsVisible() const noexcept
+    {
+        return presetControlsVisible;
+    }
+
     void setSkin (MxSkin newSkin)
     {
         skin = std::move (newSkin);
@@ -81,10 +95,11 @@ public:
         repaint();
     }
 
-    void addAction (juce::Component& action)
+    void addAction (juce::Component& action, int width)
     {
         actions.addAndMakeVisible (action);
         actionComponents.add (&action);
+        actionWidths.add (juce::jmax (MxLayoutTokens::controlHeight, width));
         resized();
     }
 
@@ -99,6 +114,11 @@ public:
     int getSelectedPresetId() const
     {
         return presetBox.getSelectedId();
+    }
+
+    void setSelectedPresetId (int itemId, juce::NotificationType notification)
+    {
+        presetBox.setSelectedId (itemId, notification);
     }
 
     void movePreset (int direction)
@@ -118,30 +138,43 @@ public:
 
     void resized() override
     {
-        const auto actionWidth = actionComponents.size() == 0 ? 0
-            : actionComponents.size() * MxLayoutTokens::controlHeight
-                + (actionComponents.size() - 1) * MxLayoutTokens::gap;
+        auto actionWidth = 0;
+        for (const auto width : actionWidths)
+            actionWidth += width;
+        if (! actionWidths.isEmpty())
+            actionWidth += (actionWidths.size() - 1) * MxLayoutTokens::gap;
         actions.setSize (actionWidth, MxLayoutTokens::controlHeight);
+        actions.setVisible (actionWidth > 0);
 
         juce::Grid grid;
-        grid.templateColumns = {
-            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
-            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)),
-            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::presetSelectorWidth)),
-            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)),
-            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::resetButtonWidth)),
-            juce::Grid::TrackInfo (juce::Grid::Px (actionWidth))
-        };
+        grid.templateColumns.add (juce::Grid::TrackInfo (juce::Grid::Fr (1)));
+        if (presetControlsVisible)
+        {
+            grid.templateColumns.add (
+                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)));
+            grid.templateColumns.add (
+                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::presetSelectorWidth)));
+            grid.templateColumns.add (
+                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)));
+        }
+        grid.templateColumns.add (
+            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::resetButtonWidth)));
+        if (actionWidth > 0)
+            grid.templateColumns.add (juce::Grid::TrackInfo (juce::Grid::Px (actionWidth)));
         grid.templateRows = {
             juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight))
         };
         grid.columnGap = juce::Grid::Px (MxLayoutTokens::gap);
         grid.items.add (juce::GridItem (identity).withArea (1, 1));
-        grid.items.add (juce::GridItem (previousButton));
-        grid.items.add (juce::GridItem (presetBox));
-        grid.items.add (juce::GridItem (nextButton));
+        if (presetControlsVisible)
+        {
+            grid.items.add (juce::GridItem (previousButton));
+            grid.items.add (juce::GridItem (presetBox));
+            grid.items.add (juce::GridItem (nextButton));
+        }
         grid.items.add (juce::GridItem (resetButton));
-        grid.items.add (juce::GridItem (actions));
+        if (actionWidth > 0)
+            grid.items.add (juce::GridItem (actions));
         grid.performLayout (getLocalBounds());
 
         title.setBounds (identity.getLocalBounds().removeFromTop (
@@ -150,9 +183,11 @@ public:
                             identity.getWidth(), MxLayoutTokens::headerSubtitleHeight);
         for (int index = 0; index < actionComponents.size(); ++index)
             if (auto* component = actionComponents[index].getComponent())
+            {
                 component->setBounds (
-                    index * (MxLayoutTokens::controlHeight + MxLayoutTokens::gap),
-                    0, MxLayoutTokens::controlHeight, MxLayoutTokens::controlHeight);
+                    getActionX (index), 0, actionWidths[index],
+                    MxLayoutTokens::controlHeight);
+            }
     }
 
     void setCallbacksFromShell (std::function<void (int)> presetChanged,
@@ -164,6 +199,14 @@ public:
         onPreviousPresetRequested = std::move (previous);
         onNextPresetRequested = std::move (next);
         onResetRequested = std::move (reset);
+    }
+
+    int getActionX (int actionIndex) const noexcept
+    {
+        auto x = 0;
+        for (int index = 0; index < actionIndex; ++index)
+            x += actionWidths[index] + MxLayoutTokens::gap;
+        return x;
     }
 
 private:
@@ -203,7 +246,9 @@ private:
     MxButton resetButton { "RESET" };
     juce::Component actions;
     juce::Array<juce::Component::SafePointer<juce::Component>> actionComponents;
+    juce::Array<int> actionWidths;
     MxSkin skin;
+    bool presetControlsVisible = true;
 };
 
 MxPluginShell::MxPluginShell (juce::String title, juce::String subtitle,
@@ -265,6 +310,28 @@ void MxPluginShell::setSizeClass (MxSizeClass newSizeClass)
     setSize (dimensions.x, dimensions.y);
 }
 
+void MxPluginShell::setDisplayHeightOverride (int height)
+{
+    displayHeightOverride = juce::jmax (0, height);
+    layoutContent();
+}
+
+void MxPluginShell::clearDisplayHeightOverride()
+{
+    displayHeightOverride = -1;
+    layoutContent();
+}
+
+void MxPluginShell::setPresetControlsVisible (bool shouldBeVisible)
+{
+    header->setPresetControlsVisible (shouldBeVisible);
+}
+
+bool MxPluginShell::arePresetControlsVisible() const noexcept
+{
+    return header->arePresetControlsVisible();
+}
+
 juce::Point<int> MxPluginShell::sizeForClass (MxSizeClass sizeClass) noexcept
 {
     return { MxLayoutTokens::sizeClassWidth (sizeClass),
@@ -296,13 +363,29 @@ void MxPluginShell::setFooter (juce::Component* newFooter)
         removeChildComponent (footer.getComponent());
     footer = newFooter;
     if (footer != nullptr)
+    {
         addAndMakeVisible (footer.getComponent());
+        footer->setVisible (footerVisible);
+    }
+    layoutContent();
+}
+
+void MxPluginShell::setFooterVisible (bool shouldBeVisible)
+{
+    footerVisible = shouldBeVisible;
+    if (footer != nullptr)
+        footer->setVisible (footerVisible);
     layoutContent();
 }
 
 void MxPluginShell::addExtraAction (juce::Component& action)
 {
-    header->addAction (action);
+    addExtraAction (action, MxLayoutTokens::controlHeight);
+}
+
+void MxPluginShell::addExtraAction (juce::Component& action, int width)
+{
+    header->addAction (action, width);
     resized();
 }
 
@@ -314,6 +397,12 @@ void MxPluginShell::setPresetNames (const juce::StringArray& names)
 int MxPluginShell::getSelectedPresetId() const
 {
     return header->getSelectedPresetId();
+}
+
+void MxPluginShell::setSelectedPresetId (int itemId,
+                                        juce::NotificationType notification)
+{
+    header->setSelectedPresetId (itemId, notification);
 }
 
 void MxPluginShell::setSkin (MxSkin newSkin)
@@ -358,8 +447,10 @@ void MxPluginShell::changeListenerCallback (juce::ChangeBroadcaster*)
 void MxPluginShell::layoutContent()
 {
     auto contentBounds = getLocalBounds().reduced (MxLayoutTokens::outerMargin);
-    const auto displayHeight = MxLayoutTokens::displayHeight (sizeClass);
+    const auto displayHeight = displayHeightOverride >= 0
+        ? displayHeightOverride : MxLayoutTokens::displayHeight (sizeClass);
     const auto hasDisplay = display != nullptr && displayHeight > 0;
+    const auto hasFooter = footer != nullptr && footerVisible;
     juce::Grid grid;
     grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
     grid.templateRows.add (
@@ -367,7 +458,7 @@ void MxPluginShell::layoutContent()
     if (hasDisplay)
         grid.templateRows.add (juce::Grid::TrackInfo (juce::Grid::Px (displayHeight)));
     grid.templateRows.add (juce::Grid::TrackInfo (juce::Grid::Fr (1)));
-    if (footer != nullptr)
+    if (hasFooter)
         grid.templateRows.add (
             juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::footerHeight)));
     grid.rowGap = juce::Grid::Px (MxLayoutTokens::gap);
@@ -378,7 +469,7 @@ void MxPluginShell::layoutContent()
     const auto bodyRow = row++;
     if (body != nullptr)
         grid.items.add (juce::GridItem (body.getComponent()).withArea (bodyRow, 1));
-    if (footer != nullptr)
+    if (hasFooter)
         grid.items.add (juce::GridItem (footer.getComponent()).withArea (row, 1));
     grid.performLayout (contentBounds);
     bodyBounds = body != nullptr ? body->getBounds() : juce::Rectangle<int>();

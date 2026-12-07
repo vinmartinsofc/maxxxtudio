@@ -3,6 +3,7 @@
 #include "MxLayoutTokens.h"
 #include "MxSkin.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
 
 namespace mx
 {
@@ -48,6 +49,9 @@ public:
 
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
+    void setParameterAttachment (juce::AudioProcessorValueTreeState&,
+                                 const juce::String& parameterId);
+    void setValueTextOverride (std::function<juce::String()>);
     juce::Slider& getSlider() noexcept { return slider; }
     int getDiameter() const noexcept { return diameter; }
     int getPreferredHeight() const noexcept;
@@ -88,6 +92,8 @@ private:
     int diameter;
     bool standardPluginStyle = false;
     ValueFormat valueFormat;
+    juce::String attachedParameterId;
+    std::function<juce::String()> valueTextOverride;
     bool labelBelowKnob = false;
     MxSkin skin;
     RotaryLookAndFeel rotaryLookAndFeel;

@@ -43,7 +43,7 @@ HarmonicMasterProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     addFloatParameter (layout, "input_db", "Input", -24.0f, 24.0f, 0.0f, "dB");
-    addFloatParameter (layout, "effect", "Effect", 0.0f, 100.0f, 100.0f, "%");
+    addFloatParameter (layout, "effect", "Effect", 0.0f, 100.0f, 0.0f, "%");
     addFloatParameter (layout, "curve", "Curve", -50.0f, 50.0f, 0.0f);
     addFloatParameter (layout, "output_db", "Output", -24.0f, 12.0f, 0.0f, "dB");
     addBoolParameter (layout, "clip_0db", "Clip at 0 dB", true);
@@ -137,6 +137,21 @@ float HarmonicMasterProcessor::getOutputPeak (int channel) const
 {
     return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
         .load (std::memory_order_relaxed);
+}
+
+void HarmonicMasterProcessor::clearInputMeterPeaks() noexcept
+{
+    for (auto& peak : inputPeaks)
+        peak.store (0.0f, std::memory_order_relaxed);
+    inputClip.store (false, std::memory_order_relaxed);
+}
+
+void HarmonicMasterProcessor::clearOutputMeterPeaks() noexcept
+{
+    for (auto& peak : outputPeaks)
+        peak.store (0.0f, std::memory_order_relaxed);
+    effectActivity.store (0.0f, std::memory_order_relaxed);
+    outputClip.store (false, std::memory_order_relaxed);
 }
 
 void HarmonicMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

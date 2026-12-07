@@ -46,9 +46,12 @@ void MxValueField::paint (juce::Graphics& g)
                     fieldBounds.getRight() - 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
     }
 
-    g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (getFont());
-    g.drawText (getText(), fieldBounds, getJustificationType(), true);
+    if (! (hideTextWhileEditing && isBeingEdited()))
+    {
+        g.setColour (findColour (juce::Label::textColourId));
+        g.setFont (getFont());
+        g.drawText (getText(), fieldBounds, getJustificationType(), true);
+    }
 }
 
 void MxValueField::setSkin (MxSkin newSkin)
@@ -77,6 +80,12 @@ void MxValueField::setTextRole (TextRole role)
 {
     textRole = role;
     updateColours();
+}
+
+void MxValueField::setHideTextWhileEditing (bool shouldHide)
+{
+    hideTextWhileEditing = shouldHide;
+    repaint();
 }
 
 void MxValueField::changeListenerCallback (juce::ChangeBroadcaster*)

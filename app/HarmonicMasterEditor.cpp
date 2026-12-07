@@ -10,9 +10,8 @@
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
-#include <algorithm>
-#include <cmath>
-#include <memory>
+#include <functional>
+#include <utility>
 
 namespace
 {
@@ -25,30 +24,36 @@ float meterValue (float peak)
 class HarmonicMeterStrip final : public juce::Component
 {
 public:
-    HarmonicMeterStrip (juce::String componentName, juce::String title,
-                        juce::String status, bool hasActivity)
-        : titleField (std::move (title)),
-          statusField (std::move (status)),
-          hasActivityMeter (hasActivity)
+    HarmonicMeterStrip (juce::String componentName, bool hasActivity,
+                        std::function<void()> clearPeaks)
+        : hasActivityMeter (hasActivity),
+          clearPeaksCallback (std::move (clearPeaks))
     {
         setName (componentName);
-        titleField.setName (componentName + "_title");
-        statusField.setName (componentName + "_status");
         leftMeter.setName (componentName + "_left");
         rightMeter.setName (componentName + "_right");
         activityMeter.setName ("effect_meter");
+        clipIndicator.setName (componentName + "_clip");
+        clipIndicator.setTransparentBackground (true);
+        clipIndicator.setTextRole (mx::MxValueField::TextRole::Primary);
+        clipIndicator.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        clipIndicator.setJustificationType (juce::Justification::centred);
+        clipIndicator.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (clipIndicator);
         leftCaption.setText ("L", juce::dontSendNotification);
         rightCaption.setText ("R", juce::dontSendNotification);
         activityCaption.setText ("FX", juce::dontSendNotification);
-        for (auto* caption : { &titleField, &statusField, &leftCaption,
-                               &rightCaption, &activityCaption })
+        for (auto* caption : { &leftCaption, &rightCaption, &activityCaption })
         {
             caption->setTransparentBackground (true);
             caption->setTextRole (mx::MxValueField::TextRole::Secondary);
             caption->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
             caption->setJustificationType (juce::Justification::centred);
+            caption->setInterceptsMouseClicks (false, false);
             addAndMakeVisible (*caption);
         }
+        for (auto* meter : { &leftMeter, &rightMeter, &activityMeter })
+            meter->setInterceptsMouseClicks (false, false);
         addAndMakeVisible (leftMeter);
         addAndMakeVisible (rightMeter);
         activityMeter.setVisible (hasActivityMeter);
@@ -58,8 +63,8 @@ public:
 
     void setSkin (mx::MxSkin skin)
     {
-        for (auto* caption : { &titleField, &statusField, &leftCaption,
-                               &rightCaption, &activityCaption })
+        clipIndicator.setSkin (skin);
+        for (auto* caption : { &leftCaption, &rightCaption, &activityCaption })
             caption->setSkin (skin);
         leftMeter.setSkin (skin);
         rightMeter.setSkin (skin);
@@ -79,45 +84,50 @@ public:
 
     void setOverloaded (bool overloaded)
     {
-        statusField.setText (overloaded ? "OVER" : "CLEAR",
-                             juce::dontSendNotification);
+        clipIndicator.setText (overloaded ? juce::String ("OVER") : juce::String(),
+                               juce::dontSendNotification);
+    }
+
+    void mouseUp (const juce::MouseEvent& event) override
+    {
+        if (event.mouseWasClicked() && clearPeaksCallback)
+            clearPeaksCallback();
     }
 
     void resized() override
     {
-        const auto titleHeight = mx::MxLayoutTokens::controlHeight / 2;
-        const auto captionHeight = mx::MxLayoutTokens::controlHeight / 2;
-        titleField.setBounds (getLocalBounds().removeFromTop (titleHeight));
-        statusField.setBounds (getLocalBounds().removeFromBottom (captionHeight));
-
-        auto meterArea = getLocalBounds().reduced (0, titleHeight + captionHeight);
+        auto meterArea = getLocalBounds();
+        auto statusArea = meterArea.removeFromTop (mx::MxLayoutTokens::meterStatusHeight);
+        const auto captionHeight = mx::MxLayoutTokens::meterCaptionHeight;
+        auto captionArea = meterArea.removeFromBottom (captionHeight);
         const auto barWidth = mx::MxMeterBar::preferredWidth();
         const auto barGap = mx::MxLayoutTokens::stereoMeterGap;
+        const auto captionWidth = mx::MxLayoutTokens::meterCaptionWidth;
         const auto count = hasActivityMeter ? 3 : 2;
-        const auto groupWidth = count * barWidth + (count - 1) * barGap;
+        const auto groupWidth = count * captionWidth + (count - 1) * barGap;
         const auto startX = (getWidth() - groupWidth) / 2;
-        const auto barHeight = meterArea.getHeight() - captionHeight;
-        const auto captionY = meterArea.getBottom() - captionHeight;
-        const auto barX = [=] (int index)
+        const auto cellX = [=] (int index)
         {
-            return startX + index * (barWidth + barGap);
+            return startX + index * (captionWidth + barGap);
         };
-
-        leftMeter.setBounds (barX (0), meterArea.getY(), barWidth, barHeight);
-        rightMeter.setBounds (barX (1), meterArea.getY(), barWidth, barHeight);
-        leftCaption.setBounds (barX (0) - 2, captionY, barWidth + 4, captionHeight);
-        rightCaption.setBounds (barX (1) - 2, captionY, barWidth + 4, captionHeight);
-        if (hasActivityMeter)
+        const auto setMeterAndCaption = [&] (int index, mx::MxMeterBar& meter,
+                                              mx::MxValueField& caption)
         {
-            activityMeter.setBounds (barX (2), meterArea.getY(), barWidth, barHeight);
-            activityCaption.setBounds (barX (2) - 2, captionY,
-                                       barWidth + 4, captionHeight);
-        }
+            const auto x = cellX (index);
+            meter.setBounds (x + (captionWidth - barWidth) / 2,
+                             meterArea.getY(), barWidth, meterArea.getHeight());
+            caption.setBounds (x, captionArea.getY(), captionWidth,
+                               captionArea.getHeight());
+        };
+        setMeterAndCaption (0, leftMeter, leftCaption);
+        setMeterAndCaption (1, rightMeter, rightCaption);
+        if (hasActivityMeter)
+            setMeterAndCaption (2, activityMeter, activityCaption);
+        clipIndicator.setBounds (statusArea);
     }
 
 private:
-    mx::MxValueField titleField;
-    mx::MxValueField statusField;
+    mx::MxValueField clipIndicator;
     mx::MxValueField leftCaption { "L" };
     mx::MxValueField rightCaption { "R" };
     mx::MxValueField activityCaption { "FX" };
@@ -125,6 +135,7 @@ private:
     mx::MxMeterBar rightMeter;
     mx::MxMeterBar activityMeter;
     bool hasActivityMeter;
+    std::function<void()> clearPeaksCallback;
 };
 
 class HarmonicControlRow final : public juce::Component
@@ -132,8 +143,10 @@ class HarmonicControlRow final : public juce::Component
 public:
     HarmonicControlRow (juce::AudioProcessorValueTreeState& state,
                         HarmonicMasterProcessor& processor)
-        : inputMeter ("input_meter", "INPUT", "CLEAR", false),
-          outputMeter ("output_meter", "OUTPUT", "CLEAR", true),
+        : inputMeter ("input_meter", false,
+                      [&processor] { processor.clearInputMeterPeaks(); }),
+          outputMeter ("output_meter", true,
+                       [&processor] { processor.clearOutputMeterPeaks(); }),
           inputDb (state, "input_db", "INPUT", mx::MxPluginKnobSize::Main,
                    mx::ValueFormat::decibels),
           effectAmount (state, "effect", "EFFECT", mx::MxPluginKnobSize::Main,
@@ -272,6 +285,11 @@ public:
         {
             drawTransferCurve (graphics, bounds);
         });
+        shell.setPresetControlsVisible (false);
+        shell.onResetRequested = [this]
+        {
+            processor.resetParametersToDefaults();
+        };
         controls.setSkin (uiSkin);
         footer.setSkin (uiSkin);
 
@@ -300,7 +318,9 @@ public:
 private:
     void drawTransferCurve (juce::Graphics& graphics, juce::Rectangle<float> bounds)
     {
-        bounds = bounds.reduced (18.0f, 14.0f);
+        bounds = bounds.reduced (
+            static_cast<float> (mx::MxLayoutTokens::transferCurveInsetX),
+            static_cast<float> (mx::MxLayoutTokens::transferCurveInsetY));
         if (bounds.isEmpty())
             return;
 
@@ -315,7 +335,8 @@ private:
         unity.lineTo (bounds.getRight(), bounds.getY());
         graphics.setColour (uiSkin.textSecondary.withAlpha (0.42f));
         graphics.strokePath (unity, juce::PathStrokeType (
-            1.0f, juce::PathStrokeType::JointStyle::curved,
+            mx::MxLayoutTokens::transferCurveReferenceStroke,
+            juce::PathStrokeType::JointStyle::curved,
             juce::PathStrokeType::EndCapStyle::butt));
 
         const float amount = state.getRawParameterValue ("effect")->load() * 0.01f;
@@ -349,15 +370,22 @@ private:
                 transfer.lineTo (px, y);
         }
         graphics.setColour (uiSkin.accentGlow.withAlpha (0.30f));
-        graphics.strokePath (transfer, juce::PathStrokeType (4.0f));
+        graphics.strokePath (transfer, juce::PathStrokeType (
+            mx::MxLayoutTokens::transferCurveGlowStroke));
         graphics.setColour (uiSkin.accentEnd);
-        graphics.strokePath (transfer, juce::PathStrokeType (1.8f));
+        graphics.strokePath (transfer, juce::PathStrokeType (
+            mx::MxLayoutTokens::transferCurveStroke));
 
         graphics.setColour (uiSkin.textSecondary.withAlpha (0.75f));
-        graphics.setFont (Fonts::label (8.5f));
-        graphics.drawText ("INPUT", bounds.toNearestInt().withHeight (13),
+        graphics.setFont (Fonts::label (mx::MxLayoutTokens::transferCurveLabelFontSize));
+        graphics.drawText ("INPUT",
+                           bounds.toNearestInt().withHeight (
+                               mx::MxLayoutTokens::transferCurveLabelHeight),
                            juce::Justification::centredLeft);
-        graphics.drawText ("OUTPUT", bounds.toNearestInt().removeFromRight (55).withHeight (13),
+        graphics.drawText ("OUTPUT",
+                           bounds.toNearestInt().removeFromRight (
+                               mx::MxLayoutTokens::transferCurveOutputLabelWidth)
+                               .withHeight (mx::MxLayoutTokens::transferCurveLabelHeight),
                            juce::Justification::centredRight);
     }
 

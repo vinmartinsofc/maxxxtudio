@@ -18,6 +18,8 @@ public:
     float getEffectActivity() const { return effectActivity.load (std::memory_order_relaxed); }
     bool inputOverloaded() const { return inputClip.load (std::memory_order_relaxed); }
     bool outputOverloaded() const { return outputClip.load (std::memory_order_relaxed); }
+    void clearInputMeterPeaks() noexcept;
+    void clearOutputMeterPeaks() noexcept;
     void setParameterValue (const juce::String&, float);
     void resetParametersToDefaults();
 
