@@ -111,6 +111,8 @@ target_sources(MaXXXtudio PRIVATE
     NativeEffectProcessors.cpp
     DelayMasterEditor.cpp
     DelayMasterProcessor.cpp
+    PanMasterEditor.cpp
+    PanMasterProcessor.cpp
     EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
@@ -294,6 +296,7 @@ if(ROLL_BUILD_TESTS)
 
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
+        ../tests/PanMasterTests.cpp
         ../tests/DelayMasterTests.cpp
         ../tests/EchoMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
@@ -308,6 +311,8 @@ if(ROLL_BUILD_TESTS)
         NativeEffectProcessors.cpp
         DelayMasterEditor.cpp
         DelayMasterProcessor.cpp
+        PanMasterEditor.cpp
+        PanMasterProcessor.cpp
         EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp

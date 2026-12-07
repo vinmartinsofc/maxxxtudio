@@ -2660,6 +2660,10 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId);
     };
+    browser.onAddPanMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::panMasterPluginIdentifier);
+    };
     browser.onAddCompMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::compMasterPluginIdentifier);
@@ -7454,7 +7458,8 @@ juce::String MainComponent::addNativeEffectToTrack (
     if (track->frozen)
         return theme::ui ("Unfreeze the track before editing devices.");
 
-    const juce::String effectName = identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
+    const juce::String effectName = identifier == AudioEngine::panMasterPluginIdentifier ? "Pan Master"
+        : identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
         : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"
         : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master" : "Volume Master";

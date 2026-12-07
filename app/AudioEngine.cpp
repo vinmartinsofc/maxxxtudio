@@ -2,6 +2,7 @@
 #include "DrumRackProcessor.h"
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
+#include "PanMasterProcessor.h"
 #include "DelayMasterProcessor.h"
 #include "EchoMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
@@ -2842,6 +2843,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Volume Master";
         device.node = seqGraph.addNode (std::make_unique<UtilityProcessor>());
+    }
+    else if (identifier == panMasterPluginIdentifier)
+    {
+        device.name = "Pan Master";
+        device.node = seqGraph.addNode (std::make_unique<PanMasterProcessor>());
     }
     else if (identifier == compMasterPluginIdentifier)
     {
