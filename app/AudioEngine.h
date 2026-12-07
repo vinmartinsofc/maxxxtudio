@@ -343,6 +343,7 @@ public:
     static constexpr const char* delayMasterPluginIdentifier = "MaXXXtudio.DelayMaster";
     static constexpr const char* echoMasterPluginIdentifier = "MaXXXtudio.EchoMaster";
     static constexpr const char* scopeMasterPluginIdentifier = "MaXXXtudio.ScopeMaster";
+    static constexpr const char* filterMasterPluginIdentifier = "MaXXXtudio.FilterMaster";
     static bool isNativeEffectIdentifier (const juce::String& identifier)
     {
         return identifier == utilityPluginIdentifier
@@ -352,7 +353,8 @@ public:
             || identifier == eqMasterPluginIdentifier
             || identifier == delayMasterPluginIdentifier
             || identifier == echoMasterPluginIdentifier
-            || identifier == scopeMasterPluginIdentifier;
+            || identifier == scopeMasterPluginIdentifier
+            || identifier == filterMasterPluginIdentifier;
     }
 
     AudioEngine();

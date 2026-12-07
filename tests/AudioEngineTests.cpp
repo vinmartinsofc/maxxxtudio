@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "AudioEngine.h"
+#include "FilterMasterProcessor.h"
 #include "DrumRackEditor.h"
 #include "DrumRackProcessor.h"
 #include "NativeEffectProcessors.h"
@@ -960,22 +961,28 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     engine.addTrack (1, roll::TrackType::Audio);
     const int compId = engine.addNativeEffect (1, AudioEngine::compMasterPluginIdentifier);
     const int eqId = engine.addNativeEffect (1, AudioEngine::eqMasterPluginIdentifier);
+    const int filterId = engine.addNativeEffect (1, AudioEngine::filterMasterPluginIdentifier);
     REQUIRE (compId > 0);
     REQUIRE (eqId > 0);
+    REQUIRE (filterId > 0);
     const auto devices = engine.devices (1);
-    REQUIRE (devices.size() == 2);
+    REQUIRE (devices.size() == 3);
     REQUIRE (devices[0].name == "Comp Master");
     REQUIRE (devices[0].automatableParameters.size() == 9);
     REQUIRE (devices[1].name == "EQ Master");
     REQUIRE (devices[1].automatableParameters.size() == EqMasterProcessor::bandCount * 6 + 3);
+    REQUIRE (devices[2].name == "Filter Master");
+    REQUIRE (devices[2].automatableParameters.size() == 52);
     bool stateCaptureSucceeded = false;
     const auto states = engine.getPluginStates ({}, {}, &stateCaptureSucceeded);
     REQUIRE (stateCaptureSucceeded);
-    REQUIRE (states.size() == 2);
+    REQUIRE (states.size() == 3);
     REQUIRE (states[0].identifier == AudioEngine::compMasterPluginIdentifier);
     REQUIRE (states[1].identifier == AudioEngine::eqMasterPluginIdentifier);
+    REQUIRE (states[2].identifier == AudioEngine::filterMasterPluginIdentifier);
     REQUIRE (states[0].state.getSize() > 0);
     REQUIRE (states[1].state.getSize() > 0);
+    REQUIRE (states[2].state.getSize() > 0);
 }
 
 TEST_CASE ("Native effects can be duplicated with their saved state")

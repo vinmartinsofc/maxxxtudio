@@ -125,6 +125,8 @@ target_sources(MaXXXtudio PRIVATE
     HarmonicMasterProcessor.cpp
     EchoMasterEditor.cpp
     EchoMasterProcessor.cpp
+    FilterMasterEditor.cpp
+    FilterMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
     AudioClipEditor.cpp
@@ -312,6 +314,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/DelayMasterTests.cpp
         ../tests/EchoMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
+        ../tests/FilterMasterTests.cpp
         AudioEngine.cpp
         ReferenceMasterWindow.cpp
         RemotePluginProcessor.cpp
@@ -329,6 +332,8 @@ if(ROLL_BUILD_TESTS)
         HarmonicMasterProcessor.cpp
         EchoMasterEditor.cpp
         EchoMasterProcessor.cpp
+        FilterMasterEditor.cpp
+        FilterMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp
         Icons.cpp)

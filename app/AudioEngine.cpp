@@ -7,6 +7,7 @@
 #include "DelayMasterProcessor.h"
 #include "EchoMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
+#include "FilterMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <chrono>
@@ -2879,6 +2880,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Scope Master";
         device.node = seqGraph.addNode (std::make_unique<ScopeMasterProcessor>());
+    }
+    else if (identifier == filterMasterPluginIdentifier)
+    {
+        device.name = "Filter Master";
+        device.node = seqGraph.addNode (std::make_unique<FilterMasterProcessor>());
     }
     else
     {

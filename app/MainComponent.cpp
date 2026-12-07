@@ -761,28 +761,32 @@ class MainComponent::MixerView final : public juce::Component
             const bool compact = getHeight() < 210;
             auto area = getLocalBounds().reduced (5);
             name.setBounds (area.removeFromTop (compact ? 18 : 20));
-            panLabel.setBounds (area.removeFromTop (compact ? 11 : 13));
+            const int panLabelHeight = compact ? 11 : 13;
             const int panSize = compact ? 24 : 32;
-            pan.setBounds (area.removeFromTop (panSize)
-                               .withSizeKeepingCentre (panSize, panSize));
+            auto panControls = area.removeFromTop (std::max (46, panLabelHeight + panSize));
             if (! master)
             {
-                auto buttons = area.removeFromTop (compact ? 20 : 22);
-                mute.setBounds (buttons.removeFromLeft (31));
-                buttons.removeFromLeft (4);
-                solo.setBounds (buttons.removeFromLeft (31));
-                area.removeFromTop (compact ? 3 : 5);
+                auto buttons = panControls.removeFromLeft (26);
+                mute.setBounds (buttons.removeFromTop (22));
+                buttons.removeFromTop (2);
+                solo.setBounds (buttons.removeFromTop (22));
             }
             else
             {
                 mute.setBounds ({});
                 solo.setBounds ({});
             }
+            panLabel.setBounds (panControls.removeFromTop (panLabelHeight));
+            pan.setBounds (panControls.removeFromTop (panSize)
+                               .withSizeKeepingCentre (panSize, panSize));
+            if (! master)
+                area.removeFromTop (compact ? 3 : 5);
+            const int meterTop = area.getY() - (master ? 0 : (compact ? 3 : 5)) + 2;
             const int faderBottom = getHeight() - (compact ? 20 : 22);
             const int meterWidth = 40;
             const int faderWidth = std::max (30, getWidth() - meterWidth - 10);
-            meter.setBounds (getWidth() - meterWidth - 3, 48, meterWidth,
-                             std::max (1, getHeight() - 72));
+            meter.setBounds (getWidth() - meterWidth - 3, meterTop, meterWidth,
+                             std::max (1, getHeight() - meterTop - 24));
             volumeDb.setBounds (0, faderBottom, faderWidth + 3, compact ? 15 : 17);
             volume.setBounds (3, area.getY(), faderWidth,
                               std::max (1, faderBottom - area.getY()));
@@ -2736,6 +2740,11 @@ MainComponent::MainComponent (
     browser.onAddScopeMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::scopeMasterPluginIdentifier);
+    };
+    browser.onAddFilterMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (
+            project.selectedTrackId, AudioEngine::filterMasterPluginIdentifier);
     };
     scanner.onStarted = [this]
     {
@@ -7517,7 +7526,8 @@ juce::String MainComponent::addNativeEffectToTrack (
         : identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
         : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"
-        : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master" : "Volume Master";
+        : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master"
+        : identifier == AudioEngine::filterMasterPluginIdentifier ? "Filter Master" : "Volume Master";
     const auto existing = engine.devices (trackId);
     if (std::any_of (existing.begin(), existing.end(), [&identifier] (const DeviceInfo& device)
         {
