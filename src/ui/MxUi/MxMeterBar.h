@@ -27,6 +27,7 @@ private:
 
     std::atomic<float> targetValue { 0.0f };
     float displayedValue = 0.0f;
+    double lastUpdateMs = 0.0;
     MxSkin skin;
 };
 }

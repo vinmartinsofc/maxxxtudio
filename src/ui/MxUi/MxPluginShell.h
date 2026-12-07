@@ -28,6 +28,12 @@ public:
 
     void setDisplay (juce::Component*);
     void setBody (juce::Component&);
+    void setSecondaryPanel (juce::Component*);
+    void setSecondaryPanelVisible (bool);
+    bool isSecondaryPanelVisible() const noexcept
+    {
+        return secondaryPanelVisible && secondaryPanel.getComponent() != nullptr;
+    }
     void setFooter (juce::Component*);
     void setFooterVisible (bool);
     bool isFooterVisible() const noexcept
@@ -57,14 +63,18 @@ private:
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void layoutContent();
+    void rebuildBackground();
 
     std::unique_ptr<Header> header;
     juce::Component::SafePointer<juce::Component> display;
     juce::Component::SafePointer<juce::Component> body;
+    juce::Component::SafePointer<juce::Component> secondaryPanel;
     juce::Component::SafePointer<juce::Component> footer;
     MxSkin skin;
+    juce::Image backgroundCache;
     MxSizeClass sizeClass;
     int displayHeightOverride = -1;
+    bool secondaryPanelVisible = true;
     bool footerVisible = true;
     juce::Rectangle<int> bodyBounds;
     juce::Rectangle<int> displayBounds;

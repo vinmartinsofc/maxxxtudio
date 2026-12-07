@@ -19,6 +19,8 @@ public:
     juce::StringArray getSavedRhythmPatternNames();
     bool saveRhythmPattern (const juce::String& name);
     bool loadRhythmPattern (const juce::String& name);
+    float getInputPeakLeft() const { return inputPeaks[0].load (std::memory_order_relaxed); }
+    float getInputPeakRight() const { return inputPeaks[1].load (std::memory_order_relaxed); }
     float getOutputPeakLeft() const { return outputPeaks[0].load (std::memory_order_relaxed); }
     float getOutputPeakRight() const { return outputPeaks[1].load (std::memory_order_relaxed); }
 
@@ -77,5 +79,6 @@ private:
     double wobblePhase = 0.0;
     std::uint32_t randomState = 0x6d2b79f5u;
     float randomCurrent = 0.0f;
+    std::array<std::atomic<float>, 2> inputPeaks { 0.0f, 0.0f };
     std::array<std::atomic<float>, 2> outputPeaks { 0.0f, 0.0f };
 };

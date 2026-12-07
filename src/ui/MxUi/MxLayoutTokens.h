@@ -27,6 +27,23 @@ struct MxLayoutTokens final
     static constexpr int headerHeight = 28;
     static constexpr int footerHeight = 32;
     static constexpr int tabButtonHeight = 24;
+    static constexpr int pluginMainAreaHeight = 190;
+    static constexpr int pluginSecondaryAreaHeight = 170;
+    static constexpr int compactKnobCellWidth = 56;
+    static constexpr int compactControlCellWidth = 60;
+    static constexpr int secondaryChoiceCellWidth = 120;
+    static constexpr int savedPatternSelectorWidth = 150;
+    static constexpr int primeToggleWidth = 80;
+    static constexpr int mainKnobCellWidth = 58;
+    static constexpr int mainRightInputOutputCellWidth = 60;
+    static constexpr int mainRightSaturationCellWidth = 68;
+    static constexpr int mainCenterSelectorLabelWidth = 76;
+    static constexpr int mainCenterComboWidth = 132;
+    static constexpr int mainBpmLabelWidth = 32;
+    static constexpr int mainCenterGroupGap = gap;
+    static constexpr int mainKnobColumnGap = gap / 4;
+    static constexpr int compactMeterColumnGap = gap / 4;
+    static constexpr int wideToggleWidth = 144;
     static constexpr int meterWidth = 9;
     static constexpr int knobCellWidth = 72;
     static constexpr int maxKnobGap = 100;
@@ -35,6 +52,14 @@ struct MxLayoutTokens final
     static constexpr int outputMeterStripWidth = 72;
     static constexpr int stereoMeterGap = 8;
     static constexpr int meterCaptionWidth = 16;
+    static constexpr int compactStereoMeterWidth = meterWidth * 2 + compactMeterColumnGap;
+    static constexpr int mainKnobGroupWidth =
+        mainKnobCellWidth * 3 + primeToggleWidth + mainKnobColumnGap * 3;
+    static constexpr int mainCenterGroupWidth =
+        mainCenterSelectorLabelWidth + gap + mainCenterComboWidth;
+    static constexpr int mainRightGroupWidth =
+        mainRightInputOutputCellWidth * 2 + mainRightSaturationCellWidth
+        + compactStereoMeterWidth * 2 + gap / 2 * 4;
     static constexpr int meterCaptionHeight = 12;
     static constexpr int meterStatusHeight = 12;
     static constexpr int stereoMeterStripWidth =
@@ -42,8 +67,11 @@ struct MxLayoutTokens final
     static constexpr int displayInset = 12;
     static constexpr int displayTapLaneGap = 8;
     static constexpr int displayTapMaxRepeats = 8;
+    static constexpr int displayTapHitRadius = 15;
     static constexpr double displayTapMinTimelineMilliseconds = 1000.0;
     static constexpr float displayTapDotRadius = 3.0f;
+    static constexpr float displayCornerRadius = 7.0f;
+    static constexpr float displayBorderStroke = 1.0f;
     static constexpr float displayTapHeightFraction = 0.72f;
     static constexpr float displayTapBaselineWidth = 1.0f;
     static constexpr float displayTapLineWidth = 1.5f;

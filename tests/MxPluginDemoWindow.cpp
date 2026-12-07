@@ -5,7 +5,9 @@
 #include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
 #include "MxPluginShell.h"
+#include "MxSkinManager.h"
 #include "MxTabBar.h"
+#include "Theme.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <cmath>
@@ -215,8 +217,14 @@ public:
                 else
                     graph.lineTo (x, y);
             }
-            graphics.setColour (skin.accentStart);
-            graphics.strokePath (graph, juce::PathStrokeType (2.0f));
+            const auto stroke = [&] (float width, float alpha)
+            {
+                graphics.setColour (skin.accentStart.withAlpha (alpha));
+                graphics.strokePath (graph, juce::PathStrokeType (width));
+            };
+            stroke (6.0f, 0.12f);
+            stroke (3.4f, 0.24f);
+            stroke (2.0f, 0.95f);
         });
         addAndMakeVisible (display);
         meter.setValue (0.68f);
@@ -248,11 +256,13 @@ class MxPluginDemoEditor final : public juce::AudioProcessorEditor
 {
 public:
     MxPluginDemoEditor (MxPluginDemoProcessor& processor,
-                       std::function<void (juce::Point<int>)> onSizeChanged)
+                       std::function<void (juce::Point<int>)> onSizeChanged,
+                       std::function<void (juce::Colour)> onThemeChanged)
         : juce::AudioProcessorEditor (processor),
           shell ("MX PLUGIN SHELL", "Standard controls / three size classes"),
           controls (processor.parameters),
-          onSizeChangedCallback (std::move (onSizeChanged))
+          onSizeChangedCallback (std::move (onSizeChanged)),
+          onThemeChangedCallback (std::move (onThemeChanged))
     {
         display.setSizeClass (mx::MxSizeClass::M);
         shell.setDisplay (&display);
@@ -274,6 +284,23 @@ public:
             button->setPluginStandardStyle (true);
             shell.addExtraAction (*button);
         }
+        for (auto* button : { &darkTheme, &silverTheme })
+        {
+            button->setClickingTogglesState (true);
+            button->setActionStyle (true);
+            button->setPluginStandardStyle (true);
+        }
+        shell.addExtraAction (darkTheme, 54);
+        shell.addExtraAction (silverTheme, 64);
+        darkTheme.onClick = [this]
+        {
+            setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+        };
+        silverTheme.onClick = [this]
+        {
+            setThemeVariant (theme::ThemeColors::Variant::silver);
+        };
+        setThemeVariant (theme::ThemeColors::activeVariant);
 
         addAndMakeVisible (shell);
         setSizeClassButtons (mx::MxSizeClass::M);
@@ -298,6 +325,20 @@ public:
     }
 
 private:
+    void setThemeVariant (theme::ThemeColors::Variant variant)
+    {
+        theme::ThemeColors::setVariant (variant);
+        mx::MxSkinManager::getInstance().notifyThemeChanged();
+        darkTheme.setToggleState (
+            variant == theme::ThemeColors::Variant::neutralStudioGraphite,
+            juce::dontSendNotification);
+        silverTheme.setToggleState (
+            variant == theme::ThemeColors::Variant::silver,
+            juce::dontSendNotification);
+        if (onThemeChangedCallback)
+            onThemeChangedCallback (theme::ThemeColors::background());
+    }
+
     void setSizeClassButtons (mx::MxSizeClass sizeClass)
     {
         sizeS.setToggleState (sizeClass == mx::MxSizeClass::S, juce::dontSendNotification);
@@ -309,17 +350,20 @@ private:
     DemoControls controls;
     DemoDisplay display;
     mx::MxTabBar tabs;
+    mx::MxButton darkTheme { "DARK" };
+    mx::MxButton silverTheme { "SILVER" };
     mx::MxButton sizeS { "S" };
     mx::MxButton sizeM { "M" };
     mx::MxButton sizeL { "L" };
     std::function<void (juce::Point<int>)> onSizeChangedCallback;
+    std::function<void (juce::Colour)> onThemeChangedCallback;
 };
 
 class MainWindow final : public juce::DocumentWindow
 {
 public:
     MainWindow()
-        : juce::DocumentWindow ("Mx Plugin Shell Demo", juce::Colours::black,
+        : juce::DocumentWindow ("Mx Plugin Shell Demo", theme::ThemeColors::background(),
                                 juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
@@ -327,6 +371,10 @@ public:
         setContentOwned (new MxPluginDemoEditor (processor, [this] (juce::Point<int> size)
         {
             setContentComponentSize (size.x, size.y);
+        }, [this] (juce::Colour background)
+        {
+            setColour (juce::ResizableWindow::backgroundColourId, background);
+            repaint();
         }), true);
         centreWithSize (mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::M),
                         mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::M));

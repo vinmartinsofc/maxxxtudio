@@ -58,9 +58,13 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/button_face.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_cap_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_face_bright.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_face_silver.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_bezel.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver 2.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite.jpg")
 juce_add_binary_data(MxUiAssets
     NAMESPACE MxUiBinaryData
@@ -119,6 +123,7 @@ target_sources(MaXXXtudio PRIVATE
     PanMasterProcessor.cpp
     HarmonicMasterEditor.cpp
     HarmonicMasterProcessor.cpp
+    EchoMasterEditor.cpp
     EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
@@ -322,6 +327,7 @@ if(ROLL_BUILD_TESTS)
         PanMasterProcessor.cpp
         HarmonicMasterEditor.cpp
         HarmonicMasterProcessor.cpp
+        EchoMasterEditor.cpp
         EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp
@@ -368,7 +374,9 @@ if(ROLL_BUILD_TESTS)
         PRODUCT_NAME "MxUi Dark Showcase"
         COMPANY_NAME "rjc"
         VERSION ${PROJECT_VERSION})
-    target_sources(MxUiKnobTestWindow PRIVATE ../tests/MxUiKnobTestWindow.cpp)
+    target_sources(MxUiKnobTestWindow PRIVATE
+        ../tests/MxUiKnobTestWindow.cpp
+        StereoLevelMeter.cpp)
     target_compile_definitions(MxUiKnobTestWindow PRIVATE
         MX_DEV_TOOLS=1
         JUCE_WEB_BROWSER=0

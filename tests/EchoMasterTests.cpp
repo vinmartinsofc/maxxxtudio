@@ -1,8 +1,18 @@
 #include "EchoMasterProcessor.h"
 #include "AudioEngine.h"
+#include "MxButton.h"
+#include "MxComboBox.h"
+#include "MxKnob.h"
+#include "MxLayoutTokens.h"
+#include "MxMeterBar.h"
+#include "MxPluginShell.h"
+#include "MxTabBar.h"
+#include "MxToggle.h"
+#include "MxValueField.h"
 #include <catch2/catch_test_macros.hpp>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -17,6 +27,21 @@ void processImpulse (EchoMasterProcessor& processor, juce::AudioBuffer<float>& b
 {
     juce::MidiBuffer midi;
     processor.processBlock (buffer, midi);
+}
+
+template <typename ComponentType>
+ComponentType* findNamedComponent (juce::Component& root, const juce::String& name)
+{
+    if (root.getName() == name)
+        if (auto* match = dynamic_cast<ComponentType*> (&root))
+            return match;
+
+    for (int index = 0; index < root.getNumChildComponents(); ++index)
+        if (auto* match = findNamedComponent<ComponentType> (
+                *root.getChildComponent (index), name))
+            return match;
+
+    return nullptr;
 }
 }
 
@@ -165,6 +190,21 @@ TEST_CASE ("Echo Master feedback decays instead of sustaining indefinitely", "[e
     CHECK (processor.getOutputPeakLeft() < 2.0f);
 }
 
+TEST_CASE ("Echo Master reports stereo input peaks for its input meter", "[echo-master]")
+{
+    EchoMasterProcessor processor;
+    processor.prepareToPlay (1000.0, 64);
+    juce::AudioBuffer<float> buffer (2, 64);
+    buffer.clear();
+    buffer.addSample (0, 0, 0.25f);
+    buffer.addSample (1, 0, -0.75f);
+    juce::MidiBuffer midi;
+    processor.processBlock (buffer, midi);
+
+    CHECK (processor.getInputPeakLeft() == 0.25f);
+    CHECK (processor.getInputPeakRight() == 0.75f);
+}
+
 TEST_CASE ("Echo Master keeps dry gain independent and serializes mode and taps",
            "[echo-master]")
 {
@@ -192,56 +232,228 @@ TEST_CASE ("Echo Master keeps dry gain independent and serializes mode and taps"
                        - 3.25f) < 0.001f);
 }
 
-TEST_CASE ("Echo Master editor exposes all control groups at once",
+TEST_CASE ("Echo Master keeps main controls visible while secondary panels switch",
            "[echo-master]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
     EchoMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-    REQUIRE (editor->getWidth() == 900);
-    REQUIRE (editor->getHeight() == 620);
-    juce::Component* rhythmEditor = nullptr;
-    juce::ComboBox* modeSelector = nullptr;
-    juce::ComboBox* patternSelector = nullptr;
-    juce::TextButton* saveButton = nullptr;
-    juce::Slider* tweakSlider = nullptr;
-    juce::Slider* styleSlider = nullptr;
-    juce::ComboBox* divisionSelector = nullptr;
-    bool hasTweakTab = false;
-    bool hasStyleTab = false;
-    for (int i = 0; i < editor->getNumChildComponents(); ++i)
-    {
-        auto* child = editor->getChildComponent (i);
-        if (child->getName() == "rhythm_editor")
-            rhythmEditor = child;
-        if (child->getName() == "mode")
-            modeSelector = dynamic_cast<juce::ComboBox*> (child);
-        if (child->getName() == "rhythm_preset")
-            patternSelector = dynamic_cast<juce::ComboBox*> (child);
-        if (child->getName() == "save_pattern")
-            saveButton = dynamic_cast<juce::TextButton*> (child);
-        if (child->getName() == "width")
-            tweakSlider = dynamic_cast<juce::Slider*> (child);
-        if (child->getName() == "low_eq_gain")
-            styleSlider = dynamic_cast<juce::Slider*> (child);
-        if (child->getName() == "division_left")
-            divisionSelector = dynamic_cast<juce::ComboBox*> (child);
-        hasTweakTab |= child->getName() == "tweak";
-        hasStyleTab |= child->getName() == "style_edit";
-    }
+    REQUIRE (editor->getWidth() == 760);
+    REQUIRE (editor->getHeight() == 440);
+
+    auto* shell = findNamedComponent<mx::MxPluginShell> (*editor, {});
+    auto* mainArea = findNamedComponent<juce::Component> (*editor, "echo_main_area");
+    auto* secondaryArea = findNamedComponent<juce::Component> (
+        *editor, "echo_secondary_panels");
+    auto* tabs = findNamedComponent<mx::MxTabBar> (*editor, "secondary_tabs");
+    auto* timeMode = findNamedComponent<juce::ComboBox> (*editor, "sync_mode");
+    auto* mode = findNamedComponent<juce::ComboBox> (*editor, "mode");
+    auto* bpm = findNamedComponent<mx::MxValueField> (*editor, "tempo_bpm_value");
+    auto* rhythmEditor = findNamedComponent<juce::Component> (*editor, "rhythm_editor");
+    REQUIRE (shell != nullptr);
+    REQUIRE (mainArea != nullptr);
+    REQUIRE (secondaryArea != nullptr);
+    REQUIRE (tabs != nullptr);
+    REQUIRE (timeMode != nullptr);
+    REQUIRE (mode != nullptr);
+    REQUIRE (bpm != nullptr);
     REQUIRE (rhythmEditor != nullptr);
-    REQUIRE (modeSelector != nullptr);
-    REQUIRE (patternSelector != nullptr);
+    CHECK (shell->getSizeClass() == mx::MxSizeClass::L);
+    CHECK_FALSE (shell->arePresetControlsVisible());
+    CHECK (shell->isSecondaryPanelVisible());
+    CHECK (mainArea->getHeight() == mx::MxLayoutTokens::pluginMainAreaHeight);
+    CHECK (secondaryArea->getHeight() == mx::MxLayoutTokens::pluginSecondaryAreaHeight);
+    CHECK (mainArea->getBottom() + mx::MxLayoutTokens::gap <= secondaryArea->getY());
+    auto* leftMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_knobs");
+    auto* centerMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_center");
+    auto* rightMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_right");
+    REQUIRE (leftMainGroup != nullptr);
+    REQUIRE (centerMainGroup != nullptr);
+    REQUIRE (rightMainGroup != nullptr);
+    CHECK (leftMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
+           <= centerMainGroup->getX());
+    CHECK (centerMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
+           <= rightMainGroup->getX());
+    CHECK (centerMainGroup->getWidth() == mx::MxLayoutTokens::mainCenterGroupWidth);
+
+    const std::array<const char*, 9> mainKnobs {
+        "mix", "delay_ms", "delay_right_ms", "feedback", "low_cut_hz",
+        "high_cut_hz", "input_gain_db", "saturation", "output_gain_db"
+    };
+    for (const auto* id : mainKnobs)
+    {
+        auto* knob = findNamedComponent<mx::MxKnob> (*editor, id);
+        REQUIRE (knob != nullptr);
+        CHECK (knob->getDiameter() == mx::MxLayoutTokens::mainKnob);
+        CHECK (knob->isVisible());
+    }
+
+    for (const auto* id : { "width", "offset_ms", "accent", "balance",
+                            "feedback_mix", "feedback_balance" })
+    {
+        auto* knob = findNamedComponent<mx::MxKnob> (*editor, id);
+        REQUIRE (knob != nullptr);
+        CHECK (knob->getDiameter() == mx::MxLayoutTokens::secondaryKnob);
+    }
+    auto* primeNumbers = findNamedComponent<mx::MxToggle> (*editor, "prime_numbers");
+    REQUIRE (primeNumbers != nullptr);
+    CHECK (primeNumbers->getParentComponent() == leftMainGroup);
+    CHECK (primeNumbers->getBounds().getX() >=
+           findNamedComponent<mx::MxKnob> (*editor, "high_cut_hz")->getX());
+    for (int first = 0; first < leftMainGroup->getNumChildComponents(); ++first)
+        for (int second = first + 1; second < leftMainGroup->getNumChildComponents(); ++second)
+            CHECK_FALSE (leftMainGroup->getChildComponent (first)->getBounds().intersects (
+                leftMainGroup->getChildComponent (second)->getBounds()));
+
+    for (const auto* id : { "low_eq_gain", "low_eq_decay", "mid_eq_gain", "mid_eq_decay",
+                            "high_eq_gain", "high_eq_decay", "diffusion_amount",
+                            "diffusion_size_ms", "wobble_depth_ms", "wobble_rate_hz" })
+    {
+        auto* knob = findNamedComponent<mx::MxKnob> (*editor, id);
+        REQUIRE (knob != nullptr);
+        CHECK (knob->getDiameter() == mx::MxLayoutTokens::secondaryKnob);
+    }
+    auto* wobbleShape = findNamedComponent<mx::MxComboBox> (*editor, "wobble_shape");
+    REQUIRE (wobbleShape != nullptr);
+    auto* wobbleShapeLabel = findNamedComponent<juce::Label> (
+        *editor, "wobble_shape_label");
+    REQUIRE (wobbleShapeLabel != nullptr);
+    CHECK (wobbleShapeLabel->getText() == "WOBBLE SHAPE");
+    auto* stylePanel = findNamedComponent<juce::Component> (*editor, "style_edit_panel");
+    REQUIRE (stylePanel != nullptr);
+    for (int first = 0; first < stylePanel->getNumChildComponents(); ++first)
+        for (int second = first + 1; second < stylePanel->getNumChildComponents(); ++second)
+            CHECK_FALSE (stylePanel->getChildComponent (first)->getBounds().intersects (
+                stylePanel->getChildComponent (second)->getBounds()));
+
+    for (const auto* id : { "repeat_count", "pattern_length_beats", "warp" })
+    {
+        auto* knob = findNamedComponent<mx::MxKnob> (*editor, id);
+        REQUIRE (knob != nullptr);
+        CHECK (knob->getDiameter() == mx::MxLayoutTokens::secondaryKnob);
+    }
+    for (const auto* id : { "grid_beats", "rhythm_shape", "pan_shape", "rhythm_preset" })
+        REQUIRE (findNamedComponent<mx::MxComboBox> (*editor, id) != nullptr);
+    CHECK (findNamedComponent<mx::MxComboBox> (*editor, "rhythm_preset")->getWidth()
+           >= mx::MxLayoutTokens::savedPatternSelectorWidth);
+    auto* saveButton = findNamedComponent<mx::MxButton> (*editor, "save_pattern");
     REQUIRE (saveButton != nullptr);
-    REQUIRE (tweakSlider != nullptr);
-    REQUIRE (styleSlider != nullptr);
-    REQUIRE (divisionSelector != nullptr);
-    CHECK_FALSE (hasTweakTab);
-    CHECK_FALSE (hasStyleTab);
+    CHECK (saveButton->getWidth()
+           >= mx::MxLayoutTokens::knobCellWidth);
+    auto* bpmField = findNamedComponent<juce::Component> (*editor, "tempo_bpm_field");
+    REQUIRE (bpmField != nullptr);
+    auto* inputMeterLeft = findNamedComponent<mx::MxMeterBar> (
+        *editor, "input_level_meter_left_bar");
+    auto* inputMeterRight = findNamedComponent<mx::MxMeterBar> (
+        *editor, "input_level_meter_right_bar");
+    auto* outputMeterLeft = findNamedComponent<mx::MxMeterBar> (
+        *editor, "output_level_meter_left_bar");
+    auto* outputMeterRight = findNamedComponent<mx::MxMeterBar> (
+        *editor, "output_level_meter_right_bar");
+    REQUIRE (inputMeterLeft != nullptr);
+    REQUIRE (inputMeterRight != nullptr);
+    REQUIRE (outputMeterLeft != nullptr);
+    REQUIRE (outputMeterRight != nullptr);
+    CHECK (inputMeterLeft->getWidth() == mx::MxLayoutTokens::meterWidth);
+    CHECK (inputMeterRight->getWidth() == mx::MxLayoutTokens::meterWidth);
+    CHECK (outputMeterLeft->getWidth() == mx::MxLayoutTokens::meterWidth);
+    CHECK (outputMeterRight->getWidth() == mx::MxLayoutTokens::meterWidth);
+    auto* tapTempo = findNamedComponent<mx::MxButton> (*editor, "tap_tempo");
+    auto* syncRow = findNamedComponent<juce::Component> (*editor, "sync_mode");
+    auto* modeRow = findNamedComponent<juce::Component> (*editor, "mode");
+    auto* styleSelector = findNamedComponent<juce::Component> (*editor, "style");
+    REQUIRE (tapTempo != nullptr);
+    REQUIRE (syncRow != nullptr);
+    REQUIRE (modeRow != nullptr);
+    REQUIRE (styleSelector != nullptr);
+    CHECK (tapTempo->getHeight() == mx::MxLayoutTokens::controlHeight);
+    CHECK (bpmField->getHeight() == mx::MxLayoutTokens::controlHeight);
+    CHECK (syncRow->getHeight() == mx::MxLayoutTokens::controlHeight);
+    CHECK (modeRow->getHeight() == mx::MxLayoutTokens::controlHeight);
+    CHECK (timeMode->getWidth() >= mx::MxLayoutTokens::mainCenterComboWidth);
+    CHECK (mode->getWidth() >= mx::MxLayoutTokens::mainCenterComboWidth);
+    CHECK (styleSelector->getY()
+           >= findNamedComponent<mx::MxKnob> (*editor, "input_gain_db")->getBottom());
+    CHECK (saveButton->getHeight() == mx::MxLayoutTokens::controlHeight);
+    for (int first = 0; first < rightMainGroup->getNumChildComponents(); ++first)
+        for (int second = first + 1; second < rightMainGroup->getNumChildComponents(); ++second)
+            CHECK_FALSE (rightMainGroup->getChildComponent (first)->getBounds().intersects (
+                rightMainGroup->getChildComponent (second)->getBounds()));
+
+    CHECK_FALSE (bpmField->isVisible());
+    CHECK (tabs->getSelectedIndex() == 0);
+    CHECK (findNamedComponent<juce::Component> (*editor, "tweak_panel")->isVisible());
+    CHECK_FALSE (findNamedComponent<juce::Component> (
+        *editor, "style_edit_panel")->isVisible());
+    CHECK_FALSE (findNamedComponent<juce::Component> (*editor, "rhythm_panel")->isVisible());
+    auto* rhythmPanel = findNamedComponent<juce::Component> (*editor, "rhythm_panel");
+    auto* rhythmRow = findNamedComponent<juce::Component> (*editor, "rhythm_control_row");
+    REQUIRE (rhythmPanel != nullptr);
+    REQUIRE (rhythmRow != nullptr);
+    CHECK (rhythmRow->getBottom() + mx::MxLayoutTokens::gap
+           <= rhythmEditor->getY());
+    for (int first = 0; first < rhythmRow->getNumChildComponents(); ++first)
+        for (int second = first + 1; second < rhythmRow->getNumChildComponents(); ++second)
+            CHECK_FALSE (rhythmRow->getChildComponent (first)->getBounds().intersects (
+                rhythmRow->getChildComponent (second)->getBounds()));
+    auto* tweakPanel = findNamedComponent<juce::Component> (*editor, "tweak_panel");
+    REQUIRE (tweakPanel != nullptr);
+    for (int first = 0; first < tweakPanel->getNumChildComponents(); ++first)
+        for (int second = first + 1; second < tweakPanel->getNumChildComponents(); ++second)
+            CHECK_FALSE (tweakPanel->getChildComponent (first)->getBounds().intersects (
+                tweakPanel->getChildComponent (second)->getBounds()));
+
+    tabs->setSelectedIndex (1);
+    CHECK (findNamedComponent<juce::Component> (*editor, "style_edit_panel")->isVisible());
+    CHECK_FALSE (findNamedComponent<juce::Component> (*editor, "tweak_panel")->isVisible());
+    CHECK (mainArea->isVisible());
+    mode->setSelectedId (1, juce::sendNotificationSync);
+    mode->setSelectedId (4, juce::sendNotificationSync);
+    CHECK (tabs->getSelectedIndex() == 2);
+    CHECK (findNamedComponent<juce::Component> (*editor, "rhythm_panel")->isVisible());
     CHECK (rhythmEditor->isVisible());
-    CHECK (patternSelector->isVisible());
-    CHECK (saveButton->isVisible());
-    CHECK (tweakSlider->isVisible());
-    CHECK (styleSlider->isVisible());
-    CHECK (divisionSelector->isVisible());
+    CHECK (mainArea->isVisible());
+
+    timeMode->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (bpmField->isVisible());
+    bpm->setText ("132", juce::sendNotificationSync);
+    CHECK (processor.getParameters().getRawParameterValue ("tempo_bpm")->load() == 132.0f);
+    auto* echoOne = findNamedComponent<mx::MxKnob> (*editor, "delay_ms");
+    REQUIRE (echoOne != nullptr);
+    CHECK (echoOne->getSlider().getMinimum() == 0.0);
+    CHECK (echoOne->getSlider().getMaximum() == 12.0);
+    auto* echoOneValue = findNamedComponent<juce::Label> (*echoOne, "delay_ms_value");
+    REQUIRE (echoOneValue != nullptr);
+    CHECK (echoOneValue->getText() == "1/8");
+    echoOne->getSlider().setValue (3.0, juce::sendNotificationSync);
+    CHECK (processor.getParameters().getRawParameterValue ("division_left")->load()
+           == 3.0f);
+    CHECK (echoOneValue->getText() == "1/4");
+    timeMode->setSelectedId (3, juce::sendNotificationSync);
+    CHECK_FALSE (bpmField->isVisible());
+    CHECK (echoOne->getSlider().getMinimum() == 1.0);
+    CHECK (echoOne->getSlider().getMaximum() == 3500.0);
+    echoOne->getSlider().setValue (100.0, juce::sendNotificationSync);
+    CHECK (std::abs (processor.getParameters().getRawParameterValue ("delay_ms")->load()
+                     - 100.0f) < 0.02f);
+
+    CHECK (inputMeterLeft->getParentComponent()->getParentComponent()->getX()
+           < findNamedComponent<mx::MxKnob> (*editor, "input_gain_db")->getX());
+    CHECK (outputMeterLeft->getParentComponent()->getParentComponent()->getX()
+           > findNamedComponent<mx::MxKnob> (*editor, "output_gain_db")->getX());
+
+    processor.prepareToPlay (1000.0, 64);
+    juce::AudioBuffer<float> meterInput (2, 64);
+    for (int sample = 0; sample < meterInput.getNumSamples(); ++sample)
+    {
+        meterInput.setSample (0, sample, 0.25f);
+        meterInput.setSample (1, sample, -0.5f);
+    }
+    juce::MidiBuffer midi;
+    processor.processBlock (meterInput, midi);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+    CHECK (inputMeterLeft->getValue() > 0.0f);
+    CHECK (inputMeterRight->getValue() > 0.0f);
+    CHECK (outputMeterLeft->getValue() > 0.0f);
+    CHECK (outputMeterRight->getValue() > 0.0f);
 }

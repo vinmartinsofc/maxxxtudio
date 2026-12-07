@@ -7,8 +7,8 @@ buttons or meters.
 ## Principles
 
 - Use `src/ui/MxUi` for shared controls and visual surfaces.
-- Dark is the only MxUi skin. Material colours come from `MxSkin`; accent
-  colours come from the active `ThemeColors` palette.
+- MxUi supports graphite, warm ash, and silver palettes. Material colours come
+  from `MxSkin`; accent colours come from the active `ThemeColors` palette.
 - Select knob sizes with `KnobSize::S`, `KnobSize::M` or `KnobSize::L`.
 - Cache shadows, glows, textures and static backgrounds in `juce::Image`;
   never blur in `paint()`.

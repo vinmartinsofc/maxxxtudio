@@ -61,18 +61,6 @@ public:
     void resized() override;
 
 private:
-    struct ValueArcGlowCacheKey
-    {
-        int proportionStep = -1;
-        int size = 0;
-        float scaleFactor = -1.0f;
-        int pixelWidth = 0;
-        int pixelHeight = 0;
-        unsigned int glowColour = 0;
-
-        bool operator== (const ValueArcGlowCacheKey&) const = default;
-    };
-
     MxKnob (juce::AudioProcessorValueTreeState&, const juce::String&, const juce::String&,
             int diameter, ValueFormat, bool standardPluginStyle);
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -85,8 +73,8 @@ private:
 
     static juce::String formatValue (float, ValueFormat);
     void refreshValue();
+    void rebuildStaticCache();
     void rebuildShadowCache();
-    void rebuildValueArcGlowCache();
     void drawKnob (juce::Graphics&, juce::Point<float>, float);
 
     int diameter;
@@ -103,8 +91,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     juce::Image shadowCache;
     juce::Rectangle<float> shadowBounds;
-    juce::Image valueArcGlowCache;
-    juce::Rectangle<float> valueArcGlowBounds;
-    ValueArcGlowCacheKey valueArcGlowCacheKey;
+    juce::Image staticCache;
+    juce::Rectangle<float> staticBounds;
 };
 }

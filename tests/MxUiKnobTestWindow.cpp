@@ -2,11 +2,15 @@
 #include "MxButton.h"
 #include "MxComboBox.h"
 #include "MxCheckBox.h"
+#include "Fonts.h"
 #include "MxGlassDisplay.h"
-#include "MxMeter.h"
 #include "MxPanel.h"
+#include "MxMeter.h"
+#include "MxSkinManager.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "MxMetalPlate.h"
+#include "MxTheme.h"
 #include "Theme.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
@@ -80,32 +84,6 @@ public:
     juce::AudioProcessorValueTreeState parameters;
 };
 
-class CompactActionCell final : public juce::Component
-{
-public:
-    CompactActionCell()
-        : button ("ACTION")
-    {
-        button.setActionStyle (true);
-        addAndMakeVisible (button);
-    }
-
-    void setSkin (mx::MxSkin skin)
-    {
-        button.setSkin (std::move (skin));
-    }
-
-    void resized() override
-    {
-        const auto width = juce::jmin (104, getWidth());
-        const auto height = juce::jmin (40, getHeight());
-        button.setBounds (getLocalBounds().withSizeKeepingCentre (width, height));
-    }
-
-private:
-    mx::MxButton button;
-};
-
 class ArcKnobRow final : public juce::Component
 {
 public:
@@ -137,6 +115,97 @@ private:
     std::size_t knobCount = 0;
 };
 
+class HardwareControlRow final : public juce::Component
+{
+public:
+    HardwareControlRow (mx::MxToggle& enable, mx::MxToggle& signal,
+                       mx::MxCheckBox& led, mx::MxButton& power,
+                       mx::MxButton& bypass, mx::MxMeter& levelMeter,
+                       mx::MxComboBox& modeBox, mx::MxValueField& valueField)
+        : enableToggle (enable), signalToggle (signal), ledCheckBox (led),
+          powerButton (power), bypassButton (bypass), meter (levelMeter),
+          comboBox (modeBox), value (valueField), skin (mx::MxSkin::current())
+    {
+        enableToggle.setPairLeftAligned (true);
+        signalToggle.setPairLeftAligned (true);
+        for (auto* control : { static_cast<juce::Component*> (&enableToggle),
+                               static_cast<juce::Component*> (&signalToggle),
+                               static_cast<juce::Component*> (&ledCheckBox),
+                               static_cast<juce::Component*> (&powerButton),
+                               static_cast<juce::Component*> (&bypassButton),
+                               static_cast<juce::Component*> (&meter),
+                               static_cast<juce::Component*> (&comboBox),
+                               static_cast<juce::Component*> (&value) })
+            addAndMakeVisible (*control);
+    }
+
+    void setSkin (mx::MxSkin newSkin)
+    {
+        skin = std::move (newSkin);
+        repaint();
+    }
+
+    void paint (juce::Graphics& graphics) override
+    {
+        const auto modeLabel = juce::Rectangle<float> (0.0f, 104.0f, 160.0f, 14.0f);
+        const auto valueLabel = juce::Rectangle<float> (174.0f, 104.0f, 164.0f, 14.0f);
+        if (skin.isSilver)
+        {
+            mx::drawEmbossedLabel (graphics, "MODE", modeLabel,
+                                   juce::Font (Fonts::label (9.0f)),
+                                   skin.labelText, skin.grooveLight,
+                                   juce::Justification::centredLeft, 0.11f);
+            mx::drawEmbossedLabel (graphics, "VALUE", valueLabel,
+                                   juce::Font (Fonts::label (9.0f)),
+                                   skin.labelText, skin.grooveLight,
+                                   juce::Justification::centredLeft, 0.11f);
+        }
+        else
+        {
+            graphics.setColour (skin.textSecondary);
+            graphics.setFont (Fonts::label (9.0f));
+            graphics.drawText ("MODE", modeLabel.toNearestInt(),
+                               juce::Justification::centredLeft);
+            graphics.drawText ("VALUE", valueLabel.toNearestInt(),
+                               juce::Justification::centredLeft);
+        }
+    }
+
+    void resized() override
+    {
+        auto x = 0;
+        const auto y = 30;
+        constexpr int gap = 6;
+        enableToggle.setBounds (x, y + 34, 96, 28);
+        x += 96 + gap;
+        signalToggle.setBounds (x, y + 34, 96, 28);
+        x += 96 + gap;
+        ledCheckBox.setBounds (x, y + 34, 80, 28);
+        x += 80 + gap;
+        powerButton.setBounds (x, y + 28, 90, 34);
+        x += 90 + gap;
+        bypassButton.setBounds (x, y + 28, 102, 34);
+        x += 102 + gap;
+        const auto meterWidth = juce::jmin (
+            mx::MxLayoutTokens::outputMeterStripWidth, getWidth() - x);
+        meter.setBounds (getWidth() - meterWidth, 0, meterWidth, 154);
+
+        comboBox.setBounds (0, 116, 160, 36);
+        value.setBounds (174, 116, 164, 30);
+    }
+
+private:
+    mx::MxToggle& enableToggle;
+    mx::MxToggle& signalToggle;
+    mx::MxCheckBox& ledCheckBox;
+    mx::MxButton& powerButton;
+    mx::MxButton& bypassButton;
+    mx::MxMeter& meter;
+    mx::MxComboBox& comboBox;
+    mx::MxValueField& value;
+    mx::MxSkin skin;
+};
+
 mx::MxSkin makeTokenShowcaseSkin()
 {
     auto skin = mx::MxSkin::current();
@@ -144,13 +213,14 @@ mx::MxSkin makeTokenShowcaseSkin()
     return skin;
 }
 
-class KnobShowcase final : public juce::Component
+class KnobShowcase final : public juce::Component,
+                           private juce::ChangeListener
 {
 public:
     KnobShowcase()
-        : panel ("DARK KNOBS", "Fixed dark cap / shared skin ring / full-range arc"),
-          arcPanel ("VALUE ARC", "MEDIUM / 0%, 25%, 50%, 75%, 100%"),
-          componentPanel ("SHARED CONTROLS", "Button / toggle / checkbox / meter"),
+        : panel ("KNOB HARDWARE", "SILVER FACE / PRINTED SCALE / ROTATING MARKER"),
+          arcPanel ("KNOB POSITIONS", "MEDIUM / 0%, 25%, 50%, 75%, 100%"),
+          componentPanel ("HARDWARE CONTROLS", "BUTTONS / SWITCHES / LED / METER"),
           glassDisplay(),
           smallKnob (processor.parameters, "knob_s", "SMALL",
                      mx::KnobSize::S, mx::ValueFormat::normalizedPercent),
@@ -161,24 +231,11 @@ public:
           enableToggle (processor.parameters, "enabled", "ENABLE"),
           signalToggle (processor.parameters, "signal", "SIGNAL"),
           ledCheckBox (processor.parameters, "checkbox_led", "CHECK"),
-          meter (12, mx::MxMeter::Mode::stereo),
+          meter (mx::MxMeter::Mode::stereo),
           modeBox ("MODE"),
           valueField ("-12.0 dB")
     {
-        showcaseSkin = makeTokenShowcaseSkin();
-        panel.setSkin (showcaseSkin);
-        arcPanel.setSkin (showcaseSkin);
-        componentPanel.setSkin (showcaseSkin);
-        glassDisplay.setSkin (showcaseSkin);
-        for (auto* knob : knobs())
-            knob->setSkin (showcaseSkin);
-        enableToggle.setSkin (showcaseSkin);
-        signalToggle.setSkin (showcaseSkin);
-        ledCheckBox.setSkin (showcaseSkin);
-        actionButton.setSkin (showcaseSkin);
-        meter.setSkin (showcaseSkin);
-        modeBox.setSkin (showcaseSkin);
-        valueField.setSkin (showcaseSkin);
+        refreshSkin();
 
         glassDisplay.setContentPainter ([this] (
             juce::Graphics& g, juce::Rectangle<float> bounds)
@@ -198,15 +255,34 @@ public:
                     waveform.lineTo (x, y);
             }
 
-            g.setColour (showcaseSkin.accentStart);
-            g.strokePath (waveform, juce::PathStrokeType (
-                2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const auto stroke = [&] (float width, float alpha)
+            {
+                g.setColour (showcaseSkin.accentActive.withAlpha (alpha));
+                g.strokePath (waveform, juce::PathStrokeType (
+                    width, juce::PathStrokeType::curved,
+                    juce::PathStrokeType::rounded));
+            };
+            stroke (6.0f, 0.12f);
+            stroke (3.5f, 0.24f);
+            stroke (2.0f, 0.92f);
         });
         modeBox.addItem ("Clean", 1);
         modeBox.addItem ("Warm", 2);
         modeBox.addItem ("Bright", 3);
         modeBox.attachTo (processor.parameters, "mode");
         meter.setStereoLevels (0.86f, 0.68f);
+
+        actionButton.setButtonText ("POWER");
+        actionButton.setActionStyle (true);
+        actionButton.setClickingTogglesState (true);
+        actionButton.setToggleState (true, juce::dontSendNotification);
+        actionButton.setIndicatorVisible (true);
+        bypassButton.setButtonText ("BYPASS");
+        bypassButton.setActionStyle (true);
+        bypassButton.setClickingTogglesState (true);
+        bypassButton.setToggleState (true, juce::dontSendNotification);
+        bypassButton.setIndicatorVisible (true);
+        bypassButton.setIndicatorTone (mx::MxButton::IndicatorTone::warning);
 
         constexpr std::array<int, 5> arcPercentages { 0, 25, 50, 75, 100 };
         for (std::size_t index = 0; index < arcPercentages.size(); ++index)
@@ -224,17 +300,17 @@ public:
 
         for (auto* knob : knobs())
             panel.addAndMakeVisible (*knob);
-        componentPanel.addAndMakeVisible (enableToggle);
-        componentPanel.addAndMakeVisible (signalToggle);
-        componentPanel.addAndMakeVisible (ledCheckBox);
-        componentPanel.addAndMakeVisible (actionButton);
-        componentPanel.addAndMakeVisible (meter);
-        componentPanel.addAndMakeVisible (modeBox);
-        componentPanel.addAndMakeVisible (valueField);
+        componentPanel.addAndMakeVisible (controlsRow);
         addAndMakeVisible (panel);
         addAndMakeVisible (arcPanel);
         addAndMakeVisible (componentPanel);
         addAndMakeVisible (glassDisplay);
+        mx::MxSkinManager::getInstance().addChangeListener (this);
+    }
+
+    ~KnobShowcase() override
+    {
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
     }
 
     bool writeDebugKnobImage (const juce::File& destination)
@@ -349,27 +425,102 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (showcaseSkin.windowBackground);
-        g.setColour (showcaseSkin.windowTextureTint);
-        for (int offset = -getHeight(); offset < getWidth(); offset += 8)
-            g.drawLine (static_cast<float> (offset), 0.0f,
-                        static_cast<float> (offset + getHeight()),
-                        static_cast<float> (getHeight()), 1.0f);
+        rebuildBackground();
+        if (backgroundCache.isValid())
+            g.drawImage (backgroundCache, getLocalBounds().toFloat());
+
+        auto headerBounds = getLocalBounds().reduced (28, 8)
+                                .removeFromTop (28).toFloat();
+        mx::drawEmbossedLabel (g, "MXUI  /  HARDWARE SHOWCASE",
+                               headerBounds.removeFromLeft (360.0f),
+                               juce::Font (Fonts::heading (16.0f)),
+                               showcaseSkin.labelText, showcaseSkin.grooveLight,
+                               juce::Justification::centredLeft, 0.18f);
+        g.setColour (showcaseSkin.textSecondary);
+        g.setFont (Fonts::label (10.0f));
+        g.drawText (showcaseSkin.isSilver ? "SILVER / BRUSHED ALUMINUM"
+                                          : "GRAPHITE / STUDIO",
+                    headerBounds.toNearestInt(), juce::Justification::centredRight);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (16);
-        panel.setBounds (area.removeFromTop (270));
-        area.removeFromTop (4);
-        arcPanel.setBounds (area.removeFromTop (210));
-        area.removeFromTop (4);
-        componentPanel.setBounds (area.removeFromTop (145));
-        area.removeFromTop (4);
+        rebuildBackground();
+        auto area = getLocalBounds().reduced (18);
+        area.removeFromTop (42);
+        area.removeFromTop (6);
+        auto topRow = area.removeFromTop (264);
+        const auto topPanelWidth = juce::roundToInt (
+            static_cast<float> (topRow.getWidth()) * 0.45f);
+        panel.setBounds (topRow.removeFromLeft (topPanelWidth));
+        topRow.removeFromLeft (6);
+        arcPanel.setBounds (topRow);
+        area.removeFromTop (6);
+        const auto controlsWidth = juce::roundToInt (
+            static_cast<float> (area.getWidth()) * 0.66f);
+        componentPanel.setBounds (area.removeFromLeft (controlsWidth));
+        area.removeFromLeft (6);
         glassDisplay.setBounds (area);
     }
 
 private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        refreshSkin();
+        rebuildBackground();
+        repaint();
+    }
+
+    void refreshSkin()
+    {
+        showcaseSkin = makeTokenShowcaseSkin();
+        backgroundCache = {};
+        panel.setSkin (showcaseSkin);
+        arcPanel.setSkin (showcaseSkin);
+        componentPanel.setSkin (showcaseSkin);
+        glassDisplay.setSkin (showcaseSkin);
+        for (auto* knob : knobs())
+            knob->setSkin (showcaseSkin);
+        for (auto& knob : arcKnobs)
+            if (knob != nullptr)
+                knob->setSkin (showcaseSkin);
+        enableToggle.setSkin (showcaseSkin);
+        signalToggle.setSkin (showcaseSkin);
+        ledCheckBox.setSkin (showcaseSkin);
+        actionButton.setSkin (showcaseSkin);
+        bypassButton.setSkin (showcaseSkin);
+        modeBox.setSkin (showcaseSkin);
+        valueField.setSkin (showcaseSkin);
+        controlsRow.setSkin (showcaseSkin);
+    }
+
+    void rebuildBackground()
+    {
+        const auto bounds = getLocalBounds();
+        if (bounds.isEmpty())
+        {
+            backgroundCache = {};
+            return;
+        }
+
+        const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
+        const auto pixelWidth = juce::jmax (1, juce::roundToInt (bounds.getWidth() * scale));
+        const auto pixelHeight = juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale));
+        if (backgroundCache.isValid()
+            && backgroundCache.getWidth() == pixelWidth
+            && backgroundCache.getHeight() == pixelHeight
+            && cachedBackgroundSilver == showcaseSkin.isSilver)
+            return;
+
+        backgroundCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
+        juce::Graphics graphics (backgroundCache);
+        graphics.addTransform (juce::AffineTransform::scale (scale));
+        graphics.fillAll (showcaseSkin.windowBackground);
+        mx::drawMetalPlate (graphics, bounds.toFloat(), showcaseSkin,
+                            showcaseSkin.panelTexture, {}, false, true);
+        cachedBackgroundSilver = showcaseSkin.isSilver;
+    }
+
     std::array<mx::MxKnob*, 3> knobs()
     {
         return { &smallKnob, &mediumKnob, &largeKnob };
@@ -388,18 +539,25 @@ private:
     mx::MxToggle enableToggle;
     mx::MxToggle signalToggle;
     mx::MxCheckBox ledCheckBox;
-    CompactActionCell actionButton;
+    mx::MxButton actionButton { "POWER" };
+    mx::MxButton bypassButton { "BYPASS" };
     mx::MxMeter meter;
     mx::MxComboBox modeBox;
     mx::MxValueField valueField;
+    HardwareControlRow controlsRow {
+        enableToggle, signalToggle, ledCheckBox, actionButton,
+        bypassButton, meter, modeBox, valueField
+    };
     std::array<std::unique_ptr<mx::MxKnob>, 5> arcKnobs;
+    juce::Image backgroundCache;
+    bool cachedBackgroundSilver = false;
 };
 
 class MainWindow final : public juce::DocumentWindow
 {
 public:
     MainWindow()
-        : juce::DocumentWindow ("MxUi Dark Showcase", theme::panel(),
+        : juce::DocumentWindow ("MxUi Hardware Showcase", theme::panel(),
                                 juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
@@ -407,7 +565,7 @@ public:
         setColour (juce::ResizableWindow::backgroundColourId,
                    mx::MxSkin::current().windowBackground);
         setContentOwned (new KnobShowcase(), true);
-        centreWithSize (920, 880);
+        centreWithSize (1040, 640);
         setVisible (true);
     }
 
@@ -420,7 +578,7 @@ public:
 class MxUiKnobTestApplication final : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override { return "MxUi Dark Showcase"; }
+    const juce::String getApplicationName() override { return "MxUi Hardware Showcase"; }
     const juce::String getApplicationVersion() override { return "1.0"; }
 
     void initialise (const juce::String& commandLine) override
@@ -447,6 +605,12 @@ public:
             quit();
             return;
         }
+
+        if (commandLine.contains ("--silver"))
+            theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+        else if (commandLine.contains ("--dark"))
+            theme::ThemeColors::setVariant (
+                theme::ThemeColors::Variant::neutralStudioGraphite);
 
         mainWindow = std::make_unique<MainWindow>();
     }

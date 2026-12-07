@@ -75,6 +75,15 @@ void MxGlassDisplay::drawBackground (juce::Graphics& g,
     juce::Path surface;
     surface.addRoundedRectangle (surfaceBounds, 7.0f);
 
+    g.setColour (skin.grooveDark.withAlpha (skin.isSilver ? 0.94f : 0.7f));
+    g.drawRoundedRectangle (surfaceBounds, 7.0f, 1.0f);
+
+    g.setColour (skin.meterWell);
+    g.fillPath (surface);
+    g.setColour (skin.isSilver ? skin.grooveLight.withAlpha (0.50f)
+                               : skin.rimLight.withAlpha (0.2f));
+    g.drawRoundedRectangle (surfaceBounds.reduced (1.0f), 6.0f, 0.8f);
+
     juce::Graphics::ScopedSaveState saveState (g);
     g.reduceClipRegion (surface);
 

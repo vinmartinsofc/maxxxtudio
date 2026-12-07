@@ -8,10 +8,14 @@ enum class Asset
 {
     buttonFaceDark,
     knobFaceBright,
+    knobFaceSilver,
+    knobBezelSilver,
     knobCapDark,
     ledOffDark,
     ledOnDark,
     panelDark,
+    panelSilver,
+    panelSilverSoft,
     sectionGraphite
 };
 

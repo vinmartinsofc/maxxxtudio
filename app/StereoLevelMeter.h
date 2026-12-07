@@ -1,10 +1,13 @@
 #pragma once
 
+#include "MxSkin.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include <functional>
 
-class StereoLevelMeter final : public juce::Component, private juce::Timer
+class StereoLevelMeter final : public juce::Component,
+                               private juce::Timer,
+                               private juce::ChangeListener
 {
 public:
     enum class Density { Compact, Detailed, Scope };
@@ -12,6 +15,7 @@ public:
 
     explicit StereoLevelMeter (Density, bool showScale = false,
                                Orientation = Orientation::Vertical);
+    ~StereoLevelMeter() override;
 
     void setLevels (float left, float right);
     void setLevels (float left, float right, float leftRms, float rightRms);
@@ -33,15 +37,16 @@ private:
     };
 
     void timerCallback() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
     static float toDb (float);
     static float dbToY (float, float, float);
-    static juce::Colour colourForDb (float);
     void drawChannel (juce::Graphics&, const Channel&, float x, float width,
                       float top, float height);
 
     Density density;
     bool showScale = false;
     Orientation orientation;
+    mx::MxSkin skin;
     bool showInputLabel = false;
     std::array<Channel, 2> channels;
     double lastTickMs = 0.0;

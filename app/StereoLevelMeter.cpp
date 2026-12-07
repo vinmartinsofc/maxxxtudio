@@ -1,6 +1,7 @@
 #include "StereoLevelMeter.h"
 
 #include "Fonts.h"
+#include "MxSkinManager.h"
 #include "Theme.h"
 
 #include <algorithm>
@@ -14,19 +15,22 @@ constexpr float meterAttackSeconds = 0.06f;
 constexpr float meterReleaseSeconds = 0.32f;
 constexpr double peakHoldDurationMs = 1500.0;
 
-juce::Colour colour (std::uint32_t argb)
-{
-    return juce::Colour (static_cast<juce::uint32> (argb));
-}
 }
 
 StereoLevelMeter::StereoLevelMeter (Density meterDensity, bool scaleVisible,
                                     Orientation meterOrientation)
-    : density (meterDensity), showScale (scaleVisible), orientation (meterOrientation)
+    : density (meterDensity), showScale (scaleVisible), orientation (meterOrientation),
+      skin (mx::MxSkin::current())
 {
     setInterceptsMouseClicks (true, false);
     lastTickMs = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (60);
+    mx::MxSkinManager::getInstance().addChangeListener (this);
+}
+
+StereoLevelMeter::~StereoLevelMeter()
+{
+    mx::MxSkinManager::getInstance().removeChangeListener (this);
 }
 
 void StereoLevelMeter::setLevels (float left, float right)
@@ -59,6 +63,14 @@ void StereoLevelMeter::setInputLabelVisible (bool visible)
     }
 }
 
+void StereoLevelMeter::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    skin = mx::MxSkin::current (juce::jmax (1, getWidth()),
+                                juce::jmax (1, getHeight()),
+                                getDesktopScaleFactor());
+    repaint();
+}
+
 void StereoLevelMeter::resetPeakHold()
 {
     for (auto& channel : channels)
@@ -83,7 +95,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         {
             const auto& channel = channels[i];
             const float y = bounds.getY() + static_cast<float> (i) * (rowHeight + rowGap);
-            g.setColour (colour (0xff858592));
+            g.setColour (skin.meterScale);
             g.setFont (theme::fontOptions (6.5f));
             g.drawText (i == 0 ? "L" : "R", juce::roundToInt (bounds.getX()),
                         juce::roundToInt (y - 1.0f), 9, juce::roundToInt (rowHeight + 2.0f),
@@ -92,9 +104,9 @@ void StereoLevelMeter::paint (juce::Graphics& g)
             const juce::Rectangle<float> rail (bounds.getX() + 10.0f, y,
                                                 std::max (0.0f, bounds.getWidth() - 11.0f),
                                                 rowHeight);
-            g.setColour (colour (0xff16161a));
+            g.setColour (skin.meterWell);
             g.fillRect (rail);
-            g.setColour (colour (0xff24242b));
+            g.setColour (skin.rimDark);
             g.drawRect (rail, 1.0f);
 
             const float amount = std::clamp ((channel.levelDb - meterMinDb)
@@ -109,13 +121,11 @@ void StereoLevelMeter::paint (juce::Graphics& g)
                         / std::max (1.0f, channel.levelDb - meterMinDb),
                     0.0f, 1.0f);
                 const float opacity = 0.72f + 0.18f * rmsContribution;
-                juce::ColourGradient gradient (colourForDb (meterMinDb).withAlpha (opacity),
-                    rail.getX(), rail.getCentreY(), colourForDb (meterMaxDb).withAlpha (opacity),
-                    rail.getRight(), rail.getCentreY(), false);
-                gradient.addColour (0.4, colourForDb (-36.0f).withAlpha (opacity));
-                gradient.addColour (0.8, colourForDb (-12.0f).withAlpha (opacity));
+                const auto gradient = mx::meterFillGradient (
+                    skin, { rail.getX(), rail.getCentreY() },
+                    { rail.getRight(), rail.getCentreY() }, opacity);
                 g.setGradientFill (gradient);
-                g.fillRoundedRectangle (fill, std::min (1.0f, rowHeight * 0.5f));
+                g.fillRect (fill);
             }
 
             if (channel.holdDb > meterMinDb)
@@ -123,13 +133,13 @@ void StereoLevelMeter::paint (juce::Graphics& g)
                 const float holdAmount = std::clamp ((channel.holdDb - meterMinDb)
                     / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
                 const float holdX = rail.getX() + rail.getWidth() * holdAmount;
-                g.setColour (colour (0xffc4c4ca).withAlpha (0.52f));
+                g.setColour (skin.meterScale.withAlpha (0.52f));
                 g.fillRect (holdX - 0.5f, rail.getY(), 1.0f, rail.getHeight());
             }
 
             if (channel.clipped)
             {
-                g.setColour (colour (0xffef4444));
+                g.setColour (skin.meterRed);
                 g.fillRect (rail.getRight() - 2.0f, rail.getY(), 2.0f, rail.getHeight());
             }
         }
@@ -154,19 +164,23 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         const float scaleWidth = scope ? std::min (42.0f, bounds.getWidth() * 0.34f)
                                        : std::min (24.0f, bounds.getWidth() * 0.52f);
         leftX = scaleWidth + 2.0f;
-        channelWidth = scope
-            ? std::max (12.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f)
-            : std::min (6.0f, std::max (2.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
+        channelWidth = std::min (5.0f, std::max (
+            1.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
         rightX = leftX + channelWidth + 3.0f;
 
         g.setFont (Fonts::mono (scope ? 10.0f : 8.5f));
-        g.setColour (colour (0xff6e6e7a));
-        constexpr std::array<int, 5> scaleDb { 0, -6, -12, -18, -24 };
+        g.setColour (skin.meterScale);
+        constexpr std::array<int, 11> scaleDb {
+            0, -6, -12, -18, -24, -30,
+            -36, -42, -48, -54, -60
+        };
         for (const int db : scaleDb)
         {
             const float y = dbToY (static_cast<float> (db), meterTop, meterHeight);
             const auto label = db == 0 ? juce::String ("0") : juce::String (db);
-            g.drawText (label, 0, juce::roundToInt (y - 5.0f),
+            const auto labelY = juce::jlimit (
+                0, juce::jmax (0, getHeight() - 10), juce::roundToInt (y - 5.0f));
+            g.drawText (label, 0, labelY,
                         juce::roundToInt (scaleWidth - 3.0f), 10,
                         juce::Justification::centredRight, false);
             g.fillRect (scaleWidth - 2.0f, std::round (y), 2.0f, 1.0f);
@@ -175,8 +189,8 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     else
     {
         const float gap = detailed ? 3.0f : 2.0f;
-        channelWidth = std::min (detailed ? 7.0f : 4.0f,
-                                 std::max (1.0f, (bounds.getWidth() - gap) * 0.5f));
+        channelWidth = std::min (5.0f, std::max (
+            1.0f, (bounds.getWidth() - gap) * 0.5f));
         const float totalWidth = channelWidth * 2.0f + gap;
         leftX = (bounds.getWidth() - totalWidth) * 0.5f;
         rightX = leftX + channelWidth + gap;
@@ -187,24 +201,27 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     {
         const float x = i == 0 ? leftX : rightX;
         const auto& channel = channels[i];
-        g.setColour (channel.clipped ? colour (0xffef4444) : colour (0xff2a1618));
+        g.setColour (channel.clipped ? skin.meterRed : skin.meterWell);
         g.fillRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
                     clipWidth, clipHeight);
         if (channel.clipped)
         {
-            g.setColour (colour (0xffef4444).withAlpha (0.22f));
+            g.setColour (skin.meterRed.withAlpha (0.22f));
             g.fillRect (x - 1.0f, topInset - 1.0f, channelWidth + 2.0f, clipHeight + 2.0f);
-            g.setColour (colour (0xffef4444));
+            g.setColour (skin.meterRed);
             g.fillRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
                         clipWidth, clipHeight);
         }
 
         if (! (showInputLabel && ! detailed))
         {
-            g.setColour (colour (0xff858592));
+            g.setColour (skin.meterScale);
             g.setFont (theme::fontOptions (scope ? 10.0f : detailed ? 9.0f : 6.5f));
-            g.drawText (i == 0 ? "L" : "R", juce::roundToInt (x),
-                        juce::roundToInt (labelsY), juce::roundToInt (channelWidth),
+            constexpr int channelLabelWidth = 8;
+            const auto labelX = juce::roundToInt (
+                x + (channelWidth - static_cast<float> (channelLabelWidth)) * 0.5f);
+            g.drawText (i == 0 ? "L" : "R", labelX,
+                        juce::roundToInt (labelsY), channelLabelWidth,
                         juce::roundToInt (labelHeight), juce::Justification::centred, false);
         }
 
@@ -213,7 +230,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
 
     if (showInputLabel && ! detailed)
     {
-        g.setColour (colour (0xff858592));
+        g.setColour (skin.meterScale);
         g.setFont (theme::fontOptions (6.5f));
         g.drawText ("IN", getLocalBounds().withY (juce::roundToInt (labelsY))
                                          .withHeight (juce::roundToInt (labelHeight)),
@@ -281,59 +298,41 @@ float StereoLevelMeter::dbToY (float db, float top, float height)
     return top + (1.0f - amount) * height;
 }
 
-juce::Colour StereoLevelMeter::colourForDb (float db)
-{
-    const auto cyanLow = colour (0xff256d8a);
-    const auto cyanHigh = colour (0xff3194a6);
-    const auto greenLow = colour (0xff438b68);
-    const auto greenHigh = colour (0xff72a86c);
-    const auto yellow = colour (0xffd9bb56);
-    const auto amber = colour (0xffe1c15e);
-
-    if (db < -36.0f)
-        return cyanLow.interpolatedWith (cyanHigh,
-            std::clamp ((db + 60.0f) / 24.0f, 0.0f, 1.0f));
-    if (db < -12.0f)
-        return greenLow.interpolatedWith (greenHigh,
-            std::clamp ((db + 36.0f) / 24.0f, 0.0f, 1.0f));
-    return yellow.interpolatedWith (amber,
-        std::clamp ((db + 12.0f) / 12.0f, 0.0f, 1.0f));
-}
-
 void StereoLevelMeter::drawChannel (juce::Graphics& g, const Channel& channel, float x,
                                     float width, float top, float height)
 {
     const juce::Rectangle<float> rail (x, top, width, height);
-    g.setColour (colour (0xff16161a));
+    g.setColour (skin.meterWell);
     g.fillRect (rail);
-    g.setColour (colour (0xff24242b));
+    g.setColour (skin.rimDark);
     g.drawRect (rail, 1.0f);
 
     const float innerWidth = std::max (0.0f, width - 2.0f);
-    const float levelY = dbToY (channel.levelDb, top, height);
-    const juce::Rectangle<float> fill (x + 1.0f, levelY, innerWidth,
-                                       std::max (0.0f, top + height - levelY));
-    if (! fill.isEmpty())
+    if (innerWidth > 0.0f)
     {
-        const float rmsContribution = std::clamp (
-            (channel.rmsDb - meterMinDb) / std::max (1.0f, channel.levelDb - meterMinDb),
-            0.0f, 1.0f);
-        const float opacity = 0.72f + 0.18f * rmsContribution;
-        juce::ColourGradient gradient (colourForDb (meterMinDb).withAlpha (opacity),
-                                       fill.getCentreX(), top + height,
-                                       colourForDb (meterMaxDb).withAlpha (opacity),
-                                       fill.getCentreX(), top, false);
-        gradient.addColour (0.4, colourForDb (-36.0f).withAlpha (opacity));
-        gradient.addColour (0.8, colourForDb (-12.0f).withAlpha (opacity));
-        g.setGradientFill (gradient);
-        g.fillRoundedRectangle (fill, std::min (1.0f, innerWidth * 0.5f));
+        const auto levelY = dbToY (channel.levelDb, top, height);
+        if (levelY < top + height)
+        {
+            const float rmsContribution = std::clamp (
+                (channel.rmsDb - meterMinDb)
+                    / std::max (1.0f, channel.levelDb - meterMinDb),
+                0.0f, 1.0f);
+            const float opacity = 0.72f + 0.18f * rmsContribution;
+            const auto gradient = mx::meterFillGradient (
+                skin, { x + width * 0.5f, top + height },
+                { x + width * 0.5f, top }, opacity);
+            const juce::Rectangle<float> fill (
+                x + 1.0f, levelY, innerWidth, top + height - levelY);
+            g.setGradientFill (gradient);
+            g.fillRoundedRectangle (fill, std::min (1.0f, innerWidth * 0.5f));
+        }
     }
 
     const float holdY = dbToY (channel.holdDb, top, height);
     if (channel.holdDb > meterMinDb)
     {
         const float widthPx = std::min (1.0f, width - 1.0f);
-        g.setColour (colour (0xffc4c4ca).withAlpha (0.52f));
+        g.setColour (skin.meterScale.withAlpha (0.52f));
         g.fillRect (x + (width - widthPx) * 0.5f, holdY - 0.5f, widthPx, 1.0f);
     }
 }

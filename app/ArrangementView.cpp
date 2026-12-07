@@ -7510,7 +7510,10 @@ private:
 
     ProjectModel& project;
     ArrangementView& owner;
-    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed, true };
+    StereoLevelMeter meter {
+        StereoLevelMeter::Density::Detailed, true,
+        StereoLevelMeter::Orientation::Vertical
+    };
     juce::Label name, peakDbLabel, masterVolumeDbLabel, panLabel, panValue;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Master" };
     MixerKnobSlider volume;

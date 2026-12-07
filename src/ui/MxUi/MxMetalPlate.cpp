@@ -18,6 +18,13 @@ void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
                      const MxSkin& skin, const juce::Image& texture,
                      juce::Point<int> textureAnchor)
 {
+    drawMetalPlate (g, bounds, skin, texture, textureAnchor, false, false);
+}
+
+void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
+                     const MxSkin& skin, const juce::Image& texture,
+                     juce::Point<int> textureAnchor, bool inset, bool drawScrews)
+{
     const auto surfaceBounds = bounds.reduced (4.0f);
     if (surfaceBounds.isEmpty())
         return;
@@ -26,11 +33,14 @@ void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
     juce::Path surface;
     surface.addRoundedRectangle (surfaceBounds, cornerRadius);
 
-    juce::DropShadow (skin.shadowColour, 8, { 0, 2 }).drawForPath (g, surface);
+    if (! (skin.isSilver && inset))
+        juce::DropShadow (skin.shadowColour, 8, { 0, 2 }).drawForPath (g, surface);
 
+    const auto gradientTop = inset ? skin.sectionGradientTop : skin.panelGradientTop;
+    const auto gradientBottom = inset ? skin.sectionGradientBottom : skin.panelGradientBottom;
     g.setGradientFill (juce::ColourGradient (
-        skin.panelGradientTop, surfaceBounds.getX(), surfaceBounds.getY(),
-        skin.panelGradientBottom, surfaceBounds.getX(), surfaceBounds.getBottom(), false));
+        gradientTop, surfaceBounds.getX(), surfaceBounds.getY(),
+        gradientBottom, surfaceBounds.getX(), surfaceBounds.getBottom(), false));
     g.fillPath (surface);
 
     if (texture.isValid())
@@ -58,14 +68,61 @@ void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
     g.setGradientFill (cornerGlow);
     g.fillPath (surface);
 
-    g.setColour (skin.plateTopHighlight);
+    const auto topLeftBevel = skin.isSilver && inset
+        ? skin.grooveDark.withAlpha (0.75f) : skin.plateTopHighlight;
+    const auto bottomRightBevel = skin.isSilver && inset
+        ? skin.grooveLight : skin.plateBottomShadow;
+    g.setColour (topLeftBevel);
     g.drawLine (surfaceBounds.getX() + cornerRadius, surfaceBounds.getY() + 0.5f,
                 surfaceBounds.getRight() - cornerRadius, surfaceBounds.getY() + 0.5f, 1.0f);
-    g.setColour (skin.plateBottomShadow);
+    g.drawLine (surfaceBounds.getX() + 0.5f, surfaceBounds.getY() + cornerRadius,
+                surfaceBounds.getX() + 0.5f, surfaceBounds.getBottom() - cornerRadius, 1.0f);
+    g.setColour (bottomRightBevel);
     g.drawLine (surfaceBounds.getX() + cornerRadius, surfaceBounds.getBottom() - 0.5f,
                 surfaceBounds.getRight() - cornerRadius, surfaceBounds.getBottom() - 0.5f, 1.0f);
+    g.drawLine (surfaceBounds.getRight() - 0.5f, surfaceBounds.getY() + cornerRadius,
+                surfaceBounds.getRight() - 0.5f, surfaceBounds.getBottom() - cornerRadius, 1.0f);
     g.setColour (skin.panelBorder);
     g.strokePath (surface, juce::PathStrokeType (1.0f));
+
+    if (skin.isSilver)
+    {
+        juce::Path darkGroove;
+        darkGroove.addRoundedRectangle (surfaceBounds.reduced (1.0f), cornerRadius - 1.0f);
+        g.setColour (skin.grooveDark.withAlpha (inset ? 0.72f : 0.52f));
+        g.strokePath (darkGroove, juce::PathStrokeType (1.0f));
+        g.setColour (skin.grooveLight.withAlpha (inset ? 0.72f : 0.55f));
+        g.drawRoundedRectangle (surfaceBounds.reduced (2.0f), cornerRadius - 2.0f, 1.0f);
+
+        if (drawScrews && skin.showScrews)
+        {
+            const auto drawScrew = [&] (float x, float y)
+            {
+                const juce::Rectangle<float> screw (x - 4.0f, y - 4.0f, 8.0f, 8.0f);
+                g.setColour (skin.grooveDark.withAlpha (0.82f));
+                g.fillEllipse (screw);
+                g.setGradientFill (juce::ColourGradient (
+                    skin.screwHead.brighter (0.16f), screw.getCentreX(), screw.getY(),
+                    skin.screwHead.darker (0.12f), screw.getCentreX(), screw.getBottom(),
+                    false));
+                g.fillEllipse (screw.reduced (1.0f));
+                g.setColour (skin.screwSlot);
+                g.drawLine (screw.getCentreX() - 2.0f, screw.getCentreY() + 1.0f,
+                            screw.getCentreX() + 2.0f, screw.getCentreY() - 1.0f, 1.0f);
+                g.setColour (skin.grooveLight.withAlpha (0.8f));
+                g.drawEllipse (screw.reduced (0.5f), 0.6f);
+            };
+            const auto screwInset = 12.0f;
+            const auto left = surfaceBounds.getX() + screwInset;
+            const auto right = surfaceBounds.getRight() - screwInset;
+            const auto top = surfaceBounds.getY() + screwInset;
+            const auto bottom = surfaceBounds.getBottom() - screwInset;
+            drawScrew (left, top);
+            drawScrew (right, top);
+            drawScrew (left, bottom);
+            drawScrew (right, bottom);
+        }
+    }
 }
 
 void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds)

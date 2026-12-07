@@ -2,6 +2,7 @@
 
 #include "Fonts.h"
 #include "MxSkinManager.h"
+#include "MxTheme.h"
 
 namespace mx
 {
@@ -44,6 +45,14 @@ void MxValueField::paint (juce::Graphics& g)
                     fieldBounds.getRight() - 3.0f, fieldBounds.getBottom() - 0.5f, 1.0f);
         g.drawLine (fieldBounds.getRight() - 0.5f, fieldBounds.getY() + 3.0f,
                     fieldBounds.getRight() - 0.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
+        if (skin.isSilver)
+        {
+            g.setColour (skin.grooveDark.withAlpha (0.22f));
+            g.drawLine (fieldBounds.getX() + 3.0f, fieldBounds.getY() + 1.5f,
+                        fieldBounds.getRight() - 3.0f, fieldBounds.getY() + 1.5f, 1.0f);
+            g.drawLine (fieldBounds.getX() + 1.5f, fieldBounds.getY() + 3.0f,
+                        fieldBounds.getX() + 1.5f, fieldBounds.getBottom() - 3.0f, 1.0f);
+        }
     }
 
     if (! (hideTextWhileEditing && isBeingEdited()))

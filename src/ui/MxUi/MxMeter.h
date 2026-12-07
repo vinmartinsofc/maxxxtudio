@@ -2,7 +2,6 @@
 
 #include "MxSkin.h"
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <vector>
 
 namespace mx
 {
@@ -16,7 +15,7 @@ public:
         stereo
     };
 
-    explicit MxMeter (int segmentCount = 12, Mode mode = Mode::mono);
+    explicit MxMeter (Mode mode = Mode::mono);
     ~MxMeter() override;
 
     void setSkin (MxSkin);
@@ -28,29 +27,15 @@ public:
     float getRightValue() const noexcept { return rightValue; }
 
     void paint (juce::Graphics&) override;
-    void resized() override;
 
 private:
-    struct SegmentGlow
-    {
-        juce::Image image;
-        juce::Rectangle<float> bounds;
-    };
-
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    juce::Rectangle<int> segmentBounds (bool rightChannel, int index) const;
-    int activeSegmentCount (float value) const noexcept;
-    juce::Colour segmentColour (int index) const noexcept;
-    void rebuildGlowCache();
-    void drawActiveGlow (juce::Graphics&, bool rightChannel, int activeCount) const;
+    juce::Rectangle<int> channelBounds (bool rightChannel) const;
 
     MxSkin skin;
-    int segmentCount;
     Mode mode;
     bool channelLabelsVisible = true;
     float leftValue = 0.0f;
     float rightValue = 0.0f;
-    std::vector<SegmentGlow> leftGlowCaches;
-    std::vector<SegmentGlow> rightGlowCaches;
 };
 }

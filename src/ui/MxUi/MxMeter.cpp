@@ -6,9 +6,8 @@
 
 namespace mx
 {
-MxMeter::MxMeter (int numberOfSegments, Mode meterMode)
+MxMeter::MxMeter (Mode meterMode)
     : skin (MxSkin::current()),
-      segmentCount (juce::jmax (1, numberOfSegments)),
       mode (meterMode)
 {
     MxSkinManager::getInstance().addChangeListener (this);
@@ -22,7 +21,6 @@ MxMeter::~MxMeter()
 void MxMeter::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
-    rebuildGlowCache();
     repaint();
 }
 
@@ -38,20 +36,9 @@ void MxMeter::setValue (float newValue)
 
 void MxMeter::setStereoLevels (float left, float right)
 {
-    const auto previousLeftActive = activeSegmentCount (leftValue);
-    const auto previousRightActive = activeSegmentCount (rightValue);
     leftValue = juce::jlimit (0.0f, 1.0f, left);
     rightValue = juce::jlimit (0.0f, 1.0f, right);
-    const auto currentLeftActive = activeSegmentCount (leftValue);
-    const auto currentRightActive = activeSegmentCount (rightValue);
-
-    for (int index = 0; index < segmentCount; ++index)
-    {
-        if ((index < previousLeftActive) != (index < currentLeftActive))
-            repaint (segmentBounds (false, index).expanded (4));
-        if ((index < previousRightActive) != (index < currentRightActive))
-            repaint (segmentBounds (true, index).expanded (4));
-    }
+    repaint();
 }
 
 void MxMeter::setChannelLabelsVisible (bool visible)
@@ -83,7 +70,10 @@ void MxMeter::paint (juce::Graphics& g)
 
     g.setColour (skin.meterScale);
     g.setFont (Fonts::label (10.0f));
-    constexpr std::array<const char*, 6> dbLabels { "0", "-6", "-12", "-18", "-30", "-60" };
+    constexpr std::array<const char*, 11> dbLabels {
+        "0", "-6", "-12", "-18", "-24", "-30",
+        "-36", "-42", "-48", "-54", "-60"
+    };
     const auto sideLabelWidth = juce::jmin (24, juce::jmax (10, area.getWidth() / 4));
     for (int index = 0; index < static_cast<int> (dbLabels.size()); ++index)
     {
@@ -110,144 +100,74 @@ void MxMeter::paint (juce::Graphics& g)
 
     const auto drawChannel = [&] (bool rightChannel, float value)
     {
-        const auto active = activeSegmentCount (value);
-        for (int index = 0; index < segmentCount; ++index)
-        {
-            const auto segment = segmentBounds (rightChannel, index);
-            if (segment.isEmpty())
-                continue;
+        const auto tube = channelBounds (rightChannel).toFloat();
+        if (tube.isEmpty())
+            return;
 
-            if (index < active)
-                g.setColour (segmentColour (index));
-            else
-                g.setColour (skin.meterSegmentOff);
-            g.fillRect (segment);
-        }
+        g.setColour (skin.rimDark);
+        g.fillRoundedRectangle (tube, tube.getWidth() * 0.5f);
+        g.setColour (skin.meterWell);
+        g.fillRoundedRectangle (tube.reduced (1.0f, 0.0f), tube.getWidth() * 0.25f);
+
+        const auto fillHeight = tube.getHeight() * juce::jlimit (0.0f, 1.0f, value);
+        if (fillHeight <= 0.0f)
+            return;
+
+        const auto fillBounds = tube.withY (tube.getBottom() - fillHeight)
+                                    .withHeight (fillHeight)
+                                    .reduced (1.0f, 0.0f);
+        const auto gradient = meterFillGradient (
+            skin, { tube.getCentreX(), tube.getBottom() },
+            { tube.getCentreX(), tube.getY() });
+        g.setGradientFill (gradient);
+        g.fillRoundedRectangle (fillBounds,
+                                juce::jmin (1.5f, fillBounds.getWidth() * 0.5f));
     };
 
     if (mode == Mode::stereo)
     {
-        const auto leftBar = segmentBounds (false, 0);
-        const auto rightBar = segmentBounds (true, 0);
+        const auto leftBar = channelBounds (false);
+        const auto rightBar = channelBounds (true);
         if (channelLabelsVisible)
         {
+            constexpr int channelLabelWidth = 8;
             g.setColour (skin.meterScale);
-            g.drawText ("L", leftBar.getX(), area.getY(), leftBar.getWidth(), 9,
+            g.drawText ("L", leftBar.getCentreX() - channelLabelWidth / 2,
+                        area.getY(), channelLabelWidth, 9,
                         juce::Justification::centred);
-            g.drawText ("R", rightBar.getX(), area.getY(), rightBar.getWidth(), 9,
+            g.drawText ("R", rightBar.getCentreX() - channelLabelWidth / 2,
+                        area.getY(), channelLabelWidth, 9,
                         juce::Justification::centred);
         }
-        drawActiveGlow (g, false, activeSegmentCount (leftValue));
-        drawActiveGlow (g, true, activeSegmentCount (rightValue));
         drawChannel (false, leftValue);
         drawChannel (true, rightValue);
     }
     else
     {
-        drawActiveGlow (g, false, activeSegmentCount (leftValue));
         drawChannel (false, leftValue);
     }
 }
 
-void MxMeter::resized()
-{
-    rebuildGlowCache();
-}
-
-juce::Rectangle<int> MxMeter::segmentBounds (bool rightChannel, int index) const
+juce::Rectangle<int> MxMeter::channelBounds (bool rightChannel) const
 {
     auto area = getLocalBounds().reduced (4);
     if (area.isEmpty())
         return {};
 
-    constexpr int gap = 1;
-    constexpr int segmentHeight = 3;
-    int segmentWidth = juce::jmax (1, juce::jmin (18, area.getWidth()));
-    auto x = area.getCentreX() - segmentWidth / 2;
+    int channelWidth = juce::jmax (1, juce::jmin (5, area.getWidth()));
+    auto x = area.getCentreX() - channelWidth / 2;
     if (mode == Mode::stereo)
     {
         const auto labelWidth = juce::jmin (24, juce::jmax (10, area.getWidth() / 4));
         const auto channelGap = 2;
         const auto channelAreaWidth = area.getWidth() - 2 * labelWidth - 4;
-        segmentWidth = juce::jmax (1, juce::jmin (8, (channelAreaWidth - channelGap) / 2));
-        const auto pairWidth = segmentWidth * 2 + channelGap;
+        channelWidth = juce::jmax (1, juce::jmin (
+            5, (channelAreaWidth - channelGap) / 2));
+        const auto pairWidth = channelWidth * 2 + channelGap;
         x = area.getCentreX() - pairWidth / 2
-          + (rightChannel ? segmentWidth + channelGap : 0);
+          + (rightChannel ? channelWidth + channelGap : 0);
     }
 
-    const auto y = area.getBottom() - (index + 1) * segmentHeight - index * gap;
-    return juce::Rectangle<int> (x, y, segmentWidth, segmentHeight).getIntersection (area);
-}
-
-int MxMeter::activeSegmentCount (float value) const noexcept
-{
-    return juce::jlimit (0, segmentCount, juce::roundToInt (value * segmentCount));
-}
-
-juce::Colour MxMeter::segmentColour (int index) const noexcept
-{
-    const auto amount = static_cast<float> (index + 1)
-                      / static_cast<float> (segmentCount);
-    if (amount >= 0.92f)
-        return skin.meterRed;
-    if (amount >= 0.72f)
-        return skin.meterYellow;
-    return skin.meterGreen;
-}
-
-void MxMeter::rebuildGlowCache()
-{
-    const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
-    const auto buildChannelGlow = [&] (bool rightChannel)
-    {
-        std::vector<SegmentGlow> caches;
-        caches.reserve (static_cast<std::size_t> (segmentCount));
-        for (int index = 0; index < segmentCount; ++index)
-        {
-            const auto segment = segmentBounds (rightChannel, index).toFloat();
-            const auto glowBounds = segment.expanded (4.0f);
-            if (glowBounds.isEmpty())
-            {
-                caches.push_back ({});
-                continue;
-            }
-
-            const auto pixelWidth = juce::jmax (
-                1, juce::roundToInt (glowBounds.getWidth() * scale));
-            const auto pixelHeight = juce::jmax (
-                1, juce::roundToInt (glowBounds.getHeight() * scale));
-            SegmentGlow cache;
-            cache.image = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
-            cache.bounds = glowBounds;
-            juce::Graphics graphics (cache.image);
-            graphics.addTransform (juce::AffineTransform::scale (scale));
-            juce::Path shape;
-            shape.addRectangle (segment.translated (-glowBounds.getX(), -glowBounds.getY()));
-            juce::DropShadow (segmentColour (index).withAlpha (0.38f), 4, { 0, 0 })
-                .drawForPath (graphics, shape);
-            caches.push_back (std::move (cache));
-        }
-
-        return caches;
-    };
-
-    leftGlowCaches = buildChannelGlow (false);
-    if (mode == Mode::stereo)
-        rightGlowCaches = buildChannelGlow (true);
-    else
-        rightGlowCaches.clear();
-}
-
-void MxMeter::drawActiveGlow (juce::Graphics& graphics, bool rightChannel,
-                              int activeCount) const
-{
-    const auto& caches = rightChannel ? rightGlowCaches : leftGlowCaches;
-    const auto limit = juce::jmin (activeCount, static_cast<int> (caches.size()));
-    for (int index = 0; index < limit; ++index)
-    {
-        const auto& cache = caches[static_cast<std::size_t> (index)];
-        if (cache.image.isValid())
-            graphics.drawImage (cache.image, cache.bounds);
-    }
+    return { x, area.getY(), channelWidth, area.getHeight() };
 }
 }

@@ -779,7 +779,7 @@ class MainComponent::MixerView final : public juce::Component
                 solo.setBounds ({});
             }
             const int faderBottom = getHeight() - (compact ? 20 : 22);
-            const int meterWidth = 22;
+            const int meterWidth = 40;
             const int faderWidth = std::max (30, getWidth() - meterWidth - 10);
             meter.setBounds (getWidth() - meterWidth - 3, 48, meterWidth,
                              std::max (1, getHeight() - 72));
@@ -845,7 +845,7 @@ class MainComponent::MixerView final : public juce::Component
         juce::Label name, panLabel, volumeDb;
         MixerPanSlider pan;
         MixerFaderSlider volume;
-        StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
+        StereoLevelMeter meter { StereoLevelMeter::Density::Detailed, true };
         juce::TextButton mute { "M" }, solo { "S" };
         juce::Colour channelColour = theme::accent();
     };

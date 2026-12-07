@@ -1,4 +1,5 @@
 #include "EchoMasterProcessor.h"
+#include "EchoMasterEditor.h"
 #include "NativePluginUi.h"
 #include "Theme.h"
 #include "ThemeKnobSlider.h"
@@ -942,6 +943,8 @@ void EchoMasterProcessor::prepareToPlay (double rate, int)
     wobblePhase = 0.0;
     randomState = 0x6d2b79f5u;
     randomCurrent = 0.0f;
+    inputPeaks[0].store (0.0f, std::memory_order_relaxed);
+    inputPeaks[1].store (0.0f, std::memory_order_relaxed);
     outputPeaks[0].store (0.0f, std::memory_order_relaxed);
     outputPeaks[1].store (0.0f, std::memory_order_relaxed);
 }
@@ -1045,6 +1048,10 @@ void EchoMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int channels = std::min (2, buffer.getNumChannels());
     if (channels == 0 || delayLines[0].empty())
         return;
+    for (int channel = 0; channel < channels; ++channel)
+        inputPeaks[static_cast<std::size_t> (channel)].store (
+            buffer.getMagnitude (channel, 0, buffer.getNumSamples()),
+            std::memory_order_relaxed);
     for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
         buffer.clear (channel, 0, buffer.getNumSamples());
 
@@ -1318,7 +1325,7 @@ void EchoMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 juce::AudioProcessorEditor* EchoMasterProcessor::createEditor()
 {
-    return new EchoMasterEditor (*this);
+    return createEchoMasterEditor (*this);
 }
 
 void EchoMasterProcessor::getStateInformation (juce::MemoryBlock& destination)

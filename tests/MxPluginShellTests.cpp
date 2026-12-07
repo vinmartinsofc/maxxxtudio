@@ -81,6 +81,29 @@ TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[m
     CHECK (shell.getSelectedPresetId() == 1);
 }
 
+TEST_CASE ("MxPluginShell supports an optional secondary panel", "[mx-plugin-shell]")
+{
+    mx::MxPluginShell shell ("DEMO", "Standard editor", mx::MxSizeClass::L);
+    juce::Component body;
+    juce::Component panel;
+    shell.setBody (body);
+    shell.setSecondaryPanel (&panel);
+
+    CHECK (shell.isSecondaryPanelVisible());
+    CHECK (body.getHeight() == mx::MxLayoutTokens::pluginMainAreaHeight);
+    CHECK (panel.getHeight() == mx::MxLayoutTokens::pluginSecondaryAreaHeight);
+    CHECK (body.getBottom() + mx::MxLayoutTokens::gap <= panel.getY());
+    CHECK (panel.getBottom() <= shell.getHeight() - mx::MxLayoutTokens::outerMargin);
+
+    shell.setSecondaryPanelVisible (false);
+    CHECK_FALSE (shell.isSecondaryPanelVisible());
+    CHECK_FALSE (panel.isVisible());
+    CHECK (body.getBottom() == shell.getHeight() - mx::MxLayoutTokens::outerMargin);
+    shell.setSecondaryPanelVisible (true);
+    CHECK (shell.isSecondaryPanelVisible());
+    CHECK (panel.isVisible());
+}
+
 TEST_CASE ("MxKnobRow centers fixed-width cells with bounded gaps", "[mx-plugin-shell]")
 {
     mx::MxKnobRow row (4);

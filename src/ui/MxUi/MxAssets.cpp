@@ -18,10 +18,14 @@ const char* resourceName (mx::Asset asset)
     {
         case mx::Asset::buttonFaceDark: return "button_face_png";
         case mx::Asset::knobFaceBright: return "knob_face_bright_png";
+        case mx::Asset::knobFaceSilver: return "knob_face_silver_png";
+        case mx::Asset::knobBezelSilver: return "knob_bezel_png";
         case mx::Asset::knobCapDark: return "knob_cap_dark_png";
         case mx::Asset::ledOffDark:  return "led_off_dark_png";
         case mx::Asset::ledOnDark:   return "led_on_dark_png";
         case mx::Asset::panelDark:   return "panel_dark_2_jpg";
+        case mx::Asset::panelSilver: return "panel_silver_jpg";
+        case mx::Asset::panelSilverSoft: return "panel_silver_2_jpg";
         case mx::Asset::sectionGraphite: return "section_graphite_jpg";
     }
 

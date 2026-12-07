@@ -10,6 +10,13 @@ class MxButton final : public juce::TextButton,
                        private juce::ChangeListener
 {
 public:
+    enum class IndicatorTone
+    {
+        active,
+        warning,
+        clip
+    };
+
     explicit MxButton (const juce::String& text);
     ~MxButton() override;
 
@@ -17,6 +24,8 @@ public:
     void setActionStyle (bool);
     void setPluginStandardStyle (bool);
     void setIndicatorVisible (bool);
+    void setIndicatorTone (IndicatorTone);
+    void setRectangularStyle (bool);
     void resized() override;
 
 private:
@@ -28,6 +37,8 @@ private:
         void setActionStyle (bool);
         void setPluginStandardStyle (bool);
         void setIndicatorVisible (bool);
+        void setIndicatorTone (IndicatorTone);
+        void setRectangularStyle (bool);
         void setIndicatorGlowImage (const juce::Image*);
         void drawButtonBackground (juce::Graphics&, juce::Button&,
                                    const juce::Colour&, bool, bool) override;
@@ -41,15 +52,19 @@ private:
         bool actionStyle = false;
         bool pluginStandardStyle = false;
         bool indicatorVisible = false;
+        IndicatorTone indicatorTone = IndicatorTone::active;
+        bool rectangularStyle = false;
     };
 
     void rebuildFaceCache();
     void rebuildIndicatorGlowCache();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    juce::Colour getIndicatorColour() const noexcept;
 
     MxSkin skin;
     juce::Image faceCache;
     juce::Image indicatorGlowCache;
+    IndicatorTone indicatorTone = IndicatorTone::active;
     ButtonLookAndFeel lookAndFeel;
 };
 }

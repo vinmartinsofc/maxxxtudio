@@ -9,11 +9,15 @@ MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
 {
     const auto variant = theme::ThemeColors::activeVariant;
     const auto& palette = MxTheme::paletteFor (variant);
+    const auto& silverKnobPalette = MxTheme::paletteFor (MxTheme::Variant::silver);
     const auto isWarm = variant == MxTheme::Variant::darkTitaniumWarmAsh;
+    const auto isSilver = variant == MxTheme::Variant::silver;
     const auto warmTint = isWarm ? MxTheme::warmTint (palette)
                                  : juce::Colours::transparentBlack;
 
     MxSkin skin;
+    skin.isSilver = isSilver;
+    skin.showScrews = isSilver && palette.show_screws;
     skin.bgSurfaceHover = palette.bg_surface_hover;
     skin.pillInactiveBg = palette.pill_inactive_bg;
     skin.pillInactiveBorder = palette.pill_inactive_border;
@@ -24,52 +28,90 @@ MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
     skin.capTint = warmTint;
     skin.ringTop = palette.bg_surface_hover;
     skin.ringBottom = palette.bg_canvas;
-    skin.ringOuterTop = palette.pill_inactive_border;
-    skin.ringOuterBottom = palette.bg_canvas;
-    skin.rimDark = palette.bg_canvas;
-    skin.rimLight = palette.pill_inactive_fg.withAlpha (0.72f);
-    skin.tickColour = palette.accent_neutral.withAlpha (0.8f);
-    skin.indicatorColour = palette.accent_neutral;
+    skin.ringOuterTop = isSilver ? palette.groove_dark : palette.pill_inactive_border;
+    skin.ringOuterBottom = isSilver ? palette.groove_dark : palette.bg_canvas;
+    skin.rimDark = isSilver ? palette.groove_dark : palette.bg_canvas;
+    skin.rimLight = isSilver ? palette.value_field_border_light.withAlpha (0.72f)
+                             : palette.pill_inactive_fg.withAlpha (0.72f);
+    skin.tickColour = isSilver ? palette.label_text
+                               : palette.accent_neutral.withAlpha (0.8f);
+    skin.indicatorColour = isSilver ? palette.label_text : palette.accent_neutral;
+    skin.metalKnobTickColour = silverKnobPalette.label_text;
+    skin.metalKnobIndicatorColour = silverKnobPalette.label_text;
     skin.panelTop = palette.bg_panel;
     skin.panelBottom = palette.bg_panel;
     skin.panelBorder = palette.pill_inactive_border;
     skin.panelTint = warmTint;
-    skin.plateTopHighlight = palette.pill_inactive_fg.withAlpha (0.12f);
-    skin.plateBottomShadow = palette.bg_canvas.withAlpha (0.5f);
+    skin.plateTopHighlight = isSilver ? palette.groove_light
+                                      : palette.pill_inactive_fg.withAlpha (0.12f);
+    skin.plateBottomShadow = isSilver ? palette.groove_dark
+                                      : palette.bg_canvas.withAlpha (0.5f);
     skin.plateCornerGlow = palette.accent_neutral.withAlpha (0.04f);
     skin.windowBackground = palette.bg_canvas;
     skin.windowTextureTint = palette.text_secondary.withAlpha (0.05f);
     skin.actionBorderTop = palette.pill_inactive_fg.withAlpha (0.7f);
     skin.actionBorderBottom = palette.pill_inactive_fg.withAlpha (0.25f);
-    skin.textPrimary = palette.pill_inactive_fg;
+    skin.textPrimary = isSilver ? palette.label_text : palette.pill_inactive_fg;
     skin.textSecondary = palette.text_secondary;
-    skin.textureOpacity = 0.30f;
+    skin.textureOpacity = palette.panel_texture_opacity;
     skin.capImage = MxAssets::getImage (
-        Asset::knobFaceBright, imageWidth, imageHeight, scaleFactor);
+        isSilver ? Asset::knobFaceSilver : Asset::knobFaceBright,
+        imageWidth, imageHeight, scaleFactor);
+    skin.bezelImage = isSilver
+        ? MxAssets::getImage (Asset::knobBezelSilver, imageWidth, imageHeight, scaleFactor)
+        : juce::Image();
     skin.capRimTop = palette.pill_active_fg.withAlpha (0.55f);
     skin.capRimBottom = palette.pill_active_fg.withAlpha (0.08f);
     skin.buttonFaceImage = MxAssets::getOriginalImage (Asset::buttonFaceDark);
     skin.ledOffImage = MxAssets::getImage (Asset::ledOffDark, 16, 16, scaleFactor);
     skin.ledOnImage = MxAssets::getImage (Asset::ledOnDark, 16, 16, scaleFactor);
-    skin.panelTexture = MxAssets::getOriginalImage (Asset::panelDark);
-    skin.sectionTexture = MxAssets::getOriginalImage (Asset::sectionGraphite);
-    skin.panelGradientTop = palette.bg_panel;
-    skin.panelGradientBottom = palette.bg_panel;
+    skin.panelTexture = MxAssets::getOriginalImage (
+        isSilver ? Asset::panelSilver : Asset::panelDark);
+    skin.sectionTexture = MxAssets::getOriginalImage (
+        isSilver ? Asset::panelSilverSoft : Asset::sectionGraphite);
+    skin.panelGradientTop = palette.panel_gradient_top.isTransparent()
+        ? palette.bg_panel : palette.panel_gradient_top;
+    skin.panelGradientBottom = palette.panel_gradient_bottom.isTransparent()
+        ? palette.bg_panel : palette.panel_gradient_bottom;
+    skin.sectionGradientTop = palette.section_gradient_top.isTransparent()
+        ? skin.panelGradientTop : palette.section_gradient_top;
+    skin.sectionGradientBottom = palette.section_gradient_bottom.isTransparent()
+        ? skin.panelGradientBottom : palette.section_gradient_bottom;
     skin.headerGradientTop = palette.bg_surface_hover;
     skin.headerGradientBottom = palette.bg_panel;
-    skin.accentStart = palette.accent_neutral;
-    skin.accentEnd = palette.accent_neutral;
-    skin.accentGlow = palette.accent_neutral;
-    skin.meterWell = palette.bg_canvas;
-    skin.meterScale = palette.text_secondary;
+    skin.accentStart = isSilver ? palette.accent_active : palette.accent_neutral;
+    skin.accentEnd = skin.accentStart;
+    skin.accentGlow = isSilver ? palette.accent_active : palette.accent_neutral;
+    skin.accentActive = palette.accent_active.isTransparent()
+        ? MxTheme::state_active : palette.accent_active;
+    skin.accentWarning = palette.accent_warning.isTransparent()
+        ? MxTheme::state_warning : palette.accent_warning;
+    skin.accentClip = palette.accent_clip.isTransparent()
+        ? MxTheme::state_clip : palette.accent_clip;
+    skin.labelText = palette.label_text.isTransparent()
+        ? palette.pill_inactive_fg : palette.label_text;
+    skin.grooveDark = palette.groove_dark.isTransparent()
+        ? palette.pill_inactive_border : palette.groove_dark;
+    skin.grooveLight = palette.groove_light.isTransparent()
+        ? palette.pill_inactive_fg.withAlpha (0.35f) : palette.groove_light;
+    skin.screwHead = palette.bg_surface_hover;
+    skin.screwSlot = skin.grooveDark;
+    skin.meterWell = palette.meter_well.isTransparent()
+        ? palette.bg_canvas : palette.meter_well;
+    skin.meterScale = isSilver
+        ? palette.value_field_border_light.withAlpha (0.9f) : palette.text_secondary;
     skin.meterGreen = MxTheme::meter_green;
     skin.meterYellow = MxTheme::meter_yellow;
     skin.meterRed = MxTheme::meter_red;
     skin.meterSegmentOff = palette.pill_inactive_bg;
-    skin.valueFieldBackground = palette.bg_canvas.withAlpha (0.28f);
-    skin.valueFieldBorderDark = palette.bg_canvas.withAlpha (0.42f);
-    skin.valueFieldBorderLight = palette.pill_inactive_fg.withAlpha (0.16f);
-    skin.shadowColour = palette.bg_canvas.withAlpha (0.35f);
+    skin.valueFieldBackground = palette.value_field_background.isTransparent()
+        ? palette.bg_canvas.withAlpha (0.28f) : palette.value_field_background;
+    skin.valueFieldBorderDark = palette.value_field_border_dark.isTransparent()
+        ? palette.bg_canvas.withAlpha (0.42f) : palette.value_field_border_dark;
+    skin.valueFieldBorderLight = palette.value_field_border_light.isTransparent()
+        ? palette.pill_inactive_fg.withAlpha (0.16f) : palette.value_field_border_light;
+    skin.shadowColour = palette.shadow.isTransparent()
+        ? palette.bg_canvas.withAlpha (0.35f) : palette.shadow.withAlpha (0.25f);
     return skin;
 }
 }

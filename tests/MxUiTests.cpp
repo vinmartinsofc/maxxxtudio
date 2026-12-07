@@ -18,12 +18,17 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     const auto dark = mx::MxSkin::current (40, 40);
     const auto& palette = mx::MxTheme::paletteFor (
         mx::MxTheme::Variant::neutralStudioGraphite);
+    const auto& silverPalette = mx::MxTheme::paletteFor (mx::MxTheme::Variant::silver);
     const auto buttonFace = mx::MxAssets::getOriginalImage (mx::Asset::buttonFaceDark);
     const auto brightKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceBright);
+    const auto silverKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceSilver);
+    const auto silverKnobBezel = mx::MxAssets::getOriginalImage (mx::Asset::knobBezelSilver);
     const auto darkKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobCapDark);
 
     REQUIRE_FALSE (buttonFace.isNull());
     REQUIRE_FALSE (brightKnobFace.isNull());
+    REQUIRE_FALSE (silverKnobFace.isNull());
+    REQUIRE_FALSE (silverKnobBezel.isNull());
     REQUIRE_FALSE (darkKnobFace.isNull());
     REQUIRE_FALSE (dark.capImage.isNull());
     REQUIRE_FALSE (dark.ledOffImage.isNull());
@@ -33,6 +38,10 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     CHECK (dark.capImage.getWidth() == 40);
     CHECK (dark.capImage.getPixelAt (0, 0).getAlpha() == 0);
     CHECK (dark.capImage.getPixelAt (20, 20).getAlpha() > 0);
+    CHECK (silverKnobFace.getPixelAt (silverKnobFace.getWidth() / 2,
+                                      silverKnobFace.getHeight() / 2).getAlpha() > 0);
+    CHECK (silverKnobBezel.getPixelAt (silverKnobBezel.getWidth() / 2,
+                                       silverKnobBezel.getHeight() / 2).getAlpha() == 0);
     CHECK (brightKnobFace.getPixelAt (brightKnobFace.getWidth() / 2,
                                       brightKnobFace.getHeight() / 2).getBrightness()
            > darkKnobFace.getPixelAt (darkKnobFace.getWidth() / 2,
@@ -77,6 +86,8 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     CHECK (dark.plateTopHighlight == palette.pill_inactive_fg.withAlpha (0.12f));
     CHECK (dark.plateBottomShadow == palette.bg_canvas.withAlpha (0.5f));
     CHECK (dark.indicatorColour == palette.accent_neutral);
+    CHECK (dark.metalKnobTickColour == silverPalette.label_text);
+    CHECK (dark.metalKnobIndicatorColour == silverPalette.label_text);
     CHECK (dark.capRimTop == palette.pill_active_fg.withAlpha (0.55f));
     CHECK (dark.capRimBottom == palette.pill_active_fg.withAlpha (0.08f));
     CHECK (dark.pillInactiveBg == palette.pill_inactive_bg);
@@ -120,6 +131,22 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     CHECK (warmAsh.pill_active_fg == juce::Colour (0xfff5f3ef));
     CHECK (warmAsh.accent_neutral == juce::Colour (0xffc8c3b8));
     CHECK (warmAsh.text_secondary == juce::Colour (0xff8c877e));
+    const auto& silver = mx::MxTheme::paletteFor (mx::MxTheme::Variant::silver);
+    CHECK (theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::silver) == 2);
+    CHECK (juce::String (theme::ThemeColors::variantName (
+        theme::ThemeColors::Variant::silver)) == "Silver");
+    CHECK (silver.accent_neutral == juce::Colour (0xff28a9d8));
+    CHECK (silver.accent_active == juce::Colour (0xff218fc5));
+    CHECK (silver.accent_warning == juce::Colour (0xffe3a23b));
+    CHECK (silver.accent_clip == juce::Colour (0xffdd4b4b));
+    CHECK (silver.label_text == juce::Colour (0xff2a2d31));
+    CHECK (silver.show_screws);
+    CHECK (silver.meter_low == mx::MxTheme::meter_green);
+    CHECK (silver.meter_mid == mx::MxTheme::meter_yellow);
+    CHECK (silver.meter_peak == mx::MxTheme::meter_red);
+    CHECK (silver.panel_gradient_top.getBrightness()
+           > silver.panel_gradient_bottom.getBrightness());
+    CHECK (silver.meter_well.getBrightness() < silver.bg_panel.getBrightness());
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
@@ -129,6 +156,22 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     const auto warmSkin = mx::MxSkin::current();
     CHECK (warmSkin.panelTint == mx::MxTheme::warmTint (warmAsh));
     CHECK (warmSkin.capTint == mx::MxTheme::warmTint (warmAsh));
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    const auto silverSkin = mx::MxSkin::current();
+    CHECK (silverSkin.windowBackground == silver.bg_canvas);
+    CHECK (silverSkin.isSilver);
+    CHECK (silverSkin.showScrews);
+    CHECK (silverSkin.capImage.getWidth() == 256);
+    CHECK (silverSkin.bezelImage.isValid());
+    CHECK (silverSkin.panelGradientTop == silver.panel_gradient_top);
+    CHECK (silverSkin.sectionGradientTop == silver.section_gradient_top);
+    CHECK (silverSkin.meterWell == silver.meter_well);
+    CHECK (silverSkin.accentActive == silver.accent_active);
+    CHECK (silverSkin.accentWarning == silver.accent_warning);
+    CHECK (silverSkin.accentClip == silver.accent_clip);
+    CHECK (silverSkin.meterGreen == mx::MxTheme::meter_green);
+    CHECK (silverSkin.meterYellow == mx::MxTheme::meter_yellow);
+    CHECK (silverSkin.meterRed == mx::MxTheme::meter_red);
     theme::ThemeColors::setVariant (originalVariant);
 }
 
@@ -202,7 +245,7 @@ TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]"
 
 TEST_CASE ("MxMeter supports stereo values and keeps setValue compatible", "[mx-ui]")
 {
-    mx::MxMeter meter { 12, mx::MxMeter::Mode::stereo };
+    mx::MxMeter meter { mx::MxMeter::Mode::stereo };
     meter.setStereoLevels (-0.2f, 1.4f);
 
     CHECK (meter.getLeftValue() == 0.0f);

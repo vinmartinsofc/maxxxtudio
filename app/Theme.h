@@ -79,6 +79,7 @@ struct ThemeColors final
         switch (variant)
         {
             case Variant::darkTitaniumWarmAsh: return "Dark Titanium & Warm Ash";
+            case Variant::silver: return "Silver";
             default: return "Neutral Studio Graphite";
         }
     }

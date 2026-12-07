@@ -2,6 +2,7 @@
 
 #include "Fonts.h"
 #include "MxSkinManager.h"
+#include "MxTheme.h"
 
 namespace mx
 {
@@ -64,7 +65,7 @@ void MxCheckBox::paint (juce::Graphics& g)
     if (isOn && glowCache.isValid())
         g.drawImageAt (glowCache, pairX - 7, juce::roundToInt (centreY - 14.0f));
 
-    const auto fill = isOn ? skin.accentStart
+    const auto fill = isOn ? (skin.isSilver ? skin.accentActive : skin.accentStart)
         : button.isMouseOverOrDragging() || button.isDown()
             ? skin.bgSurfaceHover : skin.pillInactiveBg;
     g.setColour (fill);
@@ -79,15 +80,26 @@ void MxCheckBox::paint (juce::Graphics& g)
         tick.startNewSubPath (boxBounds.getX() + 3.2f, boxBounds.getCentreY());
         tick.lineTo (boxBounds.getX() + 5.8f, boxBounds.getCentreY() + 2.7f);
         tick.lineTo (boxBounds.getRight() - 2.8f, boxBounds.getY() + 3.2f);
-        g.setColour (skin.pillActiveBg);
+        g.setColour (skin.isSilver ? juce::Colours::white : skin.pillActiveBg);
         g.strokePath (tick, juce::PathStrokeType (
             1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    g.setColour (skin.textSecondary);
-    g.drawText (label, pairX + boxSize + labelGap, 0,
-                juce::jmax (0, getWidth() - pairX - boxSize - labelGap), getHeight(),
-                juce::Justification::centredLeft, true);
+    const juce::Rectangle<float> labelBounds (
+        static_cast<float> (pairX + boxSize + labelGap), 0.0f,
+        static_cast<float> (juce::jmax (0, getWidth() - pairX - boxSize - labelGap)),
+        static_cast<float> (getHeight()));
+    if (skin.isSilver)
+        drawEmbossedLabel (g, label.toUpperCase(), labelBounds,
+                           juce::Font (Fonts::label (12.0f)),
+                           skin.labelText, skin.grooveLight,
+                           juce::Justification::centredLeft, 0.07f);
+    else
+    {
+        g.setColour (skin.textSecondary);
+        g.drawText (label, labelBounds.toNearestInt(),
+                    juce::Justification::centredLeft, true);
+    }
 }
 
 void MxCheckBox::resized()
@@ -107,7 +119,8 @@ void MxCheckBox::rebuildGlowCache()
     g.addTransform (juce::AffineTransform::scale (scale));
     juce::Path box;
     box.addRoundedRectangle (7.0f, 7.0f, 14.0f, 14.0f, 2.0f);
-    juce::DropShadow (skin.accentGlow.withAlpha (0.25f), 5, { 0, 0 })
+    juce::DropShadow ((skin.isSilver ? skin.accentActive : skin.accentGlow)
+                          .withAlpha (0.25f), 5, { 0, 0 })
         .drawForPath (g, box);
 }
 }

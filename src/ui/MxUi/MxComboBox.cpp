@@ -101,10 +101,30 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
         0.5f, 0.5f, static_cast<float> (width) - 1.0f,
         static_cast<float> (height) - 1.0f);
     const auto isHovering = box.isMouseOverOrDragging();
+    if (skin.isSilver)
+    {
+        const auto fill = isButtonDown || isHovering
+            ? skin.valueFieldBackground : skin.pillInactiveBg;
+        g.setColour (skin.grooveDark.withAlpha (0.32f));
+        g.fillRoundedRectangle (bounds.translated (0.0f, 1.0f), 4.0f);
+        g.setColour (fill);
+        g.fillRoundedRectangle (bounds, 4.0f);
+        g.setColour (skin.grooveLight);
+        g.drawLine (bounds.getX() + 4.0f, bounds.getY() + 0.5f,
+                    bounds.getRight() - 4.0f, bounds.getY() + 0.5f, 1.0f);
+        g.setColour (skin.grooveDark.withAlpha (0.7f));
+        g.drawLine (bounds.getX() + 4.0f, bounds.getBottom() - 0.5f,
+                    bounds.getRight() - 4.0f, bounds.getBottom() - 0.5f, 1.0f);
+        g.setColour (skin.pillInactiveBorder);
+        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+    }
+    else
+    {
     g.setColour (isButtonDown || isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
     g.fillRoundedRectangle (bounds, 4.0f);
     g.setColour (skin.pillInactiveBorder);
     g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+    }
 
     const auto centreX = static_cast<float> (buttonX) + buttonWidth * 0.5f;
     const auto centreY = static_cast<float> (buttonY) + buttonHeight * 0.5f;
@@ -112,7 +132,7 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
     chevron.startNewSubPath (centreX - 4.0f, centreY - 2.0f);
     chevron.lineTo (centreX, centreY + 2.0f);
     chevron.lineTo (centreX + 4.0f, centreY - 2.0f);
-    g.setColour (skin.textSecondary);
+    g.setColour (skin.isSilver ? skin.labelText : skin.textSecondary);
     g.strokePath (chevron, juce::PathStrokeType (
         1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }

@@ -3,6 +3,7 @@
 #include "Fonts.h"
 #include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
+#include "MxTheme.h"
 
 namespace mx
 {
@@ -82,10 +83,25 @@ void MxToggle::paint (juce::Graphics& g)
     if (isOn && glowCache.isValid())
         g.drawImage (glowCache, glowBounds);
 
-    g.setColour (isHovering ? skin.bgSurfaceHover
-                            : isOn ? skin.pillActiveBg : skin.pillInactiveBg);
-    g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
-    g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
+    if (skin.isSilver)
+    {
+        const auto trackFill = isOn ? skin.accentActive : skin.grooveDark;
+        g.setGradientFill (juce::ColourGradient (
+            isHovering ? trackFill.brighter (0.12f) : trackFill.brighter (0.05f),
+            trackBounds.getCentreX(), trackBounds.getY(),
+            trackFill.darker (0.18f), trackBounds.getCentreX(),
+            trackBounds.getBottom(), false));
+        g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+    }
+    else
+    {
+        g.setColour (isHovering ? skin.bgSurfaceHover
+                                : isOn ? skin.pillActiveBg : skin.pillInactiveBg);
+        g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+    }
+    g.setColour (skin.isSilver
+                     ? (isOn ? skin.accentActive.darker (0.20f) : skin.grooveDark)
+                     : isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
     g.drawRoundedRectangle (trackBounds.reduced (0.5f),
                             trackBounds.getHeight() * 0.5f - 0.5f, 1.0f);
 
@@ -96,9 +112,12 @@ void MxToggle::paint (juce::Graphics& g)
     const juce::Rectangle<float> thumbBounds (
         thumbX, centreY - thumbSize * 0.5f, thumbSize, thumbSize);
     g.setGradientFill (juce::ColourGradient (
-        isOn ? skin.pillActiveFg : skin.pillInactiveFg,
+        skin.isSilver
+            ? (isOn ? skin.valueFieldBorderLight : skin.valueFieldBackground)
+            : isOn ? skin.pillActiveFg : skin.pillInactiveFg,
         thumbBounds.getCentreX(), thumbBounds.getY(),
-        skin.pillInactiveBorder, thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
+        skin.isSilver ? skin.grooveDark : skin.pillInactiveBorder,
+        thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
     g.fillEllipse (thumbBounds);
     g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
     g.drawEllipse (thumbBounds, 1.0f);
@@ -106,11 +125,22 @@ void MxToggle::paint (juce::Graphics& g)
     g.drawLine (thumbBounds.getX() + 2.0f, thumbBounds.getY() + 1.0f,
                 thumbBounds.getRight() - 2.0f, thumbBounds.getY() + 1.0f, 1.0f);
 
-    g.setColour (isOn ? skin.pillActiveFg : skin.pillInactiveFg);
-    g.drawText (label, pairX + juce::roundToInt (trackBounds.getWidth()) + labelGap, 0,
-                juce::jmax (0, getWidth() - pairX
-                              - juce::roundToInt (trackBounds.getWidth()) - labelGap), getHeight(),
-                juce::Justification::centredLeft, true);
+    const juce::Rectangle<float> labelBounds (
+        static_cast<float> (pairX + juce::roundToInt (trackBounds.getWidth()) + labelGap),
+        0.0f,
+        static_cast<float> (juce::jmax (0, getWidth() - pairX
+                              - juce::roundToInt (trackBounds.getWidth()) - labelGap)),
+        static_cast<float> (getHeight()));
+    if (skin.isSilver)
+        drawEmbossedLabel (g, label.toUpperCase(), labelBounds, labelFont,
+                           skin.labelText, skin.grooveLight,
+                           juce::Justification::centredLeft, 0.07f);
+    else
+    {
+        g.setColour (isOn ? skin.pillActiveFg : skin.pillInactiveFg);
+        g.drawText (label, labelBounds.toNearestInt(),
+                    juce::Justification::centredLeft, true);
+    }
 }
 
 void MxToggle::resized()
@@ -157,7 +187,8 @@ void MxToggle::rebuildGlowCache()
     track.addRoundedRectangle (
         trackBounds.translated (-glowBounds.getX(), -glowBounds.getY()),
         trackBounds.getHeight() * 0.5f);
-    juce::DropShadow (skin.accentGlow.withAlpha (0.35f), 6, { 0, 0 })
+    juce::DropShadow ((skin.isSilver ? skin.accentActive : skin.accentGlow)
+                          .withAlpha (0.35f), 6, { 0, 0 })
         .drawForPath (g, track);
 }
 }
