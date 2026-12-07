@@ -1,0 +1,102 @@
+#include "MxLayoutTokens.h"
+#include "MxKnobRow.h"
+#include "MxMeterBar.h"
+#include "MxPluginShell.h"
+#include "MxTabBar.h"
+#include <catch2/catch_test_macros.hpp>
+#include <cstdlib>
+
+TEST_CASE ("MxPluginShell provides the three standard size classes", "[mx-plugin-shell]")
+{
+    CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::S) == juce::Point<int> (520, 300));
+    CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M) == juce::Point<int> (640, 360));
+    CHECK (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::L) == juce::Point<int> (760, 440));
+    CHECK (mx::MxLayoutTokens::mainKnob == 48);
+    CHECK (mx::MxLayoutTokens::secondaryKnob == 36);
+    CHECK (mx::MxLayoutTokens::tabButtonHeight >= 24);
+    CHECK (mx::MxLayoutTokens::tabButtonHeight <= 26);
+    CHECK (mx::MxLayoutTokens::meterWidth >= 8);
+    CHECK (mx::MxLayoutTokens::meterWidth <= 10);
+}
+
+TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[mx-plugin-shell]")
+{
+    mx::MxPluginShell shell ("DEMO", "Standard editor");
+    juce::Component body;
+    juce::Component display;
+    juce::Component footer;
+    shell.setDisplay (&display);
+    shell.setBody (body);
+    shell.setFooter (&footer);
+
+    for (const auto sizeClass : { mx::MxSizeClass::S, mx::MxSizeClass::M, mx::MxSizeClass::L })
+    {
+        const auto dimensions = mx::MxPluginShell::sizeForClass (sizeClass);
+        shell.setSizeClass (sizeClass);
+        shell.resized();
+
+        CHECK (shell.getWidth() == dimensions.x);
+        CHECK (shell.getHeight() == dimensions.y);
+        CHECK (shell.getLocalBounds().contains (shell.getBodyBounds()));
+        CHECK (shell.getDisplayBounds().getHeight()
+               == mx::MxLayoutTokens::displayHeight (sizeClass));
+        CHECK (display.isVisible() == (sizeClass != mx::MxSizeClass::S));
+        if (display.isVisible())
+            CHECK (display.getBottom() <= shell.getBodyBounds().getY()
+                                            - mx::MxLayoutTokens::gap);
+        CHECK (shell.getBodyBounds().getY() >= mx::MxLayoutTokens::outerMargin
+                                                   + mx::MxLayoutTokens::headerHeight
+                                                   + mx::MxLayoutTokens::gap
+                                                   + mx::MxLayoutTokens::displayHeight (sizeClass)
+                                                   + (display.isVisible()
+                                                        ? mx::MxLayoutTokens::gap : 0));
+        CHECK (body.getBottom() <= footer.getY() - mx::MxLayoutTokens::gap);
+        CHECK (footer.getHeight() == mx::MxLayoutTokens::footerHeight);
+    }
+
+    shell.setPresetNames ({ "Init", "Wide", "Soft" });
+    CHECK (shell.getSelectedPresetId() == 1);
+}
+
+TEST_CASE ("MxKnobRow centers fixed-width cells with bounded gaps", "[mx-plugin-shell]")
+{
+    mx::MxKnobRow row (4);
+    row.setSize (640, 100);
+    row.resized();
+
+    CHECK (row.getColumnCount() == 4);
+    CHECK (row.getColumnGap() == mx::MxLayoutTokens::maxKnobGap);
+    CHECK (mx::MxLayoutTokens::maxKnobGap >= 100);
+    CHECK (mx::MxLayoutTokens::maxKnobGap <= 110);
+    CHECK (row.getColumnBounds (0).getX()
+           == (row.getWidth() - (4 * mx::MxLayoutTokens::knobCellWidth
+                                 + 3 * row.getColumnGap())) / 2);
+    CHECK (std::abs (row.getColumnBounds (0).getX()
+                     - (row.getWidth() - row.getColumnBounds (3).getRight())) <= 1);
+}
+
+TEST_CASE ("MxMeterBar uses the narrow shared meter width", "[mx-plugin-shell]")
+{
+    mx::MxMeterBar meter;
+    CHECK (meter.getWidth() == mx::MxLayoutTokens::meterWidth);
+    meter.setValue (1.5f);
+    CHECK (meter.getValue() == 1.0f);
+    meter.setValue (-0.5f);
+    CHECK (meter.getValue() == 0.0f);
+}
+
+TEST_CASE ("MxTabBar selects only valid secondary parameter tabs", "[mx-plugin-shell]")
+{
+    mx::MxTabBar tabs;
+    tabs.setTabs ({ "MOTION", "STEREO", "FILTER" });
+    CHECK (tabs.getSelectedIndex() == 0);
+
+    int changedTo = -1;
+    tabs.onTabChanged = [&] (int index) { changedTo = index; };
+    tabs.setSelectedIndex (2);
+    CHECK (tabs.getSelectedIndex() == 2);
+    CHECK (changedTo == 2);
+
+    tabs.setSelectedIndex (20, juce::dontSendNotification);
+    CHECK (tabs.getSelectedIndex() == 2);
+}

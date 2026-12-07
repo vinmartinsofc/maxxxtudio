@@ -1,6 +1,7 @@
 #include "MxToggle.h"
 
 #include "Fonts.h"
+#include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
 
 namespace mx
@@ -59,7 +60,7 @@ void MxToggle::setTooltip (const juce::String& tooltip)
 void MxToggle::paint (juce::Graphics& g)
 {
     const auto centreY = static_cast<float> (getHeight()) * 0.5f;
-    const auto labelFont = Fonts::label (12.0f);
+    const auto labelFont = Fonts::label (MxLayoutTokens::labelFontSize);
     g.setFont (labelFont);
     constexpr int switchHeight = 16;
     constexpr int labelGap = 8;
@@ -111,7 +112,7 @@ void MxToggle::resized()
 juce::Rectangle<float> MxToggle::getTrackBounds() const
 {
     const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
-        Fonts::label (12.0f), label);
+        Fonts::label (MxLayoutTokens::labelFontSize), label);
     constexpr int switchWidth = 30;
     constexpr int labelGap = 8;
     const auto pairWidth = switchWidth + labelGap + textWidth;

@@ -74,12 +74,16 @@ add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxComboBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGlassDisplay.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnob.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnobRow.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLookAndFeel.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeterBar.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMetalPlate.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeter.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPanel.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPluginShell.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkin.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkinManager.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxTabBar.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxToggle.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxValueField.cpp")
 target_include_directories(MxUi
@@ -113,6 +117,8 @@ target_sources(MaXXXtudio PRIVATE
     DelayMasterProcessor.cpp
     PanMasterEditor.cpp
     PanMasterProcessor.cpp
+    HarmonicMasterEditor.cpp
+    HarmonicMasterProcessor.cpp
     EchoMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
@@ -297,6 +303,7 @@ if(ROLL_BUILD_TESTS)
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
         ../tests/PanMasterTests.cpp
+        ../tests/HarmonicMasterTests.cpp
         ../tests/DelayMasterTests.cpp
         ../tests/EchoMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
@@ -313,6 +320,8 @@ if(ROLL_BUILD_TESTS)
         DelayMasterProcessor.cpp
         PanMasterEditor.cpp
         PanMasterProcessor.cpp
+        HarmonicMasterEditor.cpp
+        HarmonicMasterProcessor.cpp
         EchoMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp
@@ -341,7 +350,9 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_warning_flags)
     add_test(NAME AudioEngineTests COMMAND audio_engine_tests)
 
-    add_executable(mx_ui_tests ../tests/MxUiTests.cpp)
+    add_executable(mx_ui_tests
+        ../tests/MxUiTests.cpp
+        ../tests/MxPluginShellTests.cpp)
     target_compile_definitions(mx_ui_tests PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)
@@ -371,6 +382,25 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_warning_flags)
     set_target_properties(MxUiKnobTestWindow PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxUiKnobTestWindow_artefacts/$<CONFIG>")
+
+    juce_add_gui_app(MxPluginDemoWindow
+        PRODUCT_NAME "Mx Plugin Shell Demo"
+        COMPANY_NAME "rjc"
+        VERSION ${PROJECT_VERSION})
+    target_sources(MxPluginDemoWindow PRIVATE ../tests/MxPluginDemoWindow.cpp)
+    target_compile_definitions(MxPluginDemoWindow PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(MxPluginDemoWindow
+        PRIVATE
+            MxUi
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+            juce::juce_gui_basics
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    set_target_properties(MxPluginDemoWindow PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxPluginDemoWindow_artefacts/$<CONFIG>")
 
     add_executable(project_file_tests
         ../tests/ProjectFileTests.cpp

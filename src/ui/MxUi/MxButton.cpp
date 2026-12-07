@@ -1,6 +1,7 @@
 #include "MxButton.h"
 
 #include "Fonts.h"
+#include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
 #include <array>
 
@@ -79,6 +80,12 @@ void MxButton::setActionStyle (bool shouldUseActionStyle)
     repaint();
 }
 
+void MxButton::setPluginStandardStyle (bool shouldUsePluginStandardStyle)
+{
+    lookAndFeel.setPluginStandardStyle (shouldUsePluginStandardStyle);
+    repaint();
+}
+
 void MxButton::setIndicatorVisible (bool shouldShowIndicator)
 {
     lookAndFeel.setIndicatorVisible (shouldShowIndicator);
@@ -114,6 +121,11 @@ void MxButton::ButtonLookAndFeel::setFaceImage (const juce::Image* image)
 void MxButton::ButtonLookAndFeel::setActionStyle (bool shouldUseActionStyle)
 {
     actionStyle = shouldUseActionStyle;
+}
+
+void MxButton::ButtonLookAndFeel::setPluginStandardStyle (bool shouldUsePluginStandardStyle)
+{
+    pluginStandardStyle = shouldUsePluginStandardStyle;
 }
 
 void MxButton::ButtonLookAndFeel::setIndicatorVisible (bool shouldShowIndicator)
@@ -175,7 +187,8 @@ void MxButton::ButtonLookAndFeel::drawButtonText (
     const auto isActive = button.getClickingTogglesState()
         ? button.getToggleState() : isButtonDown;
     g.setColour (isActive ? skin.pillActiveFg : skin.pillInactiveFg);
-    g.setFont (Fonts::label (12.0f));
+    g.setFont (Fonts::label (pluginStandardStyle
+                                 ? MxLayoutTokens::labelFontSize : 12.0f));
     g.drawFittedText (button.getButtonText(), bounds, juce::Justification::centred, 1);
 }
 

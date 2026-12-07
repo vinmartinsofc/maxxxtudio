@@ -15,6 +15,7 @@ public:
 
     void setSkin (MxSkin);
     void setActionStyle (bool);
+    void setPluginStandardStyle (bool);
     void setIndicatorVisible (bool);
     void resized() override;
 
@@ -25,6 +26,7 @@ private:
         void setSkin (MxSkin);
         void setFaceImage (const juce::Image*);
         void setActionStyle (bool);
+        void setPluginStandardStyle (bool);
         void setIndicatorVisible (bool);
         void setIndicatorGlowImage (const juce::Image*);
         void drawButtonBackground (juce::Graphics&, juce::Button&,
@@ -37,6 +39,7 @@ private:
         const juce::Image* faceImage = nullptr;
         const juce::Image* indicatorGlowImage = nullptr;
         bool actionStyle = false;
+        bool pluginStandardStyle = false;
         bool indicatorVisible = false;
     };
 

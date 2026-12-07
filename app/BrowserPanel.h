@@ -21,6 +21,7 @@ public:
     std::function<juce::String()> onAddDrumRackRequested;
     std::function<juce::String()> onAddUtilityRequested;
     std::function<juce::String()> onAddPanMasterRequested;
+    std::function<juce::String()> onAddHarmonicMasterRequested;
     std::function<juce::String()> onAddCompMasterRequested;
     std::function<juce::String()> onAddEqMasterRequested;
     std::function<juce::String()> onAddDelayMasterRequested;
@@ -94,6 +95,7 @@ private:
     NativeToolCard drumRackCard;
     NativeToolCard utilityCard;
     NativeToolCard panMasterCard;
+    NativeToolCard harmonicMasterCard;
     NativeToolCard compMasterCard;
     NativeToolCard eqMasterCard;
     NativeToolCard delayMasterCard;

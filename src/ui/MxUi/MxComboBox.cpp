@@ -1,6 +1,7 @@
 #include "MxComboBox.h"
 
 #include "Fonts.h"
+#include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
 
 namespace mx
@@ -89,7 +90,7 @@ juce::Font MxComboBox::ComboBoxLookAndFeel::getPopupMenuFont()
 
 juce::Font MxComboBox::ComboBoxLookAndFeel::getComboBoxFont (juce::ComboBox&)
 {
-    return juce::Font (Fonts::label (12.0f));
+    return juce::Font (Fonts::label (MxLayoutTokens::labelFontSize));
 }
 
 void MxComboBox::ComboBoxLookAndFeel::drawComboBox (

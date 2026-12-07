@@ -1,0 +1,58 @@
+#pragma once
+
+#include "MxLayoutTokens.h"
+#include "MxSkin.h"
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <functional>
+#include <memory>
+
+namespace mx
+{
+class MxPluginShell final : public juce::Component,
+                            private juce::ChangeListener
+{
+public:
+    MxPluginShell (juce::String title, juce::String subtitle = {},
+                   MxSizeClass sizeClass = MxSizeClass::M);
+    ~MxPluginShell() override;
+
+    void setTitle (const juce::String&);
+    void setSubtitle (const juce::String&);
+    void setSizeClass (MxSizeClass);
+    MxSizeClass getSizeClass() const noexcept { return sizeClass; }
+    static juce::Point<int> sizeForClass (MxSizeClass) noexcept;
+
+    void setDisplay (juce::Component*);
+    void setBody (juce::Component&);
+    void setFooter (juce::Component*);
+    void addExtraAction (juce::Component&);
+    void setPresetNames (const juce::StringArray&);
+    int getSelectedPresetId() const;
+    void setSkin (MxSkin);
+    juce::Rectangle<int> getBodyBounds() const noexcept;
+    juce::Rectangle<int> getDisplayBounds() const noexcept;
+
+    std::function<void (int)> onPresetChanged;
+    std::function<void()> onPreviousPresetRequested;
+    std::function<void()> onNextPresetRequested;
+    std::function<void()> onResetRequested;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    class Header;
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void layoutContent();
+
+    std::unique_ptr<Header> header;
+    juce::Component::SafePointer<juce::Component> display;
+    juce::Component::SafePointer<juce::Component> body;
+    juce::Component::SafePointer<juce::Component> footer;
+    MxSkin skin;
+    MxSizeClass sizeClass;
+    juce::Rectangle<int> bodyBounds;
+    juce::Rectangle<int> displayBounds;
+};
+}

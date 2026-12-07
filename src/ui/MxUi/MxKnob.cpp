@@ -76,9 +76,25 @@ juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
                 const juce::String& parameterId, const juce::String& label,
                 KnobSize knobSize, ValueFormat format)
-    : size (knobSize),
+    : MxKnob (state, parameterId, label, diameterFor (knobSize), format, false)
+{
+}
+
+MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
+                const juce::String& parameterId, const juce::String& label,
+                MxPluginKnobSize knobSize, ValueFormat format)
+    : MxKnob (state, parameterId, label, MxLayoutTokens::knobDiameter (knobSize),
+              format, true)
+{
+}
+
+MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
+                const juce::String& parameterId, const juce::String& label,
+                int knobDiameter, ValueFormat format, bool useStandardPluginStyle)
+    : diameter (juce::jmax (1, knobDiameter)),
+      standardPluginStyle (useStandardPluginStyle),
       valueFormat (format),
-    skin (MxSkin::current (diameterFor (knobSize), diameterFor (knobSize)))
+      skin (MxSkin::current (diameter, diameter))
 {
     setName (parameterId);
     slider.setName (parameterId);
@@ -96,13 +112,17 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
     addAndMakeVisible (slider);
 
     labelField.setText (label.toUpperCase(), juce::dontSendNotification);
-    labelField.setFont (Fonts::label (11.0f));
-    labelField.setColour (juce::Label::textColourId, skin.textSecondary.withAlpha (0.7f));
+    labelField.setFont (Fonts::label (MxLayoutTokens::labelFontSize));
+    labelField.setColour (juce::Label::textColourId, standardPluginStyle
+        ? skin.textSecondary.interpolatedWith (skin.textPrimary, 0.20f)
+        : skin.textSecondary.withAlpha (0.7f));
     labelField.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (labelField);
 
     valueField.setName (parameterId + "_value");
-    valueField.setFont (Fonts::mono (11.0f));
+    valueField.setFont (Fonts::mono (standardPluginStyle
+                                         ? MxLayoutTokens::valueFontSize
+                                         : 11.0f));
     valueField.setColour (juce::Label::textColourId, skin.textPrimary.withAlpha (0.85f));
     valueField.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (valueField);
@@ -122,8 +142,9 @@ MxKnob::~MxKnob()
 void MxKnob::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
-    labelField.setColour (juce::Label::textColourId, labelBelowKnob
-        ? skin.textPrimary : skin.textSecondary.withAlpha (0.7f));
+    labelField.setColour (juce::Label::textColourId, standardPluginStyle
+        ? skin.textSecondary.interpolatedWith (skin.textPrimary, 0.20f)
+        : (labelBelowKnob ? skin.textPrimary : skin.textSecondary.withAlpha (0.7f)));
     valueField.setColour (juce::Label::textColourId, labelBelowKnob
         ? skin.textSecondary : skin.textPrimary.withAlpha (0.85f));
     rebuildShadowCache();
@@ -140,7 +161,6 @@ void MxKnob::setLabelBelowKnob (bool shouldPlaceBelow)
 
 void MxKnob::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    const auto diameter = diameterFor (size);
     setSkin (MxSkin::current (diameter, diameter, getDesktopScaleFactor()));
 }
 
@@ -154,6 +174,19 @@ int MxKnob::diameterFor (KnobSize knobSize) noexcept
     }
 
     return 80;
+}
+
+int MxKnob::getPreferredHeight() const noexcept
+{
+    const auto knobExtent = juce::roundToInt (
+        static_cast<float> (diameter) * (standardPluginStyle
+                                             ? MxLayoutTokens::pluginKnobVisualScale
+                                             : 1.22f));
+    if (standardPluginStyle)
+        return MxLayoutTokens::pluginKnobLabelHeight + knobExtent
+             + MxLayoutTokens::pluginKnobValueHeight;
+
+    return knobExtent + 36;
 }
 
 juce::String MxKnob::formatValue (float value, ValueFormat format)
@@ -188,8 +221,8 @@ void MxKnob::refreshValue()
 
 void MxKnob::paint (juce::Graphics& g)
 {
-    const auto diameter = static_cast<float> (diameterFor (size));
-    const auto radius = diameter * 0.5f;
+    const auto knobRadius = static_cast<float> (diameter) * 0.5f;
+    const auto radius = knobRadius;
     const auto centre = slider.getBounds().toFloat().getCentre();
     drawKnob (g, centre, radius);
 }
@@ -274,19 +307,27 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
 
 void MxKnob::resized()
 {
-    const auto diameter = static_cast<float> (diameterFor (size));
-    const auto knobExtent = juce::roundToInt (diameter * 1.22f);
+    const auto knobExtent = juce::roundToInt (static_cast<float> (diameter)
+        * (standardPluginStyle ? MxLayoutTokens::pluginKnobVisualScale : 1.22f));
+    const auto labelHeight = standardPluginStyle
+        ? MxLayoutTokens::pluginKnobLabelHeight : 18;
+    const auto valueHeight = standardPluginStyle
+        ? MxLayoutTokens::pluginKnobValueHeight : 17;
+    const auto labelGap = standardPluginStyle ? 0 : 1;
     if (labelBelowKnob)
     {
         slider.setBounds ((getWidth() - knobExtent) / 2, 0, knobExtent, knobExtent);
-        labelField.setBounds (0, knobExtent + 1, getWidth(), 18);
-        valueField.setBounds (0, knobExtent + 19, getWidth(), 17);
+        labelField.setBounds (0, knobExtent + labelGap, getWidth(), labelHeight);
+        valueField.setBounds (0, knobExtent + labelGap + labelHeight,
+                              getWidth(), valueHeight);
     }
     else
     {
-        labelField.setBounds (0, 0, getWidth(), 18);
-        slider.setBounds ((getWidth() - knobExtent) / 2, 19, knobExtent, knobExtent);
-        valueField.setBounds (0, 20 + knobExtent, getWidth(), 17);
+        labelField.setBounds (0, 0, getWidth(), labelHeight);
+        slider.setBounds ((getWidth() - knobExtent) / 2, labelHeight + labelGap,
+                          knobExtent, knobExtent);
+        valueField.setBounds (0, labelHeight + labelGap + knobExtent,
+                              getWidth(), valueHeight);
     }
     rebuildShadowCache();
     rebuildValueArcGlowCache();
@@ -294,7 +335,7 @@ void MxKnob::resized()
 
 void MxKnob::rebuildShadowCache()
 {
-    const auto radius = static_cast<float> (diameterFor (size)) * 0.5f;
+    const auto radius = static_cast<float> (diameter) * 0.5f;
     const auto blur = juce::jmax (1.0f, radius * 0.12f);
     const auto offset = radius * 0.04f;
     const auto padding = std::ceil (blur + offset + 2.0f);
@@ -333,7 +374,7 @@ void MxKnob::rebuildValueArcGlowCache()
     const auto proportionStep = detail::quantizedKnobProportionStep (static_cast<float> (
         slider.valueToProportionOfLength (slider.getValue())));
     const auto newCacheKey = ValueArcGlowCacheKey {
-        proportionStep, size, scale, pixelWidth, pixelHeight, skin.accentGlow.getARGB()
+        proportionStep, diameter, scale, pixelWidth, pixelHeight, skin.accentGlow.getARGB()
     };
     valueArcGlowBounds = cacheBounds;
     if (valueArcGlowCache.isValid() && valueArcGlowCacheKey == newCacheKey)
@@ -347,7 +388,7 @@ void MxKnob::rebuildValueArcGlowCache()
     const auto proportion = proportionForStep (proportionStep);
     const juce::Point<float> centre (cachePadding + bounds.getWidth() * 0.5f,
                                      cachePadding + bounds.getHeight() * 0.5f);
-    const auto radius = static_cast<float> (diameterFor (size)) * 0.5f;
+    const auto radius = static_cast<float> (diameter) * 0.5f;
     const auto drawGlow = [&] (const juce::Path& path, float coreWidth)
     {
         const auto drawGlowStroke = [&] (float width, float alpha)

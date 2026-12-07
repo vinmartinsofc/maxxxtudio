@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MxLayoutTokens.h"
 #include "MxSkin.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -40,11 +41,16 @@ class MxKnob final : public juce::Component,
 public:
     MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
             const juce::String& label, KnobSize, ValueFormat = ValueFormat::number);
+    MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
+            const juce::String& label, MxPluginKnobSize,
+            ValueFormat = ValueFormat::number);
     ~MxKnob() override;
 
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
     juce::Slider& getSlider() noexcept { return slider; }
+    int getDiameter() const noexcept { return diameter; }
+    int getPreferredHeight() const noexcept;
     static int diameterFor (KnobSize) noexcept;
 
     void paint (juce::Graphics&) override;
@@ -54,7 +60,7 @@ private:
     struct ValueArcGlowCacheKey
     {
         int proportionStep = -1;
-        KnobSize size = KnobSize::M;
+        int size = 0;
         float scaleFactor = -1.0f;
         int pixelWidth = 0;
         int pixelHeight = 0;
@@ -63,6 +69,8 @@ private:
         bool operator== (const ValueArcGlowCacheKey&) const = default;
     };
 
+    MxKnob (juce::AudioProcessorValueTreeState&, const juce::String&, const juce::String&,
+            int diameter, ValueFormat, bool standardPluginStyle);
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     class RotaryLookAndFeel final : public juce::LookAndFeel_V4
     {
@@ -77,7 +85,8 @@ private:
     void rebuildValueArcGlowCache();
     void drawKnob (juce::Graphics&, juce::Point<float>, float);
 
-    KnobSize size;
+    int diameter;
+    bool standardPluginStyle = false;
     ValueFormat valueFormat;
     bool labelBelowKnob = false;
     MxSkin skin;

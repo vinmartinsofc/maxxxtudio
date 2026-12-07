@@ -45,10 +45,6 @@ void MxMeter::setStereoLevels (float left, float right)
     const auto currentLeftActive = activeSegmentCount (leftValue);
     const auto currentRightActive = activeSegmentCount (rightValue);
 
-    if (currentLeftActive != previousLeftActive
-        || currentRightActive != previousRightActive)
-        rebuildGlowCache();
-
     for (int index = 0; index < segmentCount; ++index)
     {
         if ((index < previousLeftActive) != (index < currentLeftActive))
@@ -141,15 +137,14 @@ void MxMeter::paint (juce::Graphics& g)
             g.drawText ("R", rightBar.getX(), area.getY(), rightBar.getWidth(), 9,
                         juce::Justification::centred);
         }
-        if (glowCache.isValid())
-            g.drawImageAt (glowCache, 0, 0);
+        drawActiveGlow (g, false, activeSegmentCount (leftValue));
+        drawActiveGlow (g, true, activeSegmentCount (rightValue));
         drawChannel (false, leftValue);
         drawChannel (true, rightValue);
     }
     else
     {
-        if (glowCache.isValid())
-            g.drawImageAt (glowCache, 0, 0);
+        drawActiveGlow (g, false, activeSegmentCount (leftValue));
         drawChannel (false, leftValue);
     }
 }
@@ -202,35 +197,57 @@ juce::Colour MxMeter::segmentColour (int index) const noexcept
 
 void MxMeter::rebuildGlowCache()
 {
-    const auto bounds = getLocalBounds();
-    if (bounds.isEmpty())
-    {
-        glowCache = {};
-        return;
-    }
-
     const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
-    const auto pixelWidth = juce::jmax (1, juce::roundToInt (bounds.getWidth() * scale));
-    const auto pixelHeight = juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale));
-    glowCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
-    juce::Graphics g (glowCache);
-    g.addTransform (juce::AffineTransform::scale (scale));
-
-    const auto drawChannelGlow = [&] (bool rightChannel, float value)
+    const auto buildChannelGlow = [&] (bool rightChannel)
     {
-        const auto active = activeSegmentCount (value);
-        for (int index = 0; index < active; ++index)
+        std::vector<SegmentGlow> caches;
+        caches.reserve (static_cast<std::size_t> (segmentCount));
+        for (int index = 0; index < segmentCount; ++index)
         {
             const auto segment = segmentBounds (rightChannel, index).toFloat();
+            const auto glowBounds = segment.expanded (4.0f);
+            if (glowBounds.isEmpty())
+            {
+                caches.push_back ({});
+                continue;
+            }
+
+            const auto pixelWidth = juce::jmax (
+                1, juce::roundToInt (glowBounds.getWidth() * scale));
+            const auto pixelHeight = juce::jmax (
+                1, juce::roundToInt (glowBounds.getHeight() * scale));
+            SegmentGlow cache;
+            cache.image = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
+            cache.bounds = glowBounds;
+            juce::Graphics graphics (cache.image);
+            graphics.addTransform (juce::AffineTransform::scale (scale));
             juce::Path shape;
-            shape.addRectangle (segment);
+            shape.addRectangle (segment.translated (-glowBounds.getX(), -glowBounds.getY()));
             juce::DropShadow (segmentColour (index).withAlpha (0.38f), 4, { 0, 0 })
-                .drawForPath (g, shape);
+                .drawForPath (graphics, shape);
+            caches.push_back (std::move (cache));
         }
+
+        return caches;
     };
 
-    drawChannelGlow (false, leftValue);
+    leftGlowCaches = buildChannelGlow (false);
     if (mode == Mode::stereo)
-        drawChannelGlow (true, rightValue);
+        rightGlowCaches = buildChannelGlow (true);
+    else
+        rightGlowCaches.clear();
+}
+
+void MxMeter::drawActiveGlow (juce::Graphics& graphics, bool rightChannel,
+                              int activeCount) const
+{
+    const auto& caches = rightChannel ? rightGlowCaches : leftGlowCaches;
+    const auto limit = juce::jmin (activeCount, static_cast<int> (caches.size()));
+    for (int index = 0; index < limit; ++index)
+    {
+        const auto& cache = caches[static_cast<std::size_t> (index)];
+        if (cache.image.isValid())
+            graphics.drawImage (cache.image, cache.bounds);
+    }
 }
 }

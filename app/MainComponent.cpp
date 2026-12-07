@@ -1230,6 +1230,53 @@ private:
     std::function<void (int)> onScroll;
 };
 
+class ScaledPluginEditorContent final : public juce::Component,
+                                        private juce::ComponentListener
+{
+public:
+    explicit ScaledPluginEditorContent (std::unique_ptr<juce::AudioProcessorEditor> editorIn)
+        : editor (std::move (editorIn))
+    {
+        constexpr int maximumWidth = 820;
+        constexpr int maximumHeight = 500;
+        const auto originalWidth = std::max (1, editor->getWidth());
+        const auto originalHeight = std::max (1, editor->getHeight());
+        scale = std::min ({ 1.0f,
+                            static_cast<float> (maximumWidth) / static_cast<float> (originalWidth),
+                            static_cast<float> (maximumHeight) / static_cast<float> (originalHeight) });
+        editor->setTransform (juce::AffineTransform::scale (scale));
+        editor->addComponentListener (this);
+        addAndMakeVisible (*editor);
+        updateScaledSize();
+    }
+
+    ~ScaledPluginEditorContent() override
+    {
+        editor->removeComponentListener (this);
+    }
+
+    void resized() override
+    {
+        editor->setTopLeftPosition (0, 0);
+    }
+
+private:
+    void componentMovedOrResized (juce::Component& component, bool, bool wasResized) override
+    {
+        if (&component == editor.get() && wasResized)
+            updateScaledSize();
+    }
+
+    void updateScaledSize()
+    {
+        setSize (std::max (1, juce::roundToInt (editor->getWidth() * scale)),
+                 std::max (1, juce::roundToInt (editor->getHeight() * scale)));
+    }
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor;
+    float scale = 1.0f;
+};
+
 struct MainComponent::PluginHistoryRestore
 {
     std::vector<PluginState> plugins;
@@ -1297,20 +1344,21 @@ public:
         const int verticalMargin = std::min (16, std::max (0, (displayUserArea.getHeight() - 1) / 2));
         const auto available = displayUserArea.reduced (horizontalMargin, verticalMargin);
 
-        const bool needsViewport = editor->getWidth() > available.getWidth()
-                                || editor->getHeight() > available.getHeight();
+        auto editorContent = std::make_unique<ScaledPluginEditorContent> (std::move (editor));
+        const bool needsViewport = editorContent->getWidth() > available.getWidth()
+                                || editorContent->getHeight() > available.getHeight();
         if (needsViewport)
         {
             auto viewport = std::make_unique<juce::Viewport>();
             viewport->setScrollBarsShown (true, true);
-            viewport->setSize (std::min (editor->getWidth(), available.getWidth()),
-                               std::min (editor->getHeight(), available.getHeight()));
-            viewport->setViewedComponent (editor.release(), true);
+            viewport->setSize (std::min (editorContent->getWidth(), available.getWidth()),
+                               std::min (editorContent->getHeight(), available.getHeight()));
+            viewport->setViewedComponent (editorContent.release(), true);
             setContentOwned (viewport.release(), true);
         }
         else
         {
-            setContentOwned (editor.release(), true);
+            setContentOwned (editorContent.release(), true);
         }
 
         const auto placeWindow = [this, &displayUserArea, horizontalScrollOffset,
@@ -2663,6 +2711,11 @@ MainComponent::MainComponent (
     browser.onAddPanMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::panMasterPluginIdentifier);
+    };
+    browser.onAddHarmonicMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (
+            project.selectedTrackId, AudioEngine::harmonicMasterPluginIdentifier);
     };
     browser.onAddCompMasterRequested = [this]
     {
@@ -7458,7 +7511,9 @@ juce::String MainComponent::addNativeEffectToTrack (
     if (track->frozen)
         return theme::ui ("Unfreeze the track before editing devices.");
 
-    const juce::String effectName = identifier == AudioEngine::panMasterPluginIdentifier ? "Pan Master"
+    const juce::String effectName = identifier == AudioEngine::harmonicMasterPluginIdentifier
+        ? "Harmonic Master"
+        : identifier == AudioEngine::panMasterPluginIdentifier ? "Pan Master"
         : identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
         : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"

@@ -337,6 +337,7 @@ public:
     static constexpr const char* utilityPluginIdentifier = "MaXXXtudio.Utility";
     static constexpr const char* autoPanPluginIdentifier = "MaXXXtudio.AutoPan";
     static constexpr const char* panMasterPluginIdentifier = "MaXXXtudio.PanMaster";
+    static constexpr const char* harmonicMasterPluginIdentifier = "MaXXXtudio.HarmonicMaster";
     static constexpr const char* compMasterPluginIdentifier = "MaXXXtudio.CompMaster";
     static constexpr const char* eqMasterPluginIdentifier = "MaXXXtudio.EqMaster";
     static constexpr const char* delayMasterPluginIdentifier = "MaXXXtudio.DelayMaster";
@@ -346,6 +347,7 @@ public:
     {
         return identifier == utilityPluginIdentifier
             || identifier == panMasterPluginIdentifier
+            || identifier == harmonicMasterPluginIdentifier
             || identifier == compMasterPluginIdentifier
             || identifier == eqMasterPluginIdentifier
             || identifier == delayMasterPluginIdentifier
