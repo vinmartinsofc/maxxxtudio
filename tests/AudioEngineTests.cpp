@@ -5,6 +5,7 @@
 #include "DrumRackProcessor.h"
 #include "NativeEffectProcessors.h"
 #include "NativePluginUi.h"
+#include "PluginInterfaceThemeSettings.h"
 #include "ReferenceMasterWindow.h"
 #include "RemotePluginProcessor.h"
 #include "Theme.h"
@@ -14,6 +15,42 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+
+TEST_CASE ("Plugin interface theme preference persists and migrates", "[theme]")
+{
+    juce::PropertiesFile::Options options;
+    options.applicationName = "MaXXXtudioPluginTheme-" + juce::Uuid().toString();
+    options.filenameSuffix = ".xml";
+    options.folderName = "MaXXXtudioPluginThemeTests";
+    options.osxLibrarySubFolder = "Application Support";
+    options.storageFormat = juce::PropertiesFile::storeAsXML;
+    juce::File settingsFile;
+
+    {
+        juce::PropertiesFile settings (options);
+        settingsFile = settings.getFile();
+        CHECK (pluginInterfaceThemeSettings::load (
+            &settings, theme::ThemeColors::Variant::neutralStudioGraphite)
+            == mx::MxTheme::PluginVariant::dark);
+        CHECK (pluginInterfaceThemeSettings::save (
+            &settings, mx::MxTheme::PluginVariant::silver));
+    }
+
+    {
+        juce::PropertiesFile settings (options);
+        CHECK (pluginInterfaceThemeSettings::load (
+            &settings, theme::ThemeColors::Variant::neutralStudioGraphite)
+            == mx::MxTheme::PluginVariant::silver);
+    }
+
+    CHECK (pluginInterfaceThemeSettings::load (
+        nullptr, theme::ThemeColors::Variant::silver)
+        == mx::MxTheme::PluginVariant::silver);
+    CHECK (pluginInterfaceThemeSettings::load (
+        nullptr, theme::ThemeColors::Variant::neutralStudioGraphite)
+        == mx::MxTheme::PluginVariant::dark);
+    settingsFile.deleteFile();
+}
 
 namespace
 {

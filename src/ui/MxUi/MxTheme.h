@@ -20,6 +20,34 @@ struct MxTheme final
         darkTitaniumAsh = darkTitaniumWarmAsh
     };
 
+    enum class PluginVariant
+    {
+        dark,
+        silver
+    };
+
+    inline static PluginVariant activePluginVariant = PluginVariant::dark;
+
+    static int pluginVariantIndex (PluginVariant variant)
+    {
+        return variant == PluginVariant::silver ? 1 : 0;
+    }
+
+    static PluginVariant pluginVariantFromIndex (int index)
+    {
+        return index == 1 ? PluginVariant::silver : PluginVariant::dark;
+    }
+
+    static const char* pluginVariantName (PluginVariant variant)
+    {
+        return variant == PluginVariant::silver ? "Silver" : "Dark";
+    }
+
+    static void setPluginVariant (PluginVariant variant)
+    {
+        activePluginVariant = pluginVariantFromIndex (pluginVariantIndex (variant));
+    }
+
     struct Palette
     {
         juce::Colour bg_canvas;

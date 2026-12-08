@@ -91,6 +91,8 @@ struct MxSkin
 
     static MxSkin current (int imageWidth = 256, int imageHeight = 256,
                            float scaleFactor = 1.0f);
+    static MxSkin currentAppTheme (int imageWidth = 256, int imageHeight = 256,
+                                   float scaleFactor = 1.0f);
 };
 
 inline juce::ColourGradient meterFillGradient (

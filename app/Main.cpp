@@ -7,6 +7,7 @@
 #include "Fonts.h"
 #include "Icons.h"
 #include "MainComponent.h"
+#include "PluginInterfaceThemeSettings.h"
 #include "Theme.h"
 #include "ThemeKnobSlider.h"
 #include "WindowPlacement.h"
@@ -161,6 +162,9 @@ private:
                 ? userSettings->getIntValue ("themeVariant", 0) : 0;
             theme::ThemeColors::setVariant (
                 theme::ThemeColors::variantFromIndex (themeIndex));
+            mx::MxTheme::setPluginVariant (
+                pluginInterfaceThemeSettings::load (
+                    userSettings, theme::ThemeColors::activeVariant));
             auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
                 juce::LookAndFeel::getDefaultLookAndFeel());
             defaultLookAndFeel.refreshThemeColors();
@@ -187,6 +191,12 @@ private:
                     setColour (juce::DocumentWindow::textColourId,
                                theme::ThemeColors::text_primary);
                     repaint();
+                },
+                [this] (mx::MxTheme::PluginVariant variant)
+                {
+                    if (! pluginInterfaceThemeSettings::save (userSettings, variant))
+                        juce::Logger::writeToLog (
+                            "Failed to save the plugin interface theme preference.");
                 });
             setContentOwned (mainComponent, true);
             mainComponent->setMainWindow (this);

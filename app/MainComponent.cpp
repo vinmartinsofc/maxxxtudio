@@ -1534,8 +1534,10 @@ struct MainComponent::RecordingSession
 };
 
 MainComponent::MainComponent (
-    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChangedToUse)
-    : onThemeVariantChanged (std::move (onThemeVariantChangedToUse))
+    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChangedToUse,
+    std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChangedToUse)
+    : onThemeVariantChanged (std::move (onThemeVariantChangedToUse)),
+      onPluginThemeChanged (std::move (onPluginThemeChangedToUse))
 {
     tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 450);
     tooltipWindow->setOpaque (false);
@@ -5966,6 +5968,10 @@ void MainComponent::showOptionsWindow()
             [this] (theme::ThemeColors::Variant variant)
             {
                 applyThemeVariant (variant);
+            },
+            [this] (mx::MxTheme::PluginVariant variant)
+            {
+                applyPluginThemeVariant (variant);
             });
     }
 
@@ -5995,18 +6001,20 @@ void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)
     themeBackground.refresh();
     if (tooltipWindow != nullptr)
         theme::refreshComponentColors (*tooltipWindow, previous, current);
-    for (auto& [windowId, pluginWindow] : windows)
-    {
-        juce::ignoreUnused (windowId);
-        if (pluginWindow != nullptr)
-            theme::refreshComponentColors (*pluginWindow, previous, current);
-    }
     if (referenceMasterWindow != nullptr)
         theme::refreshComponentColors (*referenceMasterWindow, previous, current);
     if (grooveBrowserWindow != nullptr)
         theme::refreshComponentColors (*grooveBrowserWindow, previous, current);
     if (optionsWindow != nullptr)
         theme::refreshComponentColors (*optionsWindow, previous, current);
+}
+
+void MainComponent::applyPluginThemeVariant (mx::MxTheme::PluginVariant variant)
+{
+    mx::MxTheme::setPluginVariant (variant);
+    mx::MxSkinManager::getInstance().notifyThemeChanged();
+    if (onPluginThemeChanged)
+        onPluginThemeChanged (variant);
 }
 
 void MainComponent::chooseWavExportFile()

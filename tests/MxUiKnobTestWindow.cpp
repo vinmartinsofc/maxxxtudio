@@ -607,10 +607,16 @@ public:
         }
 
         if (commandLine.contains ("--silver"))
+        {
             theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
+        }
         else if (commandLine.contains ("--dark"))
+        {
             theme::ThemeColors::setVariant (
                 theme::ThemeColors::Variant::neutralStudioGraphite);
+            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+        }
 
         mainWindow = std::make_unique<MainWindow>();
     }

@@ -20,7 +20,7 @@ constexpr double peakHoldDurationMs = 1500.0;
 StereoLevelMeter::StereoLevelMeter (Density meterDensity, bool scaleVisible,
                                     Orientation meterOrientation)
     : density (meterDensity), showScale (scaleVisible), orientation (meterOrientation),
-      skin (mx::MxSkin::current())
+      skin (mx::MxSkin::currentAppTheme())
 {
     setInterceptsMouseClicks (true, false);
     lastTickMs = juce::Time::getMillisecondCounterHiRes();
@@ -65,9 +65,9 @@ void StereoLevelMeter::setInputLabelVisible (bool visible)
 
 void StereoLevelMeter::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    skin = mx::MxSkin::current (juce::jmax (1, getWidth()),
-                                juce::jmax (1, getHeight()),
-                                getDesktopScaleFactor());
+    skin = mx::MxSkin::currentAppTheme (juce::jmax (1, getWidth()),
+                                        juce::jmax (1, getHeight()),
+                                        getDesktopScaleFactor());
     repaint();
 }
 

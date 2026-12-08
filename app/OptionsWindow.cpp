@@ -299,15 +299,17 @@ class AppearancePreferencesPage final : public juce::Component
 {
 public:
     explicit AppearancePreferencesPage (
-        std::function<void (theme::ThemeColors::Variant)> onChanged)
-        : changed (std::move (onChanged))
+        std::function<void (theme::ThemeColors::Variant)> onThemeChanged,
+        std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
+        : themeChanged (std::move (onThemeChanged)),
+          pluginThemeChanged (std::move (onPluginThemeChanged))
     {
         title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
         title.setColour (juce::Label::textColourId, theme::text());
         title.setText ("Appearance", juce::dontSendNotification);
         addAndMakeVisible (title);
 
-        description.setText ("Choose the accent palette used by plugin interfaces and MxUi.",
+        description.setText ("Choose the application colors and the separate plugin interface style.",
                              juce::dontSendNotification);
         description.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (description);
@@ -315,14 +317,15 @@ public:
         for (int index = 0; index < static_cast<int> (theme::ThemeColors::palettes.size()); ++index)
         {
             const auto variant = theme::ThemeColors::variantFromIndex (index);
-            variants.addItem (theme::ui (theme::ThemeColors::variantName (variant)), index + 1);
+            appThemeVariants.addItem (
+                theme::ui (theme::ThemeColors::variantName (variant)), index + 1);
         }
-        variants.setSelectedId (theme::ThemeColors::variantIndex (
+        appThemeVariants.setSelectedId (theme::ThemeColors::variantIndex (
             theme::ThemeColors::activeVariant) + 1, juce::dontSendNotification);
-        variants.onChange = [this]
+        appThemeVariants.onChange = [this]
         {
-            const int selectedId = variants.getSelectedId();
-            if (selectedId <= 0 || ! changed)
+            const int selectedId = appThemeVariants.getSelectedId();
+            if (selectedId <= 0 || ! themeChanged)
                 return;
 
             const auto variant = theme::ThemeColors::variantFromIndex (selectedId - 1);
@@ -330,7 +333,7 @@ public:
                 return;
 
             const auto previous = theme::ThemeColors::activePalette();
-            changed (variant);
+            themeChanged (variant);
             if (auto* tabs = findParentComponentOfClass<juce::TabbedComponent>())
                 for (int index = 0; index < tabs->getNumTabs(); ++index)
                     tabs->setTabBackgroundColour (index, theme::ThemeColors::bg_panel);
@@ -338,11 +341,36 @@ public:
                 theme::refreshComponentColors (*topLevel, previous,
                                                theme::ThemeColors::activePalette());
         };
-        addAndMakeVisible (variants);
+        addAndMakeVisible (appThemeVariants);
 
-        themeLabel.setText ("Color theme", juce::dontSendNotification);
-        themeLabel.setColour (juce::Label::textColourId, theme::textDim());
-        addAndMakeVisible (themeLabel);
+        colorThemeLabel.setText ("Color theme", juce::dontSendNotification);
+        colorThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
+        addAndMakeVisible (colorThemeLabel);
+
+        for (int index = 0; index < 2; ++index)
+        {
+            const auto variant = mx::MxTheme::pluginVariantFromIndex (index);
+            pluginThemeVariants.addItem (
+                theme::ui (mx::MxTheme::pluginVariantName (variant)), index + 1);
+        }
+        pluginThemeVariants.setSelectedId (
+            mx::MxTheme::pluginVariantIndex (mx::MxTheme::activePluginVariant) + 1,
+            juce::dontSendNotification);
+        pluginThemeVariants.onChange = [this]
+        {
+            const int selectedId = pluginThemeVariants.getSelectedId();
+            if (selectedId <= 0 || ! pluginThemeChanged)
+                return;
+
+            const auto variant = mx::MxTheme::pluginVariantFromIndex (selectedId - 1);
+            if (variant != mx::MxTheme::activePluginVariant)
+                pluginThemeChanged (variant);
+        };
+        addAndMakeVisible (pluginThemeVariants);
+
+        pluginThemeLabel.setText ("Plugin interface", juce::dontSendNotification);
+        pluginThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
+        addAndMakeVisible (pluginThemeLabel);
 
     }
 
@@ -352,14 +380,18 @@ public:
         title.setBounds (area.removeFromTop (28));
         description.setBounds (area.removeFromTop (32));
         area.removeFromTop (10);
-        themeLabel.setBounds (area.removeFromTop (18));
-        variants.setBounds (area.removeFromTop (30).removeFromLeft (300));
+        colorThemeLabel.setBounds (area.removeFromTop (18));
+        appThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
+        area.removeFromTop (12);
+        pluginThemeLabel.setBounds (area.removeFromTop (18));
+        pluginThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
     }
 
 private:
-    std::function<void (theme::ThemeColors::Variant)> changed;
-    juce::Label title, description, themeLabel;
-    juce::ComboBox variants;
+    std::function<void (theme::ThemeColors::Variant)> themeChanged;
+    std::function<void (mx::MxTheme::PluginVariant)> pluginThemeChanged;
+    juce::Label title, description, colorThemeLabel, pluginThemeLabel;
+    juce::ComboBox appThemeVariants, pluginThemeVariants;
 };
 
 class OptionsTabs final : public juce::TabbedComponent
@@ -377,7 +409,8 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               bool createEdgeFades,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
-                              std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged)
+                              std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
+                              std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
 {
@@ -388,7 +421,8 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
     tabs->addTab (theme::ui ("Appearance"), theme::panel(),
-                  new AppearancePreferencesPage (std::move (onThemeVariantChanged)), true);
+                  new AppearancePreferencesPage (std::move (onThemeVariantChanged),
+                                                 std::move (onPluginThemeChanged)), true);
     tabs->setColour (juce::TabbedComponent::outlineColourId,
                      theme::ThemeColors::transparent);
 

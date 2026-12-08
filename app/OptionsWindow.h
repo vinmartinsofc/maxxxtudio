@@ -11,7 +11,8 @@ public:
     OptionsWindow (juce::AudioDeviceManager&, PluginScanner&, bool createEdgeFades,
                    std::function<void (bool)> onCreateEdgeFadesChanged,
                    std::function<std::pair<float, float>()> audioInputLevelProvider,
-                   std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged);
+                   std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
+                   std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged);
 
     void closeButtonPressed() override;
 };

@@ -328,6 +328,10 @@ private:
     void setThemeVariant (theme::ThemeColors::Variant variant)
     {
         theme::ThemeColors::setVariant (variant);
+        mx::MxTheme::setPluginVariant (
+            variant == theme::ThemeColors::Variant::silver
+                ? mx::MxTheme::PluginVariant::silver
+                : mx::MxTheme::PluginVariant::dark);
         mx::MxSkinManager::getInstance().notifyThemeChanged();
         darkTheme.setToggleState (
             variant == theme::ThemeColors::Variant::neutralStudioGraphite,

@@ -5,9 +5,23 @@
 
 namespace mx
 {
+namespace
+{
+MxSkin makeSkin (MxTheme::Variant, int, int, float);
+}
+
 MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
 {
-    const auto variant = theme::ThemeColors::activeVariant;
+    const auto variant = MxTheme::activePluginVariant == MxTheme::PluginVariant::silver
+        ? MxTheme::Variant::silver : MxTheme::Variant::neutralStudioGraphite;
+    return makeSkin (variant, imageWidth, imageHeight, scaleFactor);
+}
+
+namespace
+{
+MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
+                 float scaleFactor)
+{
     const auto& palette = MxTheme::paletteFor (variant);
     const auto& silverKnobPalette = MxTheme::paletteFor (MxTheme::Variant::silver);
     const auto isWarm = variant == MxTheme::Variant::darkTitaniumWarmAsh;
@@ -112,5 +126,12 @@ MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
     skin.shadowColour = palette.shadow.isTransparent()
         ? palette.bg_canvas.withAlpha (0.35f) : palette.shadow.withAlpha (0.25f);
     return skin;
+}
+}
+
+MxSkin MxSkin::currentAppTheme (int imageWidth, int imageHeight, float scaleFactor)
+{
+    return makeSkin (theme::ThemeColors::activeVariant, imageWidth, imageHeight,
+                     scaleFactor);
 }
 }

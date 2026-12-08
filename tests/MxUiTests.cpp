@@ -6,6 +6,7 @@
 #include "MxMetalPlate.h"
 #include "MxPanel.h"
 #include "MxSkin.h"
+#include "MxSkinManager.h"
 #include "MxTheme.h"
 #include "MxValueField.h"
 #include "Theme.h"
@@ -149,14 +150,16 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     CHECK (silver.meter_well.getBrightness() < silver.bg_panel.getBrightness());
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
+    const auto originalPluginVariant = mx::MxTheme::activePluginVariant;
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto graphiteSkin = mx::MxSkin::current();
     CHECK (graphiteSkin.panelTint.getAlpha() == 0);
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-    const auto warmSkin = mx::MxSkin::current();
+    const auto warmSkin = mx::MxSkin::currentAppTheme();
     CHECK (warmSkin.panelTint == mx::MxTheme::warmTint (warmAsh));
     CHECK (warmSkin.capTint == mx::MxTheme::warmTint (warmAsh));
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     const auto silverSkin = mx::MxSkin::current();
     CHECK (silverSkin.windowBackground == silver.bg_canvas);
     CHECK (silverSkin.isSilver);
@@ -179,6 +182,53 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
            < silverSkin.textSecondary.getBrightness());
     CHECK (silverSkin.inactiveTabText() != silverSkin.pillActiveFg);
     theme::ThemeColors::setVariant (originalVariant);
+    mx::MxTheme::setPluginVariant (originalPluginVariant);
+}
+
+TEST_CASE ("Plugin interface theme selection is persisted independently", "[mx-ui]")
+{
+    for (const auto variant : { mx::MxTheme::PluginVariant::dark,
+                                mx::MxTheme::PluginVariant::silver })
+    {
+        const auto storedIndex = mx::MxTheme::pluginVariantIndex (variant);
+        CHECK (mx::MxTheme::pluginVariantFromIndex (storedIndex) == variant);
+    }
+
+    CHECK (mx::MxTheme::pluginVariantFromIndex (-1)
+           == mx::MxTheme::PluginVariant::dark);
+    CHECK (mx::MxTheme::pluginVariantFromIndex (2)
+           == mx::MxTheme::PluginVariant::dark);
+}
+
+TEST_CASE ("Open MxUi controls follow plugin theme, not app color theme", "[mx-ui]")
+{
+    const auto originalAppVariant = theme::ThemeColors::activeVariant;
+    const auto originalPluginVariant = mx::MxTheme::activePluginVariant;
+    auto& messageManager = *juce::MessageManager::getInstance();
+    juce::ignoreUnused (messageManager);
+
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    mx::MxValueField field ("LIVE THEME");
+    field.setSize (140, 28);
+    const auto darkText = field.findColour (juce::Label::textColourId);
+    CHECK_FALSE (mx::MxSkin::current().isSilver);
+    CHECK (mx::MxSkin::currentAppTheme().isSilver);
+
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
+    mx::MxSkinManager::getInstance().notifyThemeChanged();
+    const auto silverText = field.findColour (juce::Label::textColourId);
+    CHECK (silverText != darkText);
+    CHECK (mx::MxSkin::current().isSilver);
+
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+    mx::MxSkinManager::getInstance().notifyThemeChanged();
+    CHECK (field.findColour (juce::Label::textColourId) == silverText);
+    CHECK (mx::MxSkin::current().isSilver);
+
+    theme::ThemeColors::setVariant (originalAppVariant);
+    mx::MxTheme::setPluginVariant (originalPluginVariant);
+    mx::MxSkinManager::getInstance().notifyThemeChanged();
 }
 
 TEST_CASE ("MxValueField transparent labels have no box", "[mx-ui]")
@@ -230,11 +280,11 @@ TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
 
 TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-ui]")
 {
-    const auto originalVariant = theme::ThemeColors::activeVariant;
-    for (const auto variant : { theme::ThemeColors::Variant::neutralStudioGraphite,
-                                theme::ThemeColors::Variant::silver })
+    const auto originalVariant = mx::MxTheme::activePluginVariant;
+    for (const auto variant : { mx::MxTheme::PluginVariant::dark,
+                                mx::MxTheme::PluginVariant::silver })
     {
-        theme::ThemeColors::setVariant (variant);
+        mx::MxTheme::setPluginVariant (variant);
         const auto skin = mx::MxSkin::current();
         juce::Image image (juce::Image::ARGB, 48, 48, true);
         {
@@ -250,13 +300,13 @@ TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-
         CHECK (unlitPixel != skin.windowBackground);
         CHECK (valuePixel != unlitPixel);
     }
-    theme::ThemeColors::setVariant (originalVariant);
+    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxInsetSection draws optional dark and light grooves", "[mx-ui]")
 {
-    const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    const auto originalVariant = mx::MxTheme::activePluginVariant;
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     const auto skin = mx::MxSkin::current();
     mx::MxInsetSection section;
     section.setSkin (skin);
@@ -277,7 +327,7 @@ TEST_CASE ("MxInsetSection draws optional dark and light grooves", "[mx-ui]")
         section.paintEntireComponent (graphics, false);
     }
     CHECK (image.getPixelAt (0, 12).getAlpha() == 0);
-    theme::ThemeColors::setVariant (originalVariant);
+    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]")
