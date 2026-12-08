@@ -24,6 +24,7 @@ float proportionForStep (int step)
 {
     return static_cast<float> (step) / static_cast<float> (proportionSteps);
 }
+
 }
 
 namespace mx
@@ -74,17 +75,91 @@ juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
 }
 
 void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
-                       float radius, float proportion, const MxSkin& skin)
+                       float radius, float proportion, const MxSkin& skin,
+                       float knobDiameter)
 {
     const auto track = knobValueArcPath (centre, radius, 1.0f);
-    graphics.setColour (skin.grooveDark);
+    const auto thickness = skin.isLava
+        ? lavaArcThicknessForDiameter (knobDiameter > 0.0f ? knobDiameter : radius * 2.0f)
+        : 1.4f;
+    graphics.setColour (skin.isLava ? skin.lavaTrackToken
+                                   : skin.grooveDark);
     graphics.strokePath (track, juce::PathStrokeType (
-        1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        skin.isLava ? MxSkin::lavaArcTrackThickness : thickness,
+        juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const auto value = knobValueArcPath (centre, radius, proportion);
-    graphics.setColour (skin.accentStart);
-    graphics.strokePath (value, juce::PathStrokeType (
-        1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    if (skin.isLava)
+    {
+        const auto intensity = 0.25f + 0.75f * juce::jlimit (0.0f, 1.0f, proportion);
+        const auto start = knobIndicatorPoint (centre, radius, 0.0f);
+        const auto end = knobIndicatorPoint (centre, radius, 1.0f);
+        for (std::size_t layer = 0; layer < MxSkin::lavaArcGlowAlpha.size(); ++layer)
+        {
+            graphics.setColour (skin.lavaGlowToken.withAlpha (
+                MxSkin::lavaArcGlowAlpha[layer] * intensity));
+            graphics.strokePath (value, juce::PathStrokeType (
+                lavaArcGlowStrokeWidth (knobDiameter > 0.0f ? knobDiameter : radius * 2.0f,
+                                        layer),
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        juce::ColourGradient heat (
+            skin.lavaEmberToken, start.x, start.y,
+            skin.lavaAmberToken, end.x, end.y, false);
+        heat.addColour (0.5, skin.lavaOrangeToken);
+        graphics.setGradientFill (heat);
+        graphics.strokePath (value, juce::PathStrokeType (
+            thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        graphics.setColour (skin.lavaCoreToken);
+        graphics.strokePath (value, juce::PathStrokeType (
+            thickness * 0.35f, juce::PathStrokeType::curved,
+            juce::PathStrokeType::rounded));
+    }
+    else if (skin.isSilver)
+    {
+        graphics.setColour (skin.accentStart);
+        graphics.strokePath (value, juce::PathStrokeType (
+            1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    else
+    {
+        graphics.setColour (skin.accentGlow.withAlpha (0.10f));
+        graphics.strokePath (value, juce::PathStrokeType (
+            4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        graphics.setColour (skin.accentGlow.withAlpha (0.18f));
+        graphics.strokePath (value, juce::PathStrokeType (
+            2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        graphics.setGradientFill (juce::ColourGradient (
+            skin.accentGradientStart, centre.x - radius, centre.y,
+            skin.accentGradientEnd, centre.x + radius, centre.y, false));
+        graphics.strokePath (value, juce::PathStrokeType (
+            1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+}
+
+void drawKnobModulationRange (juce::Graphics& graphics, juce::Point<float> centre,
+                             float radius, float lowerProportion,
+                             float upperProportion, const MxSkin& skin)
+{
+    const auto lower = juce::jlimit (0.0f, 1.0f, lowerProportion);
+    const auto upper = juce::jlimit (0.0f, 1.0f, upperProportion);
+    if (upper <= lower)
+        return;
+
+    juce::Path range;
+    range.addCentredArc (
+        centre.x, centre.y, radius, radius, 0.0f,
+        radiansForKnobAngle (knobAngle (lower)),
+        radiansForKnobAngle (knobAngle (upper)), true);
+    graphics.setColour (skin.accentGlow.withAlpha (0.18f));
+    graphics.strokePath (range, juce::PathStrokeType (
+        4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    graphics.setGradientFill (juce::ColourGradient (
+        skin.accentGradientStart, centre.x - radius, centre.y,
+        skin.accentGradientEnd, centre.x + radius, centre.y, false));
+    graphics.strokePath (range, juce::PathStrokeType (
+        2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 }
 
@@ -100,6 +175,13 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
                 MxPluginKnobSize knobSize, ValueFormat format)
     : MxKnob (state, parameterId, label, MxLayoutTokens::knobDiameter (knobSize),
               format, true)
+{
+}
+
+MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
+                const juce::String& parameterId, const juce::String& label,
+                int knobDiameter, ValueFormat format)
+    : MxKnob (state, parameterId, label, knobDiameter, format, false)
 {
 }
 
@@ -133,7 +215,7 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
         ? juce::Colours::transparentBlack
         : standardPluginStyle
             ? skin.textSecondary.interpolatedWith (skin.textPrimary, 0.20f)
-            : skin.textSecondary.withAlpha (0.7f));
+            : skin.textSecondary);
     labelField.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (labelField);
 
@@ -157,6 +239,21 @@ MxKnob::~MxKnob()
     slider.setLookAndFeel (nullptr);
 }
 
+MxLavaKnob::MxLavaKnob (juce::AudioProcessorValueTreeState& state,
+                         const juce::String& parameterId,
+                         const juce::String& label, Role role,
+                         ValueFormat format)
+    : MxKnob (state, parameterId, label, diameterFor (role), format)
+{
+    setValueFieldVisible (false);
+}
+
+void MxKnob::setValueFieldVisible (bool shouldBeVisible)
+{
+    valueField.setVisible (shouldBeVisible);
+    resized();
+}
+
 void MxKnob::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
@@ -164,7 +261,7 @@ void MxKnob::setSkin (MxSkin newSkin)
         ? juce::Colours::transparentBlack
         : standardPluginStyle
             ? skin.textSecondary.interpolatedWith (skin.textPrimary, 0.20f)
-            : (labelBelowKnob ? skin.textPrimary : skin.textSecondary.withAlpha (0.7f)));
+            : (labelBelowKnob ? skin.textPrimary : skin.textSecondary));
     valueField.setColour (juce::Label::textColourId, labelBelowKnob
         ? skin.textSecondary : skin.textPrimary.withAlpha (0.85f));
     rebuildShadowCache();
@@ -177,6 +274,19 @@ void MxKnob::setLabelBelowKnob (bool shouldPlaceBelow)
     labelBelowKnob = shouldPlaceBelow;
     setSkin (skin);
     resized();
+}
+
+void MxKnob::setModulationRange (float lowerProportion, float upperProportion)
+{
+    const auto lower = juce::jlimit (0.0f, 1.0f, lowerProportion);
+    const auto upper = juce::jlimit (0.0f, 1.0f, upperProportion);
+    if (std::abs (modulationRangeLow - lower) < 0.0001f
+        && std::abs (modulationRangeHigh - upper) < 0.0001f)
+        return;
+
+    modulationRangeLow = lower;
+    modulationRangeHigh = upper;
+    repaint();
 }
 
 void MxKnob::setParameterAttachment (
@@ -221,11 +331,13 @@ int MxKnob::getPreferredHeight() const noexcept
         static_cast<float> (diameter) * (standardPluginStyle
                                              ? MxLayoutTokens::pluginKnobVisualScale
                                              : 1.22f));
-    if (standardPluginStyle)
-        return MxLayoutTokens::pluginKnobLabelHeight + knobExtent
-             + MxLayoutTokens::pluginKnobValueHeight;
-
-    return knobExtent + 36;
+    const auto labelHeight = standardPluginStyle
+        ? MxLayoutTokens::pluginKnobLabelHeight : 18;
+    const auto valueHeight = valueField.isVisible()
+        ? standardPluginStyle ? MxLayoutTokens::pluginKnobValueHeight : 17
+        : 0;
+    const auto labelGap = standardPluginStyle ? 0 : 1;
+    return labelHeight + knobExtent + valueHeight + labelGap;
 }
 
 juce::String MxKnob::formatValue (float value, ValueFormat format)
@@ -283,15 +395,36 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
 
     const auto proportion = proportionForStep (detail::quantizedKnobProportionStep (
         static_cast<float> (slider.valueToProportionOfLength (slider.getValue()))));
-    detail::drawKnobValueArc (g, centre, radius * 0.975f, proportion, skin);
+    detail::drawKnobValueArc (
+        g, centre,
+        skin.isLava ? lavaKnobArcRadius (static_cast<float> (diameter))
+                    : radius * 0.975f,
+        proportion, skin, static_cast<float> (diameter));
+    if (modulationRangeHigh > modulationRangeLow)
+        detail::drawKnobModulationRange (
+            g, centre, radius * 0.86f,
+            modulationRangeLow, modulationRangeHigh, skin);
+    if (! skin.isSilver && slider.hasKeyboardFocus (true))
+    {
+        const auto focusBounds = juce::Rectangle<float> (
+            centre.x - radius + 1.0f, centre.y - radius + 1.0f,
+            radius * 2.0f - 2.0f, radius * 2.0f - 2.0f);
+        g.setColour (skin.accent.withAlpha (0.22f));
+        g.drawEllipse (focusBounds.expanded (2.0f), 3.0f);
+        g.setColour (skin.accent);
+        g.drawEllipse (focusBounds, 1.0f);
+    }
+    const auto capRadius = skin.isLava
+        ? lavaKnobCapRadius (static_cast<float> (diameter)) : 0.0f;
     const auto indicatorStart = detail::knobIndicatorPoint (
-        centre, radius * 0.39f, proportion);
+        centre, skin.isLava ? capRadius * 0.62f : radius * 0.39f, proportion);
     const auto indicatorEnd = detail::knobIndicatorPoint (
-        centre, radius * 0.70f, proportion);
+        centre, skin.isLava ? capRadius * 0.96f : radius * 0.70f, proportion);
     juce::Path indicator;
     indicator.startNewSubPath (indicatorStart);
     indicator.lineTo (indicatorEnd);
-    g.setColour (skin.rimLight.withAlpha (0.72f));
+    g.setColour (skin.isLava ? MxSkin::lavaAmber.withAlpha (0.6f)
+                             : skin.rimLight.withAlpha (0.72f));
     auto indicatorHighlight = indicator;
     indicatorHighlight.applyTransform (juce::AffineTransform::translation (0.7f, 0.7f));
     g.strokePath (indicatorHighlight, juce::PathStrokeType (2.1f));
@@ -313,10 +446,29 @@ void MxKnob::rebuildStaticCache()
     };
     staticCache = juce::Image (juce::Image::ARGB, pixelSize, pixelSize, true);
 
-    skin.capImage = MxAssets::getImage (
-        Asset::knobFaceSilver, diameter, diameter, scale);
-    skin.bezelImage = MxAssets::getImage (
-        Asset::knobBezelSilver, diameter, diameter, scale);
+    if (skin.isLava)
+    {
+        const auto backplateAsset = diameter <= 36 ? Asset::lavaKnobBackplate36
+            : diameter <= 48 ? Asset::lavaKnobBackplate48
+                             : Asset::lavaKnobBackplate72;
+        const auto capAsset = diameter <= 36 ? Asset::lavaKnobCap36
+            : diameter <= 48 ? Asset::lavaKnobCap48
+                             : Asset::lavaKnobCap72;
+        skin.lavaKnobBackplateImage = MxAssets::getImage (
+            backplateAsset, diameter, diameter, scale);
+        skin.capImage = MxAssets::getImage (capAsset, diameter, diameter, scale);
+        skin.bezelImage = {};
+    }
+    else
+    {
+        skin.capImage = MxAssets::getImage (
+            skin.isSilver ? Asset::knobFaceSilver : Asset::knobCapDark,
+            diameter, diameter, scale);
+        skin.bezelImage = skin.isSilver
+            ? MxAssets::getImage (Asset::knobBezelSilver, diameter, diameter, scale)
+            : juce::Image();
+        skin.lavaKnobBackplateImage = {};
+    }
 
     juce::Graphics graphics (staticCache);
     graphics.addTransform (juce::AffineTransform::scale (scale));
@@ -325,66 +477,170 @@ void MxKnob::rebuildStaticCache()
     const auto centre = bounds.getCentre();
     const auto radius = bounds.getWidth() * 0.5f;
 
+    const auto hasLavaBackplate = skin.isLava && skin.lavaKnobBackplateImage.isValid();
+    const auto bodyInset = skin.isLava ? 0.5f : 0.0f;
+    const auto bodyRadius = radius - bodyInset;
     const juce::Rectangle<float> outerBounds (
-        centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
-    graphics.setGradientFill (juce::ColourGradient (
-        skin.rimLight.withAlpha (0.34f), centre.x, outerBounds.getY(),
-        skin.rimDark, centre.x, outerBounds.getBottom(), false));
-    graphics.fillEllipse (outerBounds);
-    graphics.setColour (skin.grooveDark);
-    graphics.drawEllipse (outerBounds.reduced (0.5f), 1.0f);
+        centre.x - bodyRadius, centre.y - bodyRadius,
+        bodyRadius * 2.0f, bodyRadius * 2.0f);
+    if (hasLavaBackplate)
+    {
+        graphics.drawImage (skin.lavaKnobBackplateImage, bounds);
+    }
+    else
+    {
+        const auto rimHighlight = skin.isLava
+            ? MxSkin::lavaEmber.withAlpha (0.32f)
+            : skin.rimLight.withAlpha (0.34f);
+        graphics.setGradientFill (juce::ColourGradient (
+            rimHighlight, centre.x, outerBounds.getY(),
+            skin.rimDark, centre.x, outerBounds.getBottom(), false));
+        graphics.fillEllipse (outerBounds);
+        graphics.setColour (skin.grooveDark);
+        graphics.drawEllipse (outerBounds.reduced (0.5f), 1.0f);
 
-    if (skin.bezelImage.isValid())
-        graphics.drawImage (skin.bezelImage, outerBounds);
+        if (skin.bezelImage.isValid())
+            graphics.drawImage (skin.bezelImage, outerBounds);
+    }
 
-    const auto capRadius = radius * 0.76f;
+    if (skin.isLava && ! hasLavaBackplate)
+    {
+        const auto arcRadius = lavaKnobArcRadius (static_cast<float> (diameter));
+        const auto channelPath = detail::knobValueArcPath (centre, arcRadius, 1.0f);
+        const auto arcThickness = lavaArcThicknessForDiameter (
+            static_cast<float> (diameter));
+        const auto channelWidth = arcThickness + 3.0f;
+        graphics.setColour (juce::Colours::black.withAlpha (0.84f));
+        graphics.strokePath (channelPath, juce::PathStrokeType (
+            channelWidth + 1.2f, juce::PathStrokeType::curved,
+            juce::PathStrokeType::rounded));
+        graphics.setColour (skin.lavaTrackToken);
+        graphics.strokePath (channelPath, juce::PathStrokeType (
+            channelWidth, juce::PathStrokeType::curved,
+            juce::PathStrokeType::rounded));
+
+        for (const auto radiusOffset : { -channelWidth * 0.5f - 0.65f,
+                                         channelWidth * 0.5f + 0.65f })
+        {
+            const auto bezel = detail::knobValueArcPath (
+                centre, arcRadius + radiusOffset, 1.0f);
+            graphics.setColour (radiusOffset < 0.0f
+                ? MxSkin::lavaCore.withAlpha (0.26f)
+                : skin.grooveDark.withAlpha (0.90f));
+            graphics.strokePath (bezel, juce::PathStrokeType (
+                0.8f, juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+        }
+
+    }
+
+    if (skin.isLava)
+    {
+        const auto arcRadius = lavaKnobArcRadius (static_cast<float> (diameter));
+        for (const auto proportion : { 0.0f, 1.0f })
+        {
+            const auto angle = radiansForKnobAngle (knobAngle (proportion));
+            const auto inner = pointOnCircle (centre, arcRadius - 4.0f, angle);
+            const auto outer = pointOnCircle (centre, arcRadius + 4.0f, angle);
+            graphics.setColour (proportion == 0.0f
+                ? MxSkin::lavaCore.withAlpha (0.88f)
+                : MxSkin::lavaOrange.withAlpha (0.82f));
+            graphics.drawLine (inner.x, inner.y, outer.x, outer.y,
+                               diameter >= 48 ? 1.1f : 0.8f);
+        }
+    }
+
+    const auto capRadius = skin.isLava
+        ? lavaKnobCapRadius (static_cast<float> (diameter))
+        : bodyRadius * 0.76f;
     const juce::Rectangle<float> capBounds (
         centre.x - capRadius, centre.y - capRadius,
         capRadius * 2.0f, capRadius * 2.0f);
-    if (skin.capImage.isValid())
+    if (skin.capImage.isValid() && hasLavaBackplate)
+    {
+        graphics.drawImage (skin.capImage, bounds);
+    }
+    else if (skin.capImage.isValid())
     {
         juce::Path capClip;
         capClip.addEllipse (capBounds);
         juce::Graphics::ScopedSaveState saveState (graphics);
         graphics.reduceClipRegion (capClip);
         graphics.drawImage (skin.capImage, capBounds);
+        const auto capHighlight = skin.isLava
+            ? MxSkin::lavaOrange.withAlpha (0.05f)
+            : juce::Colours::white.withAlpha (0.16f);
+        const auto capLowlight = skin.isLava
+            ? MxSkin::lavaEmber.withAlpha (0.025f)
+            : juce::Colours::white.withAlpha (0.10f);
         graphics.setGradientFill (juce::ColourGradient (
-            juce::Colours::white.withAlpha (0.16f), capBounds.getX(), capBounds.getY(),
+            capHighlight, capBounds.getX(), capBounds.getY(),
             juce::Colours::transparentBlack, capBounds.getRight(),
             capBounds.getBottom(), false));
         graphics.fillEllipse (capBounds);
         graphics.setGradientFill (juce::ColourGradient (
-            juce::Colours::white.withAlpha (0.10f), capBounds.getRight(),
+            capLowlight, capBounds.getRight(),
             capBounds.getBottom(), juce::Colours::transparentBlack,
             capBounds.getX(), capBounds.getY(), false));
         graphics.fillEllipse (capBounds);
+        if (skin.isLava)
+        {
+            graphics.setColour (juce::Colours::black.withAlpha (0.42f));
+            graphics.fillEllipse (capBounds);
+        }
     }
 
-    graphics.setColour (skin.grooveLight.withAlpha (0.72f));
-    graphics.drawEllipse (capBounds.reduced (0.5f), 1.0f);
+    if (skin.isLava && diameter >= 48 && ! hasLavaBackplate)
+    {
+        constexpr int knurlCount = 48;
+        for (int tooth = 0; tooth < knurlCount; ++tooth)
+        {
+            const auto angle = juce::MathConstants<float>::twoPi
+                             * static_cast<float> (tooth) / knurlCount;
+            const auto outer = pointOnCircle (centre, capRadius - 0.45f, angle);
+            const auto inner = pointOnCircle (centre, capRadius - 1.7f, angle);
+            graphics.setColour (tooth % 2 == 0
+                ? MxSkin::lavaCore.withAlpha (0.24f)
+                : MxSkin::lavaEmber.withAlpha (0.35f));
+            graphics.drawLine (inner.x, inner.y, outer.x, outer.y, 0.45f);
+        }
+    }
 
-    for (int groove = 0; groove < 3; ++groove)
+    if (! hasLavaBackplate)
+    {
+        graphics.setColour (skin.isLava ? MxSkin::lavaEmber.withAlpha (0.55f)
+                                        : skin.grooveLight.withAlpha (0.72f));
+        graphics.drawEllipse (capBounds.reduced (0.5f), 1.0f);
+    }
+
+    for (int groove = 0; groove < 3 && ! hasLavaBackplate; ++groove)
     {
         const auto inset = 2.0f + static_cast<float> (groove) * 1.8f;
         graphics.setColour (skin.grooveDark.withAlpha (0.24f));
         graphics.drawEllipse (capBounds.reduced (inset), 0.55f);
-        graphics.setColour (skin.grooveLight.withAlpha (0.42f));
+        graphics.setColour (skin.isLava ? MxSkin::lavaOrange.withAlpha (0.12f)
+                                        : skin.grooveLight.withAlpha (0.42f));
         graphics.drawEllipse (capBounds.reduced (inset + 0.8f), 0.45f);
     }
 
     const auto tickCount = diameter <= 40 ? 12 : 24;
     const auto tickCentreRadius = radius * 0.90f;
-    for (int tick = 0; tick <= tickCount; ++tick)
+    if (! skin.isLava)
     {
-        const auto proportion = static_cast<float> (tick) / tickCount;
-        const auto angle = radiansForKnobAngle (knobAngle (proportion));
-        const auto major = tick % (diameter <= 40 ? 3 : 6) == 0;
-        const auto outer = pointOnCircle (centre, tickCentreRadius, angle);
-        const auto inner = pointOnCircle (
-            centre, tickCentreRadius - (major ? radius * 0.085f : radius * 0.045f), angle);
-        graphics.setColour (
-            skin.metalKnobTickColour.withAlpha (major ? 0.96f : 0.72f));
-        graphics.drawLine (inner.x, inner.y, outer.x, outer.y, major ? 1.2f : 0.8f);
+        for (int tick = 0; tick <= tickCount; ++tick)
+        {
+            const auto proportion = static_cast<float> (tick) / tickCount;
+            const auto angle = radiansForKnobAngle (knobAngle (proportion));
+            const auto major = tick % (diameter <= 40 ? 3 : 6) == 0;
+            const auto outer = pointOnCircle (centre, tickCentreRadius, angle);
+            const auto inner = pointOnCircle (
+                centre, tickCentreRadius - (major ? radius * 0.085f : radius * 0.045f),
+                angle);
+            graphics.setColour (
+                skin.metalKnobTickColour.withAlpha (major ? 0.96f : 0.72f));
+            graphics.drawLine (inner.x, inner.y, outer.x, outer.y,
+                               major ? 1.2f : 0.8f);
+        }
     }
 
 }
@@ -395,8 +651,9 @@ void MxKnob::resized()
         * (standardPluginStyle ? MxLayoutTokens::pluginKnobVisualScale : 1.22f));
     const auto labelHeight = standardPluginStyle
         ? MxLayoutTokens::pluginKnobLabelHeight : 18;
-    const auto valueHeight = standardPluginStyle
-        ? MxLayoutTokens::pluginKnobValueHeight : 17;
+    const auto valueHeight = valueField.isVisible()
+        ? standardPluginStyle ? MxLayoutTokens::pluginKnobValueHeight : 17
+        : 0;
     const auto labelGap = standardPluginStyle ? 0 : 1;
     if (labelBelowKnob)
     {

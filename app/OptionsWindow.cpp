@@ -2,6 +2,7 @@
 #include "StereoLevelMeter.h"
 #include "Theme.h"
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace
@@ -347,22 +348,31 @@ public:
         colorThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (colorThemeLabel);
 
-        for (int index = 0; index < 2; ++index)
+        constexpr std::array<mx::MxTheme::PluginVariant, 2> pluginOptions {
+            mx::MxTheme::PluginVariant::dark,
+            mx::MxTheme::PluginVariant::silver
+        };
+        for (std::size_t index = 0; index < pluginOptions.size(); ++index)
         {
-            const auto variant = mx::MxTheme::pluginVariantFromIndex (index);
             pluginThemeVariants.addItem (
-                theme::ui (mx::MxTheme::pluginVariantName (variant)), index + 1);
+                theme::ui (mx::MxTheme::pluginVariantName (pluginOptions[index])),
+                static_cast<int> (index + 1));
         }
+        const auto activeOption = std::find (
+            pluginOptions.begin(), pluginOptions.end(), mx::MxTheme::activePluginVariant);
         pluginThemeVariants.setSelectedId (
-            mx::MxTheme::pluginVariantIndex (mx::MxTheme::activePluginVariant) + 1,
+            activeOption == pluginOptions.end()
+                ? 1 : static_cast<int> (std::distance (pluginOptions.begin(), activeOption)) + 1,
             juce::dontSendNotification);
-        pluginThemeVariants.onChange = [this]
+        pluginThemeVariants.onChange = [this, pluginOptions]
         {
             const int selectedId = pluginThemeVariants.getSelectedId();
-            if (selectedId <= 0 || ! pluginThemeChanged)
+            if (selectedId <= 0
+                || selectedId > static_cast<int> (pluginOptions.size())
+                || ! pluginThemeChanged)
                 return;
 
-            const auto variant = mx::MxTheme::pluginVariantFromIndex (selectedId - 1);
+            const auto variant = pluginOptions[static_cast<std::size_t> (selectedId - 1)];
             if (variant != mx::MxTheme::activePluginVariant)
                 pluginThemeChanged (variant);
         };

@@ -1008,8 +1008,8 @@ public:
     {
         nativePluginUi::styleParameterLabel (label);
         nativePluginUi::styleParameterValue (value);
-        label.setFont (theme::fontOptions (8.0f));
-        value.setFont (theme::fontOptions (8.0f));
+        label.setFont (Fonts::label (Fonts::TextTokens::controlLabel));
+        value.setFont (Fonts::mono (Fonts::TextTokens::valueText));
         label.setJustificationType (juce::Justification::centredLeft);
         value.setJustificationType (juce::Justification::centredRight);
         label.setText (parameter.getName (32), juce::dontSendNotification);
@@ -1331,7 +1331,7 @@ private:
         const int channelGap = 4;
         const int startX = meterArea.getX()
                          + (meterArea.getWidth() - trackWidth * 2 - channelGap) / 2;
-        g.setFont (Fonts::mono (8.0f));
+        g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
         for (int tick = 0; tick >= -48; tick -= 6)
         {
             const float proportion = static_cast<float> (tick + 48) / 48.0f;
@@ -1432,9 +1432,9 @@ private:
             g.drawHorizontalLine (juce::roundToInt (point.y), static_cast<float> (graph.getX()),
                                   static_cast<float> (graph.getRight()));
             g.setColour (theme::textDim());
-            g.setFont (Fonts::mono (8.0f));
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             g.drawText (juce::String (db), juce::roundToInt (point.x) - 13,
-                        graph.getBottom() + 2, 26, 12, juce::Justification::centred, false);
+                        graph.getBottom() + 1, 26, 14, juce::Justification::centred, false);
         }
 
         g.setColour (theme::textDim().withAlpha (0.55f));
@@ -2077,12 +2077,12 @@ private:
             g.setColour (theme::border().withAlpha (0.42f));
             g.drawVerticalLine (juce::roundToInt (x), graph.getY(), graph.getBottom());
             g.setColour (theme::textDim());
-            g.setFont (Fonts::mono (9.5f));
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             const auto label = frequency >= 1000.0
                 ? juce::String (frequency / 1000.0, frequency >= 10000.0 ? 0 : 1) + "k"
                 : juce::String (static_cast<int> (frequency));
-            g.drawText (label, juce::Rectangle<float> (x - 20.0f, graph.getBottom() - 15.0f,
-                                                       40.0f, 12.0f),
+            g.drawText (label,             juce::Rectangle<float> (x - 20.0f, graph.getBottom() - 17.0f,
+                                           40.0f, 14.0f),
                         juce::Justification::centred);
         }
         for (int db = -12; db <= 12; db += 6)
@@ -2092,7 +2092,7 @@ private:
                                  : theme::border().withAlpha (0.42f));
             g.drawHorizontalLine (juce::roundToInt (y), graph.getX(), graph.getRight());
             g.setColour (theme::textDim());
-            g.setFont (Fonts::mono (9.5f));
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             g.drawText (juce::String (db),
                         juce::Rectangle<int> (juce::roundToInt (graph.getX() + 2.0f),
                                                juce::roundToInt (y - 7.0f), 28, 14),
@@ -2171,7 +2171,7 @@ private:
                 g.drawEllipse (juce::Rectangle<float> (centre.x - 9.0f, centre.y - 9.0f, 18.0f, 18.0f), 1.5f);
             }
             g.setColour (theme::text());
-            g.setFont (Fonts::mono (9.0f));
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             g.drawText (juce::String (band + 1),
                         juce::Rectangle<int> (juce::roundToInt (centre.x + 5.0f),
                                                juce::roundToInt (centre.y - 17.0f), 18, 14),

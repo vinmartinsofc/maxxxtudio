@@ -183,7 +183,7 @@ TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
 
     REQUIRE (editor != nullptr);
     CHECK (editor->getWidth() == 760);
-    CHECK (editor->getHeight() == 520);
+    CHECK (editor->getHeight() == 920);
     juce::Image image (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     juce::Graphics graphics (image);
     editor->paintEntireComponent (graphics, true);

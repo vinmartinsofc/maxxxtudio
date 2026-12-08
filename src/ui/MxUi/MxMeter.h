@@ -6,6 +6,7 @@
 namespace mx
 {
 class MxMeter final : public juce::Component,
+                      private juce::Timer,
                       private juce::ChangeListener
 {
 public:
@@ -25,10 +26,13 @@ public:
     float getValue() const noexcept { return leftValue; }
     float getLeftValue() const noexcept { return leftValue; }
     float getRightValue() const noexcept { return rightValue; }
+    bool isClipLatched() const noexcept { return clipLatched; }
+    static constexpr int lavaClipReleaseMilliseconds = 250;
 
     void paint (juce::Graphics&) override;
 
 private:
+    void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     juce::Rectangle<int> channelBounds (bool rightChannel) const;
 
@@ -37,5 +41,7 @@ private:
     bool channelLabelsVisible = true;
     float leftValue = 0.0f;
     float rightValue = 0.0f;
+    juce::uint32 lastClipTimeMs = 0;
+    bool clipLatched = false;
 };
 }

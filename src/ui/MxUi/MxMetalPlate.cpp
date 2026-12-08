@@ -47,8 +47,11 @@ void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
     {
         juce::Graphics::ScopedSaveState saveState (g);
         g.reduceClipRegion (surface);
+        const auto textureOpacity = skin.isLava
+            ? juce::jlimit (0.15f, 0.25f, skin.textureOpacity)
+            : skin.textureOpacity;
         g.setTiledImageFill (texture, textureAnchor.x, textureAnchor.y,
-                             skin.textureOpacity);
+                             textureOpacity);
         g.fillRect (surfaceBounds);
     }
 

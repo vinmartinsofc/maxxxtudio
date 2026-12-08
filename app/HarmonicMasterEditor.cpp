@@ -369,14 +369,14 @@ private:
             else
                 transfer.lineTo (px, y);
         }
-        graphics.setColour (uiSkin.accentGlow.withAlpha (0.30f));
+        graphics.setColour (uiSkin.accentStart.withAlpha (0.30f));
         graphics.strokePath (transfer, juce::PathStrokeType (
             mx::MxLayoutTokens::transferCurveGlowStroke));
         graphics.setColour (uiSkin.accentEnd);
         graphics.strokePath (transfer, juce::PathStrokeType (
             mx::MxLayoutTokens::transferCurveStroke));
 
-        graphics.setColour (uiSkin.textSecondary.withAlpha (0.75f));
+        graphics.setColour (uiSkin.textSecondary);
         graphics.setFont (Fonts::label (mx::MxLayoutTokens::transferCurveLabelFontSize));
         graphics.drawText ("INPUT",
                            bounds.toNearestInt().withHeight (

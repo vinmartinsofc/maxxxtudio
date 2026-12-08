@@ -300,7 +300,7 @@ public:
         {
             setThemeVariant (theme::ThemeColors::Variant::silver);
         };
-        setThemeVariant (theme::ThemeColors::activeVariant);
+        setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
 
         addAndMakeVisible (shell);
         setSizeClassButtons (mx::MxSizeClass::M);

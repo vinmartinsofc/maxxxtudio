@@ -406,10 +406,10 @@ public:
         }
         g.setColour (theme::textDim());
         g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
-        g.drawText ("ECHO", 14, 54, 80, 12, juce::Justification::centredLeft);
-        g.drawText ("TWEAK", 14, 164, 80, 12, juce::Justification::centredLeft);
-        g.drawText ("RHYTHM ECHO", 14, 258, 110, 12, juce::Justification::centredLeft);
-        g.drawText ("STYLE EDITOR", 14, 450, 110, 12, juce::Justification::centredLeft);
+        g.drawText ("ECHO", 14, 53, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("TWEAK", 14, 163, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("RHYTHM ECHO", 14, 257, 110, 14, juce::Justification::centredLeft);
+        g.drawText ("STYLE EDITOR", 14, 449, 110, 14, juce::Justification::centredLeft);
     }
 
 private:
@@ -499,7 +499,7 @@ private:
         control.label = std::make_unique<juce::Label>();
         control.label->setText (caption, juce::dontSendNotification);
         control.label->setColour (juce::Label::textColourId, theme::textDim());
-        control.label->setFont (juce::Font (juce::FontOptions (9.0f)));
+        control.label->setFont (Fonts::label (Fonts::TextTokens::controlLabel));
         control.label->setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (*control.label);
         addAndMakeVisible (*control.combo);

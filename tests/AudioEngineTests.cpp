@@ -16,12 +16,12 @@
 #include <cstdint>
 #include <fstream>
 
-TEST_CASE ("Plugin interface theme preference persists and migrates", "[theme]")
+TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[theme]")
 {
     juce::PropertiesFile::Options options;
-    options.applicationName = "MaXXXtudioPluginTheme-" + juce::Uuid().toString();
+    options.applicationName = "MaXXXtudioAppearanceTheme-" + juce::Uuid().toString();
     options.filenameSuffix = ".xml";
-    options.folderName = "MaXXXtudioPluginThemeTests";
+    options.folderName = "MaXXXtudioAppearanceThemeTests";
     options.osxLibrarySubFolder = "Application Support";
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     juce::File settingsFile;
@@ -29,25 +29,35 @@ TEST_CASE ("Plugin interface theme preference persists and migrates", "[theme]")
     {
         juce::PropertiesFile settings (options);
         settingsFile = settings.getFile();
-        CHECK (pluginInterfaceThemeSettings::load (
-            &settings, theme::ThemeColors::Variant::neutralStudioGraphite)
+        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
+            == theme::ThemeColors::Variant::neutralStudioGraphite);
+        CHECK (pluginInterfaceThemeSettings::load (&settings)
             == mx::MxTheme::PluginVariant::dark);
         CHECK (pluginInterfaceThemeSettings::save (
             &settings, mx::MxTheme::PluginVariant::silver));
+        CHECK (mx::MxTheme::pluginVariantIndex (mx::MxTheme::PluginVariant::silver) == 1);
+        settings.setValue (pluginInterfaceThemeSettings::propertyKey, 2);
+        CHECK (settings.saveIfNeeded());
+        settings.setValue ("themeVariant",
+            theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::silver));
+        CHECK (settings.saveIfNeeded());
     }
 
     {
         juce::PropertiesFile settings (options);
-        CHECK (pluginInterfaceThemeSettings::load (
-            &settings, theme::ThemeColors::Variant::neutralStudioGraphite)
+        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
+            == theme::ThemeColors::Variant::silver);
+        CHECK (pluginInterfaceThemeSettings::load (&settings)
+            == mx::MxTheme::PluginVariant::dark);
+        settings.setValue (pluginInterfaceThemeSettings::propertyKey, 1);
+        CHECK (settings.saveIfNeeded());
+        CHECK (pluginInterfaceThemeSettings::load (&settings)
             == mx::MxTheme::PluginVariant::silver);
     }
 
-    CHECK (pluginInterfaceThemeSettings::load (
-        nullptr, theme::ThemeColors::Variant::silver)
-        == mx::MxTheme::PluginVariant::silver);
-    CHECK (pluginInterfaceThemeSettings::load (
-        nullptr, theme::ThemeColors::Variant::neutralStudioGraphite)
+    CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (nullptr)
+        == theme::ThemeColors::Variant::neutralStudioGraphite);
+    CHECK (pluginInterfaceThemeSettings::load (nullptr)
         == mx::MxTheme::PluginVariant::dark);
     settingsFile.deleteFile();
 }

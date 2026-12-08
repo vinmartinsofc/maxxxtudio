@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Fonts.h"
+
 namespace mx
 {
 enum class MxSizeClass
@@ -75,7 +77,7 @@ struct MxLayoutTokens final
     static constexpr float displayTapHeightFraction = 0.72f;
     static constexpr float displayTapBaselineWidth = 1.0f;
     static constexpr float displayTapLineWidth = 1.5f;
-    static constexpr float displayTapLabelFontSize = 10.0f;
+    static constexpr float displayTapLabelFontSize = Fonts::TextTokens::secondaryText;
     static constexpr int transferCurveInsetX = 18;
     static constexpr int transferCurveInsetY = 14;
     static constexpr int transferCurveLabelHeight = 13;
@@ -92,11 +94,11 @@ struct MxLayoutTokens final
     static constexpr int bottomToggleWidth = 108;
     static constexpr int headerTitleHeight = 16;
     static constexpr int headerSubtitleHeight = 12;
-    static constexpr float labelFontSize = 11.0f;
-    static constexpr float valueFontSize = 10.0f;
+    static constexpr float labelFontSize = Fonts::TextTokens::controlLabel;
+    static constexpr float valueFontSize = Fonts::TextTokens::valueText;
     static constexpr float headerTitleFontSize = 14.0f;
-    static constexpr float headerSubtitleFontSize = 9.0f;
-    static constexpr float transferCurveLabelFontSize = 8.5f;
+    static constexpr float headerSubtitleFontSize = Fonts::TextTokens::secondaryText;
+    static constexpr float transferCurveLabelFontSize = Fonts::TextTokens::minimumText;
     static constexpr float transferCurveReferenceStroke = 1.0f;
     static constexpr float transferCurveGlowStroke = 4.0f;
     static constexpr float transferCurveStroke = 1.8f;

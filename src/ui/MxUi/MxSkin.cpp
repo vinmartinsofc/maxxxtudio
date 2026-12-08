@@ -7,30 +7,36 @@ namespace mx
 {
 namespace
 {
-MxSkin makeSkin (MxTheme::Variant, int, int, float);
+MxSkin makeSkin (MxTheme::Variant, MxTheme::PluginVariant, int, int, float,
+                 bool usePluginAccent = true);
 }
 
 MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
 {
     const auto variant = MxTheme::activePluginVariant == MxTheme::PluginVariant::silver
         ? MxTheme::Variant::silver : MxTheme::Variant::neutralStudioGraphite;
-    return makeSkin (variant, imageWidth, imageHeight, scaleFactor);
+    return makeSkin (variant, MxTheme::activePluginVariant,
+                     imageWidth, imageHeight, scaleFactor);
 }
 
 namespace
 {
-MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
-                 float scaleFactor)
+MxSkin makeSkin (MxTheme::Variant variant, MxTheme::PluginVariant pluginVariant,
+                 int imageWidth, int imageHeight, float scaleFactor,
+                 bool usePluginAccent)
 {
     const auto& palette = MxTheme::paletteFor (variant);
     const auto& silverKnobPalette = MxTheme::paletteFor (MxTheme::Variant::silver);
     const auto isWarm = variant == MxTheme::Variant::darkTitaniumWarmAsh;
     const auto isSilver = variant == MxTheme::Variant::silver;
+    const auto isLava = usePluginAccent && ! isSilver
+                     && pluginVariant == MxTheme::PluginVariant::dark;
     const auto warmTint = isWarm ? MxTheme::warmTint (palette)
                                  : juce::Colours::transparentBlack;
 
     MxSkin skin;
     skin.isSilver = isSilver;
+    skin.isLava = isLava;
     skin.showScrews = isSilver && palette.show_screws;
     skin.bgSurfaceHover = palette.bg_surface_hover;
     skin.pillInactiveBg = palette.pill_inactive_bg;
@@ -50,8 +56,10 @@ MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
     skin.tickColour = isSilver ? palette.label_text
                                : palette.accent_neutral.withAlpha (0.8f);
     skin.indicatorColour = isSilver ? palette.label_text : palette.accent_neutral;
-    skin.metalKnobTickColour = silverKnobPalette.label_text;
-    skin.metalKnobIndicatorColour = silverKnobPalette.label_text;
+    skin.metalKnobTickColour = isSilver ? palette.label_text
+        : isLava ? palette.text_secondary : silverKnobPalette.label_text;
+    skin.metalKnobIndicatorColour = isSilver ? palette.label_text
+        : isLava ? MxSkin::lavaCore : silverKnobPalette.label_text;
     skin.panelTop = palette.bg_panel;
     skin.panelBottom = palette.bg_panel;
     skin.panelBorder = palette.pill_inactive_border;
@@ -67,9 +75,9 @@ MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
     skin.actionBorderBottom = palette.pill_inactive_fg.withAlpha (0.25f);
     skin.textPrimary = isSilver ? palette.label_text : palette.pill_inactive_fg;
     skin.textSecondary = palette.text_secondary;
-    skin.textureOpacity = palette.panel_texture_opacity;
+    skin.textureOpacity = isLava ? 0.20f : palette.panel_texture_opacity;
     skin.capImage = MxAssets::getImage (
-        isSilver ? Asset::knobFaceSilver : Asset::knobFaceBright,
+        isSilver ? Asset::knobFaceSilver : Asset::knobCapDark,
         imageWidth, imageHeight, scaleFactor);
     skin.bezelImage = isSilver
         ? MxAssets::getImage (Asset::knobBezelSilver, imageWidth, imageHeight, scaleFactor)
@@ -80,9 +88,11 @@ MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
     skin.ledOffImage = MxAssets::getImage (Asset::ledOffDark, 16, 16, scaleFactor);
     skin.ledOnImage = MxAssets::getImage (Asset::ledOnDark, 16, 16, scaleFactor);
     skin.panelTexture = MxAssets::getOriginalImage (
-        isSilver ? Asset::panelSilver : Asset::panelDark);
+        isSilver ? Asset::panelSilver
+                 : isLava ? Asset::lavaCarbonWeave : Asset::panelDark);
     skin.sectionTexture = MxAssets::getOriginalImage (
-        isSilver ? Asset::panelSilverSoft : Asset::sectionGraphite);
+        isSilver ? Asset::panelSilverSoft
+                 : isLava ? Asset::lavaCarbonWeave : Asset::sectionGraphite);
     skin.panelGradientTop = palette.panel_gradient_top.isTransparent()
         ? palette.bg_panel : palette.panel_gradient_top;
     skin.panelGradientBottom = palette.panel_gradient_bottom.isTransparent()
@@ -93,11 +103,35 @@ MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
         ? skin.panelGradientBottom : palette.section_gradient_bottom;
     skin.headerGradientTop = palette.bg_surface_hover;
     skin.headerGradientBottom = palette.bg_panel;
-    skin.accentStart = isSilver ? palette.accent_active : palette.accent_neutral;
-    skin.accentEnd = skin.accentStart;
-    skin.accentGlow = isSilver ? palette.accent_active : palette.accent_neutral;
-    skin.accentActive = palette.accent_active.isTransparent()
-        ? MxTheme::state_active : palette.accent_active;
+    skin.accentStart = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaEmber : palette.accent_neutral;
+    skin.accentEnd = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaCore : palette.accent_neutral;
+    skin.accent = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaOrange : palette.accent_neutral;
+    skin.accentGlow = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaGlow : skin.accent.withAlpha (0.72f);
+    skin.accentGradientStart = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaEmber : palette.accent_neutral;
+    skin.accentGradientEnd = isSilver ? palette.accent_active
+        : isLava ? MxSkin::lavaAmber : palette.accent_neutral;
+    skin.accentActive = isLava ? MxSkin::lavaOrange
+        : palette.accent_active.isTransparent() ? MxTheme::state_active
+                                                : palette.accent_active;
+    skin.lavaEmberToken = MxSkin::lavaEmber;
+    skin.lavaOrangeToken = MxSkin::lavaOrange;
+    skin.lavaAmberToken = MxSkin::lavaAmber;
+    skin.lavaCoreToken = MxSkin::lavaCore;
+    skin.lavaClipToken = MxSkin::lavaClip;
+    skin.lavaTrackToken = MxSkin::lavaTrack;
+    skin.lavaGlowToken = MxSkin::lavaGlow;
+    if (isLava)
+    {
+        skin.lavaMeterFillImage = MxAssets::getOriginalImage (
+            Asset::lavaMeterFillHighRes);
+        skin.lavaMeterWellImage = MxAssets::getOriginalImage (
+            Asset::lavaMeterWellHighRes);
+    }
     skin.accentWarning = palette.accent_warning.isTransparent()
         ? MxTheme::state_warning : palette.accent_warning;
     skin.accentClip = palette.accent_clip.isTransparent()
@@ -131,7 +165,8 @@ MxSkin makeSkin (MxTheme::Variant variant, int imageWidth, int imageHeight,
 
 MxSkin MxSkin::currentAppTheme (int imageWidth, int imageHeight, float scaleFactor)
 {
-    return makeSkin (theme::ThemeColors::activeVariant, imageWidth, imageHeight,
-                     scaleFactor);
+    return makeSkin (theme::ThemeColors::activeVariant,
+                     MxTheme::PluginVariant::dark,
+                     imageWidth, imageHeight, scaleFactor, false);
 }
 }

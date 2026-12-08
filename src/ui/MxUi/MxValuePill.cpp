@@ -1,0 +1,104 @@
+#include "MxValuePill.h"
+
+#include "Fonts.h"
+#include "MxSkinManager.h"
+#include <cmath>
+#include <utility>
+
+namespace mx
+{
+MxValuePill::MxValuePill (Unit valueUnit, double initialValue)
+    : unit (valueUnit),
+      value (initialValue),
+      skin (MxSkin::current())
+{
+    setSize (preferredWidth (72.0f * MxSkin::lavaKnobCapDiameterRatio),
+             preferredHeight (72.0f * MxSkin::lavaKnobCapDiameterRatio));
+    MxSkinManager::getInstance().addChangeListener (this);
+}
+
+MxValuePill::~MxValuePill()
+{
+    MxSkinManager::getInstance().removeChangeListener (this);
+}
+
+void MxValuePill::setSkin (MxSkin newSkin)
+{
+    skin = std::move (newSkin);
+    repaint();
+}
+
+void MxValuePill::setValue (double newValue)
+{
+    if (value == newValue)
+        return;
+
+    value = newValue;
+    repaint();
+}
+
+juce::String MxValuePill::getFormattedText() const
+{
+    return formatValue (value, unit);
+}
+
+juce::String MxValuePill::formatValue (double number, Unit valueUnit)
+{
+    switch (valueUnit)
+    {
+        case Unit::percent:
+            return juce::String (juce::roundToInt (number)) + " %";
+        case Unit::decibels:
+            return juce::String (number, 1) + " dB";
+        case Unit::milliseconds:
+            return juce::String (number, 1) + " ms";
+        case Unit::hertz:
+            if (std::abs (number) >= 1000.0)
+                return juce::String (number / 1000.0, 1) + " kHz";
+            return juce::String (juce::roundToInt (number)) + " Hz";
+    }
+
+    return {};
+}
+
+int MxValuePill::preferredWidth (float capDiameter) noexcept
+{
+    return juce::jmax (60, juce::roundToInt (capDiameter * 0.55f));
+}
+
+int MxValuePill::preferredHeight (float capDiameter) noexcept
+{
+    return juce::jmax (18, juce::roundToInt (capDiameter * 0.18f));
+}
+
+void MxValuePill::paint (juce::Graphics& graphics)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    if (bounds.isEmpty())
+        return;
+
+    const auto radius = bounds.getHeight() * 0.5f;
+    graphics.setColour (skin.valueFieldBackground.darker (skin.isLava ? 0.16f : 0.0f));
+    graphics.fillRoundedRectangle (bounds, radius);
+    graphics.setColour (skin.valueFieldBorderDark);
+    graphics.drawRoundedRectangle (bounds, radius, 1.0f);
+
+    const auto inset = bounds.reduced (1.0f);
+    graphics.setColour (skin.valueFieldBorderLight.withAlpha (
+        skin.isLava ? 0.58f : 0.42f));
+    graphics.drawLine (inset.getX() + radius * 0.45f, inset.getY() + 0.5f,
+                       inset.getRight() - radius * 0.45f, inset.getY() + 0.5f,
+                       1.0f);
+
+    graphics.setColour (skin.textPrimary);
+    graphics.setFont (Fonts::mono (11.5f));
+    graphics.drawText (getFormattedText(), inset.toNearestInt(),
+                       juce::Justification::centred, true);
+}
+
+void MxValuePill::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    setSkin (MxSkin::current (preferredWidth (72.0f), preferredHeight (72.0f),
+                              getDesktopScaleFactor()));
+}
+}

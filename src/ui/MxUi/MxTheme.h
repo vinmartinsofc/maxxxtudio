@@ -30,17 +30,33 @@ struct MxTheme final
 
     static int pluginVariantIndex (PluginVariant variant)
     {
-        return variant == PluginVariant::silver ? 1 : 0;
+        switch (variant)
+        {
+            case PluginVariant::dark: return 0;
+            case PluginVariant::silver: return 1;
+        }
+
+        return 0;
     }
 
     static PluginVariant pluginVariantFromIndex (int index)
     {
-        return index == 1 ? PluginVariant::silver : PluginVariant::dark;
+        switch (index)
+        {
+            case 1: return PluginVariant::silver;
+            default: return PluginVariant::dark;
+        }
     }
 
     static const char* pluginVariantName (PluginVariant variant)
     {
-        return variant == PluginVariant::silver ? "Silver" : "Dark";
+        switch (variant)
+        {
+            case PluginVariant::dark: return "Dark (Lava)";
+            case PluginVariant::silver: return "Silver";
+        }
+
+        return "Dark (Lava)";
     }
 
     static void setPluginVariant (PluginVariant variant)
@@ -106,7 +122,7 @@ struct MxTheme final
             juce::Colour (0xffa5aaaf), juce::Colour (0xff292e32),
             juce::Colour (0xffdce0e3), juce::Colour (0xff629bb2),
             juce::Colour (0xff202529), juce::Colour (0xff28a9d8),
-            juce::Colour (0xff5d6870),
+            juce::Colour (0xff5b666e),
             juce::Colour (0xfff0f1f2), juce::Colour (0xffd2d5d8),
             juce::Colour (0xff394147), juce::Colour (0xff171b1f),
             juce::Colour (0xff34d399), juce::Colour (0xfffacc15),

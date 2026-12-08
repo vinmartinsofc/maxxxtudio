@@ -17,7 +17,10 @@ juce::Point<float> knobIndicatorPoint (juce::Point<float> centre, float radius,
 juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
                              float proportion);
 void drawKnobValueArc (juce::Graphics&, juce::Point<float> centre, float radius,
-                       float proportion, const MxSkin&);
+                       float proportion, const MxSkin&, float knobDiameter = 0.0f);
+void drawKnobModulationRange (juce::Graphics&, juce::Point<float> centre, float radius,
+                             float lowerProportion, float upperProportion,
+                             const MxSkin&);
 }
 
 enum class KnobSize
@@ -25,6 +28,13 @@ enum class KnobSize
     S,
     M,
     L
+};
+
+enum class MxLavaKnobRole
+{
+    Hero,
+    Standard,
+    Compact
 };
 
 enum class ValueFormat
@@ -38,8 +48,8 @@ enum class ValueFormat
     bpm
 };
 
-class MxKnob final : public juce::Component,
-                     private juce::ChangeListener
+class MxKnob : public juce::Component,
+               private juce::ChangeListener
 {
 public:
     MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
@@ -47,10 +57,15 @@ public:
     MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
             const juce::String& label, MxPluginKnobSize,
             ValueFormat = ValueFormat::number);
+    MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
+            const juce::String& label, int diameter,
+            ValueFormat = ValueFormat::number);
     ~MxKnob() override;
 
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
+    void setValueFieldVisible (bool);
+    void setModulationRange (float lowerProportion, float upperProportion);
     void setParameterAttachment (juce::AudioProcessorValueTreeState&,
                                  const juce::String& parameterId);
     void setValueTextOverride (std::function<juce::String()>);
@@ -82,6 +97,8 @@ private:
     int diameter;
     bool standardPluginStyle = false;
     ValueFormat valueFormat;
+    float modulationRangeLow = 0.0f;
+    float modulationRangeHigh = 0.0f;
     juce::String attachedParameterId;
     std::function<juce::String()> valueTextOverride;
     bool labelBelowKnob = false;
@@ -95,5 +112,26 @@ private:
     juce::Rectangle<float> shadowBounds;
     juce::Image staticCache;
     juce::Rectangle<float> staticBounds;
+};
+
+class MxLavaKnob final : public MxKnob
+{
+public:
+    using Role = MxLavaKnobRole;
+
+    MxLavaKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
+                const juce::String& label, Role, ValueFormat = ValueFormat::number);
+
+    static constexpr int diameterFor (Role role) noexcept
+    {
+        switch (role)
+        {
+            case Role::Hero: return 72;
+            case Role::Standard: return 48;
+            case Role::Compact: return 36;
+        }
+
+        return 72;
+    }
 };
 }

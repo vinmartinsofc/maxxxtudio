@@ -2,13 +2,29 @@
 
 #include "MxAssets.h"
 #include <juce_graphics/juce_graphics.h>
+#include <array>
 
 namespace mx
 {
 struct MxSkin
 {
+    inline static const juce::Colour lavaEmber { 0xffb3200f };
+    inline static const juce::Colour lavaOrange { 0xffff6a1a };
+    inline static const juce::Colour lavaAmber { 0xffffc24a };
+    inline static const juce::Colour lavaCore { 0xffffe2a8 };
+    inline static const juce::Colour lavaClip { 0xffff3b1f };
+    inline static const juce::Colour lavaTrack { 0xff2a1612 };
+    inline static const juce::Colour lavaGlow = lavaOrange.withAlpha (0.55f);
+    inline static constexpr float lavaKnobCapDiameterRatio = 0.72f;
+    inline static constexpr float lavaArcTrackThickness = 1.0f;
+    inline static constexpr std::array<float, 3> lavaArcGlowWidthIncrease { 8.0f, 5.0f, 2.0f };
+    inline static constexpr std::array<float, 3> lavaArcGlowAlpha { 0.08f, 0.15f, 0.28f };
+
     juce::Image capImage;
     juce::Image bezelImage;
+    juce::Image lavaKnobBackplateImage;
+    juce::Image lavaMeterFillImage;
+    juce::Image lavaMeterWellImage;
     juce::Colour capRimTop;
     juce::Colour capRimBottom;
     juce::Image buttonFaceImage;
@@ -54,10 +70,20 @@ struct MxSkin
     juce::Colour actionBorderBottom;
     juce::Colour textPrimary;
     juce::Colour textSecondary;
+    juce::Colour accent;
     juce::Colour accentStart;
     juce::Colour accentEnd;
     juce::Colour accentGlow;
+    juce::Colour accentGradientStart;
+    juce::Colour accentGradientEnd;
     juce::Colour accentActive;
+    juce::Colour lavaEmberToken;
+    juce::Colour lavaOrangeToken;
+    juce::Colour lavaAmberToken;
+    juce::Colour lavaCoreToken;
+    juce::Colour lavaClipToken;
+    juce::Colour lavaTrackToken;
+    juce::Colour lavaGlowToken;
     juce::Colour accentWarning;
     juce::Colour accentClip;
     juce::Colour labelText;
@@ -75,6 +101,7 @@ struct MxSkin
     juce::Colour valueFieldBorderDark;
     juce::Colour valueFieldBorderLight;
     bool isSilver = false;
+    bool isLava = false;
     bool showScrews = false;
     float smallKnobFaceContrast = 1.0f;
     float textureOpacity = 0.15f;
@@ -94,6 +121,43 @@ struct MxSkin
     static MxSkin currentAppTheme (int imageWidth = 256, int imageHeight = 256,
                                    float scaleFactor = 1.0f);
 };
+
+constexpr float lavaArcThicknessForDiameter (float diameter) noexcept
+{
+    return diameter * MxSkin::lavaKnobCapDiameterRatio * 0.09f;
+}
+
+constexpr float lavaKnobCapRadius (float diameter) noexcept
+{
+    return diameter * MxSkin::lavaKnobCapDiameterRatio * 0.5f;
+}
+
+constexpr float lavaKnobOuterRadius (float diameter) noexcept
+{
+    return diameter * 0.5f - 0.5f;
+}
+
+constexpr float lavaKnobArcRadius (float diameter) noexcept
+{
+    return (lavaKnobCapRadius (diameter) + lavaKnobOuterRadius (diameter)) * 0.5f;
+}
+
+constexpr float lavaArcGlowStrokeWidth (float diameter, std::size_t layer) noexcept
+{
+    if (layer >= MxSkin::lavaArcGlowWidthIncrease.size())
+        return lavaArcThicknessForDiameter (diameter);
+
+    const auto thickness = lavaArcThicknessForDiameter (diameter);
+    const auto maxWidth = 2.0f * (lavaKnobOuterRadius (diameter)
+                                  - lavaKnobArcRadius (diameter));
+    const auto requestedIncrease = MxSkin::lavaArcGlowWidthIncrease[0]
+                                 * (diameter / 72.0f);
+    const auto availableIncrease = maxWidth - thickness;
+    const auto scale = availableIncrease < requestedIncrease
+        ? availableIncrease / requestedIncrease : 1.0f;
+    return thickness + MxSkin::lavaArcGlowWidthIncrease[layer]
+                     * (diameter / 72.0f) * scale;
+}
 
 inline juce::ColourGradient meterFillGradient (
     const MxSkin& skin, juce::Point<float> start, juce::Point<float> end,

@@ -27,9 +27,43 @@ const char* resourceName (mx::Asset asset)
         case mx::Asset::panelSilver: return "panel_silver_jpg";
         case mx::Asset::panelSilverSoft: return "panel_silver_2_jpg";
         case mx::Asset::sectionGraphite: return "section_graphite_jpg";
+        case mx::Asset::panelDarkSeamless: return "panel_dark_seamless_png";
+        case mx::Asset::sectionGraphiteSeamless: return "section_graphite_seamless_png";
+        case mx::Asset::lavaKnobBackplate36: return "knob_backplate_36_png";
+        case mx::Asset::lavaKnobBackplate36HighRes: return "knob_backplate_36_2x_png";
+        case mx::Asset::lavaKnobBackplate48: return "knob_backplate_48_png";
+        case mx::Asset::lavaKnobBackplate48HighRes: return "knob_backplate_48_2x_png";
+        case mx::Asset::lavaKnobBackplate72: return "knob_backplate_72_png";
+        case mx::Asset::lavaKnobBackplate72HighRes: return "knob_backplate_72_2x_png";
+        case mx::Asset::lavaKnobCap36: return "knob_cap_nopointer_36_png";
+        case mx::Asset::lavaKnobCap36HighRes: return "knob_cap_nopointer_36_2x_png";
+        case mx::Asset::lavaKnobCap48: return "knob_cap_nopointer_48_png";
+        case mx::Asset::lavaKnobCap48HighRes: return "knob_cap_nopointer_48_2x_png";
+        case mx::Asset::lavaKnobCap72: return "knob_cap_nopointer_72_png";
+        case mx::Asset::lavaKnobCap72HighRes: return "knob_cap_nopointer_72_2x_png";
+        case mx::Asset::lavaCarbonWeave: return "carbon_weave_512_png";
+        case mx::Asset::lavaPanelCard: return "panel_card_9slice_png";
+        case mx::Asset::lavaPanelCardHighRes: return "panel_card_9slice_2x_png";
+        case mx::Asset::lavaMeterFillHighRes: return "meter_fill_lava_2x_png";
+        case mx::Asset::lavaMeterWellHighRes: return "meter_well_bg_2x_png";
     }
 
     return "";
+}
+
+mx::Asset highResolutionAsset (mx::Asset asset)
+{
+    switch (asset)
+    {
+        case mx::Asset::lavaKnobBackplate36: return mx::Asset::lavaKnobBackplate36HighRes;
+        case mx::Asset::lavaKnobBackplate48: return mx::Asset::lavaKnobBackplate48HighRes;
+        case mx::Asset::lavaKnobBackplate72: return mx::Asset::lavaKnobBackplate72HighRes;
+        case mx::Asset::lavaKnobCap36: return mx::Asset::lavaKnobCap36HighRes;
+        case mx::Asset::lavaKnobCap48: return mx::Asset::lavaKnobCap48HighRes;
+        case mx::Asset::lavaKnobCap72: return mx::Asset::lavaKnobCap72HighRes;
+        case mx::Asset::lavaPanelCard: return mx::Asset::lavaPanelCardHighRes;
+        default: return asset;
+    }
 }
 
 juce::Image loadImage (const char* name)
@@ -112,7 +146,7 @@ juce::Image MxAssets::getImage (Asset asset, int width, int height, float scaleF
             return found->second;
     }
 
-    auto image = getOriginalImage (asset);
+    auto image = getOriginalImage (scale > 1.0f ? highResolutionAsset (asset) : asset);
     if (image.isNull())
         return {};
 

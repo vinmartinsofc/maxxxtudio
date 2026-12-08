@@ -15,12 +15,30 @@ MxMeter::MxMeter (Mode meterMode)
 
 MxMeter::~MxMeter()
 {
+    stopTimer();
     MxSkinManager::getInstance().removeChangeListener (this);
 }
 
 void MxMeter::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
+    if (! skin.isLava)
+    {
+        clipLatched = false;
+        stopTimer();
+    }
+    repaint();
+}
+
+void MxMeter::timerCallback()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    if (static_cast<juce::uint32> (now - lastClipTimeMs)
+        < static_cast<juce::uint32> (lavaClipReleaseMilliseconds))
+        return;
+
+    clipLatched = false;
+    stopTimer();
     repaint();
 }
 
@@ -38,6 +56,13 @@ void MxMeter::setStereoLevels (float left, float right)
 {
     leftValue = juce::jlimit (0.0f, 1.0f, left);
     rightValue = juce::jlimit (0.0f, 1.0f, right);
+    if (skin.isLava && (leftValue >= 0.995f || rightValue >= 0.995f))
+    {
+        clipLatched = true;
+        lastClipTimeMs = juce::Time::getMillisecondCounter();
+        if (! isTimerRunning())
+            startTimerHz (60);
+    }
     repaint();
 }
 
@@ -104,18 +129,83 @@ void MxMeter::paint (juce::Graphics& g)
         if (tube.isEmpty())
             return;
 
-        g.setColour (skin.rimDark);
-        g.fillRoundedRectangle (tube, tube.getWidth() * 0.5f);
-        g.setColour (skin.meterWell);
-        g.fillRoundedRectangle (tube.reduced (1.0f, 0.0f), tube.getWidth() * 0.25f);
+        if (skin.isLava && skin.lavaMeterWellImage.isValid())
+        {
+            g.drawImage (skin.lavaMeterWellImage, tube);
+        }
+        else
+        {
+            g.setColour (skin.rimDark);
+            g.fillRoundedRectangle (tube, tube.getWidth() * 0.5f);
+            g.setColour (skin.meterWell);
+            g.fillRoundedRectangle (
+                tube.reduced (1.0f, 0.0f), tube.getWidth() * 0.25f);
+        }
 
         const auto fillHeight = tube.getHeight() * juce::jlimit (0.0f, 1.0f, value);
         if (fillHeight <= 0.0f)
+        {
+            if (skin.isLava && clipLatched)
+            {
+                g.setColour (skin.lavaClipToken);
+                g.fillRect (tube.getX() + 1.0f, tube.getY() + 1.0f,
+                            tube.getWidth() - 2.0f, 3.0f);
+            }
             return;
+        }
 
         const auto fillBounds = tube.withY (tube.getBottom() - fillHeight)
                                     .withHeight (fillHeight)
                                     .reduced (1.0f, 0.0f);
+        if (skin.isLava)
+        {
+            if (skin.lavaMeterFillImage.isValid())
+            {
+                const auto& fill = skin.lavaMeterFillImage;
+                const auto sourceHeight = juce::jmax (
+                    1, juce::roundToInt (fill.getHeight()
+                                          * fillHeight / tube.getHeight()));
+                const auto sourceY = fill.getHeight() - sourceHeight;
+                const auto destinationPixels = fillBounds.toNearestInt();
+                g.drawImage (
+                    fill, destinationPixels.getX(), destinationPixels.getY(),
+                    destinationPixels.getWidth(), destinationPixels.getHeight(),
+                    0, sourceY, fill.getWidth(), sourceHeight);
+            }
+            else
+            {
+                constexpr int segmentCount = 24;
+                const auto segmentGap = 1.0f;
+                const auto segmentHeight = juce::jmax (
+                    1.0f, (tube.getHeight() - segmentGap * (segmentCount + 1))
+                              / segmentCount);
+                for (int segment = 0; segment < segmentCount; ++segment)
+                {
+                    const auto threshold = static_cast<float> (segment + 1)
+                                         / segmentCount;
+                    if (value < threshold)
+                        continue;
+                    const auto y = tube.getBottom() - segmentHeight
+                                 - segment * (segmentHeight + segmentGap);
+                    const auto colour = skin.lavaEmberToken.interpolatedWith (
+                        skin.lavaAmberToken,
+                        static_cast<float> (segment) / (segmentCount - 1));
+                    g.setColour (colour);
+                    g.fillRoundedRectangle (
+                        tube.getX() + 1.0f, y, tube.getWidth() - 2.0f,
+                        segmentHeight, 1.0f);
+                }
+            }
+
+            if (clipLatched)
+            {
+                g.setColour (skin.lavaClipToken);
+                g.fillRect (tube.getX() + 1.0f, tube.getY() + 1.0f,
+                            tube.getWidth() - 2.0f, 3.0f);
+            }
+            return;
+        }
+
         const auto gradient = meterFillGradient (
             skin, { tube.getCentreX(), tube.getBottom() },
             { tube.getCentreX(), tube.getY() });

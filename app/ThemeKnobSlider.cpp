@@ -253,7 +253,7 @@ KnobWithLabel::KnobWithLabel()
 
     caption.setJustificationType (juce::Justification::centred);
     caption.setColour (juce::Label::textColourId, theme::textTertiary());
-    caption.setFont (theme::fontOptions (9.0f));
+    caption.setFont (Fonts::label (Fonts::TextTokens::controlLabel));
     caption.setInterceptsMouseClicks (false, false);
     caption.setVisible (false);
     addAndMakeVisible (caption);
@@ -262,7 +262,7 @@ KnobWithLabel::KnobWithLabel()
     valueLabel.setColour (juce::Label::textColourId, theme::text());
     valueLabel.setColour (juce::Label::backgroundColourId, theme::ThemeColors::bg_surface);
     valueLabel.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
-    valueLabel.setFont (Fonts::mono (9.5f));
+    valueLabel.setFont (Fonts::mono (Fonts::TextTokens::valueText));
     valueLabel.setEditable (true, true, false);
     valueLabel.setVisible (false);
     valueLabel.onEditorHide = [this]
@@ -517,7 +517,8 @@ juce::Font MaxxLookAndFeel::getLabelFont (juce::Label& label)
     const auto size = currentFont.getHeight();
     const auto monoTypeface = Fonts::mono (size).getTypeface();
     if (monoTypeface != nullptr && currentFont.getTypefacePtr() == monoTypeface)
-        return currentFont;
+        return size >= Fonts::TextTokens::valueText
+            ? currentFont : juce::Font (Fonts::mono (Fonts::TextTokens::valueText));
 
     const auto style = currentFont.getStyleFlags();
     const auto options = (style & juce::Font::bold) != 0

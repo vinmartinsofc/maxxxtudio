@@ -4,8 +4,10 @@
 #include "MxCheckBox.h"
 #include "Fonts.h"
 #include "MxGlassDisplay.h"
+#include "MxCard.h"
 #include "MxPanel.h"
 #include "MxMeter.h"
+#include "MxValuePill.h"
 #include "MxSkinManager.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
@@ -17,6 +19,11 @@
 #include <cmath>
 #include <memory>
 #include <utility>
+#include <vector>
+
+#ifndef MX_SHOW_SILVER_DEMO
+#define MX_SHOW_SILVER_DEMO 0
+#endif
 
 namespace
 {
@@ -44,10 +51,23 @@ public:
         add ("knob_s", "Small", 0.34f);
         add ("knob_m", "Medium", 0.62f);
         add ("knob_l", "Large", 0.81f);
+        add ("hero_alpha", "Macro Alpha", 0.42f);
+        add ("hero_beta", "Macro Beta", 0.68f);
+        add ("detail_a", "Detail A", 0.30f);
+        add ("detail_b", "Detail B", 0.54f);
+        add ("detail_c", "Detail C", 0.72f);
+        add ("detail_d", "Detail D", 0.24f);
         for (const auto percentage : std::array<int, 5> { 0, 25, 50, 75, 100 })
             add (juce::String ("arc_") + juce::String (percentage),
                  juce::String ("Arc ") + juce::String (percentage),
                  static_cast<float> (percentage) / 100.0f);
+        for (const auto diameter : std::array<int, 3> { 72, 48, 36 })
+            for (const auto percentage : std::array<int, 5> { 0, 25, 50, 75, 100 })
+                add ("capture_" + juce::String (diameter) + "_"
+                         + juce::String (percentage),
+                     "Capture " + juce::String (diameter) + " "
+                         + juce::String (percentage),
+                     static_cast<float> (percentage) / 100.0f);
         layout.add (std::make_unique<juce::AudioParameterBool> (
             juce::ParameterID ("enabled", 1), "Enabled", false));
         layout.add (std::make_unique<juce::AudioParameterBool> (
@@ -213,98 +233,328 @@ mx::MxSkin makeTokenShowcaseSkin()
     return skin;
 }
 
+class DemoKnobCell final : public juce::Component,
+                           private juce::Slider::Listener
+{
+public:
+    DemoKnobCell (juce::AudioProcessorValueTreeState& parameters,
+                  const juce::String& parameterId, const juce::String& label,
+                  mx::MxLavaKnob::Role role, mx::MxValuePill::Unit unit,
+                  double minimum, double maximum)
+        : knob (parameters, parameterId, label, role),
+          valuePill (unit),
+          roleSize (role),
+          minimumValue (minimum),
+          maximumValue (maximum)
+    {
+        addAndMakeVisible (knob);
+        addAndMakeVisible (valuePill);
+        knob.getSlider().addListener (this);
+        updatePill();
+    }
+
+    ~DemoKnobCell() override
+    {
+        knob.getSlider().removeListener (this);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        knob.setSkin (skin);
+        valuePill.setSkin (std::move (skin));
+        repaint();
+    }
+
+    void resized() override
+    {
+        const auto knobHeight = knob.getPreferredHeight();
+        knob.setBounds (0, 0, getWidth(), knobHeight);
+
+        const auto capDiameter = static_cast<float> (
+            mx::MxLavaKnob::diameterFor (roleSize))
+            * mx::MxSkin::lavaKnobCapDiameterRatio;
+        const auto pillWidth = mx::MxValuePill::preferredWidth (capDiameter);
+        const auto pillHeight = mx::MxValuePill::preferredHeight (capDiameter);
+        valuePill.setBounds ((getWidth() - pillWidth) / 2,
+                             knobHeight + 3, pillWidth, pillHeight);
+    }
+
+    int getPreferredHeight() const noexcept
+    {
+        const auto capDiameter = static_cast<float> (
+            mx::MxLavaKnob::diameterFor (roleSize))
+            * mx::MxSkin::lavaKnobCapDiameterRatio;
+        return knob.getPreferredHeight() + 3
+             + mx::MxValuePill::preferredHeight (capDiameter);
+    }
+
+private:
+    void sliderValueChanged (juce::Slider*) override
+    {
+        updatePill();
+    }
+
+    void updatePill()
+    {
+        const auto proportion = knob.getSlider().getValue();
+        valuePill.setValue (minimumValue + proportion * (maximumValue - minimumValue));
+    }
+
+    mx::MxLavaKnob knob;
+    mx::MxValuePill valuePill;
+    mx::MxLavaKnob::Role roleSize;
+    double minimumValue;
+    double maximumValue;
+};
+
+class DemoModePills final : public juce::Component
+{
+public:
+    DemoModePills()
+    {
+        constexpr std::array<const char*, 3> labels {
+            "STATE A", "STATE B", "STATE C"
+        };
+        for (std::size_t index = 0; index < buttons.size(); ++index)
+        {
+            buttons[index] = std::make_unique<mx::MxButton> (labels[index]);
+            buttons[index]->setActionStyle (true);
+            buttons[index]->setClickingTogglesState (true);
+            buttons[index]->setToggleState (index == 0,
+                                            juce::dontSendNotification);
+            buttons[index]->onClick = [this, index] { select (index); };
+            addAndMakeVisible (*buttons[index]);
+        }
+    }
+
+    void setSkin (const mx::MxSkin& skin)
+    {
+        for (auto& button : buttons)
+            button->setSkin (skin);
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds();
+        constexpr int gap = 6;
+        const auto buttonWidth = juce::jmax (
+            1, (bounds.getWidth() - gap * static_cast<int> (buttons.size() - 1))
+                   / static_cast<int> (buttons.size()));
+        for (std::size_t index = 0; index < buttons.size(); ++index)
+            buttons[index]->setBounds (
+                static_cast<int> (index) * (buttonWidth + gap), 0,
+                buttonWidth, bounds.getHeight());
+    }
+
+private:
+    void select (std::size_t selected)
+    {
+        for (std::size_t index = 0; index < buttons.size(); ++index)
+            buttons[index]->setToggleState (index == selected,
+                                            juce::dontSendNotification);
+    }
+
+    std::array<std::unique_ptr<mx::MxButton>, 3> buttons;
+};
+
+class DemoDisplayStack final : public juce::Component
+{
+public:
+    DemoDisplayStack()
+        : skin (mx::MxSkin::current()),
+          samples (makeSpectrumSamples())
+    {
+        display.setContentPainter ([this] (
+            juce::Graphics& graphics, juce::Rectangle<float> bounds)
+        {
+            mx::drawLavaSpectrum (graphics, bounds, samples, skin);
+        });
+        meter.setChannelLabelsVisible (false);
+        meter.setStereoLevels (0.72f, 0.88f);
+        addAndMakeVisible (display);
+        addAndMakeVisible (meter);
+        addAndMakeVisible (modes);
+    }
+
+    void setSkin (mx::MxSkin newSkin)
+    {
+        skin = std::move (newSkin);
+        display.setSkin (skin);
+        meter.setSkin (skin);
+        modes.setSkin (skin);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        auto modeBounds = area.removeFromBottom (30);
+        area.removeFromBottom (6);
+        auto meterBounds = area.removeFromRight (50).reduced (0, 2);
+        area.removeFromRight (8);
+        display.setBounds (area);
+        meter.setBounds (meterBounds);
+        modes.setBounds (modeBounds);
+    }
+
+private:
+    static std::vector<float> makeSpectrumSamples()
+    {
+        std::vector<float> result;
+        result.reserve (128);
+        for (int index = 0; index < 128; ++index)
+        {
+            const auto x = static_cast<float> (index) / 127.0f;
+            const auto peakA = std::exp (-std::pow ((x - 0.28f) / 0.055f, 2.0f));
+            const auto peakB = std::exp (-std::pow ((x - 0.57f) / 0.085f, 2.0f));
+            const auto peakC = std::exp (-std::pow ((x - 0.82f) / 0.035f, 2.0f));
+            const auto ripple = 0.08f * (std::sin (x * 52.0f) + 1.0f);
+            result.push_back (juce::jlimit (
+                0.04f, 0.96f, 0.09f + ripple + 0.56f * peakA
+                           + 0.44f * peakB + 0.30f * peakC));
+        }
+        return result;
+    }
+
+    mx::MxSkin skin;
+    std::vector<float> samples;
+    mx::MxGlassDisplay display;
+    mx::MxMeter meter { mx::MxMeter::Mode::stereo };
+    DemoModePills modes;
+};
+
+class ArcPaletteSheet final : public juce::Component
+{
+public:
+    ArcPaletteSheet (juce::AudioProcessorValueTreeState& parameters,
+                     mx::MxSkin paletteSkin, const juce::String& paletteName)
+        : state (parameters), skin (std::move (paletteSkin)),
+          title ("MXUI  /  " + paletteName.toUpperCase() + " KNOB ARCS")
+    {
+        constexpr std::array<int, 3> diameters { 72, 48, 36 };
+        constexpr std::array<int, 5> percentages { 0, 25, 50, 75, 100 };
+        constexpr int columnStart = 100;
+        constexpr int columnWidth = 200;
+        constexpr int rowStart = 72;
+        constexpr int rowHeight = 140;
+
+        for (std::size_t row = 0; row < diameters.size(); ++row)
+            for (std::size_t column = 0; column < percentages.size(); ++column)
+            {
+                const auto diameter = diameters[row];
+                const auto percentage = percentages[column];
+                auto knob = std::make_unique<mx::MxKnob> (
+                    state, "capture_" + juce::String (diameter) + "_"
+                               + juce::String (percentage),
+                    juce::String(),
+                    diameter, mx::ValueFormat::normalizedPercent);
+                knob->setSkin (skin);
+                knob->setBounds (
+                    columnStart + static_cast<int> (column) * columnWidth + 10,
+                    rowStart + static_cast<int> (row) * rowHeight, 180, 130);
+                knob->getSlider().setValue (
+                    static_cast<double> (percentage) / 100.0,
+                    juce::sendNotificationSync);
+                addAndMakeVisible (*knob);
+                knobs.push_back (std::move (knob));
+            }
+    }
+
+    void paint (juce::Graphics& graphics) override
+    {
+        graphics.fillAll (skin.windowBackground);
+        mx::drawMetalPlate (graphics, getLocalBounds().toFloat(), skin,
+                            skin.panelTexture, {}, false, true);
+        graphics.setColour (skin.textPrimary);
+        graphics.setFont (Fonts::heading (18.0f));
+        graphics.drawText (title, 20, 12, getWidth() - 40, 26,
+                           juce::Justification::centredLeft);
+
+        constexpr std::array<int, 3> diameters { 72, 48, 36 };
+        constexpr int rowStart = 72;
+        constexpr int rowHeight = 140;
+        for (std::size_t row = 0; row < diameters.size(); ++row)
+        {
+            graphics.setColour (skin.textSecondary);
+            graphics.setFont (Fonts::label (11.0f));
+            graphics.drawText (juce::String (diameters[row]) + " PX",
+                               18, rowStart + static_cast<int> (row) * rowHeight + 50,
+                               72, 18, juce::Justification::centredLeft);
+        }
+    }
+
+private:
+    juce::AudioProcessorValueTreeState& state;
+    mx::MxSkin skin;
+    juce::String title;
+    std::vector<std::unique_ptr<mx::MxKnob>> knobs;
+};
+
 class KnobShowcase final : public juce::Component,
                            private juce::ChangeListener
 {
 public:
     KnobShowcase()
-        : panel ("KNOB HARDWARE", "SILVER FACE / PRINTED SCALE / ROTATING MARKER"),
-          arcPanel ("KNOB POSITIONS", "MEDIUM / 0%, 25%, 50%, 75%, 100%"),
-          componentPanel ("HARDWARE CONTROLS", "BUTTONS / SWITCHES / LED / METER"),
-          glassDisplay(),
-          smallKnob (processor.parameters, "knob_s", "SMALL",
-                     mx::KnobSize::S, mx::ValueFormat::normalizedPercent),
-          mediumKnob (processor.parameters, "knob_m", "MEDIUM",
-                      mx::KnobSize::M, mx::ValueFormat::normalizedPercent),
-          largeKnob (processor.parameters, "knob_l", "LARGE",
-                     mx::KnobSize::L, mx::ValueFormat::normalizedPercent),
-          enableToggle (processor.parameters, "enabled", "ENABLE"),
-          signalToggle (processor.parameters, "signal", "SIGNAL"),
-          ledCheckBox (processor.parameters, "checkbox_led", "CHECK"),
-          meter (mx::MxMeter::Mode::stereo),
-          modeBox ("MODE"),
-          valueField ("-12.0 dB")
+        : showcaseSkin (makeTokenShowcaseSkin()),
+          heroAlpha (processor.parameters, "hero_alpha", "MACRO ONE",
+                     mx::MxLavaKnob::Role::Hero, mx::MxValuePill::Unit::percent,
+                     0.0, 100.0),
+          heroBeta (processor.parameters, "hero_beta", "MACRO TWO",
+                    mx::MxLavaKnob::Role::Hero, mx::MxValuePill::Unit::decibels,
+                    -18.0, 18.0),
+          displayStack()
     {
-        refreshSkin();
+        heroAlpha.setSkin (showcaseSkin);
+        heroBeta.setSkin (showcaseSkin);
+        displayStack.setSkin (showcaseSkin);
+        addAndMakeVisible (heroAlpha);
+        addAndMakeVisible (heroBeta);
+        addAndMakeVisible (displayStack);
 
-        glassDisplay.setContentPainter ([this] (
-            juce::Graphics& g, juce::Rectangle<float> bounds)
+        constexpr std::array<const char*, 4> cardTitles {
+            "DETAIL A", "DETAIL B", "DETAIL C", "DETAIL D"
+        };
+        constexpr std::array<const char*, 4> knobLabels {
+            "CONTROL A", "CONTROL B", "CONTROL C", "CONTROL D"
+        };
+        constexpr std::array<mx::MxValuePill::Unit, 4> units {
+            mx::MxValuePill::Unit::percent,
+            mx::MxValuePill::Unit::milliseconds,
+            mx::MxValuePill::Unit::hertz,
+            mx::MxValuePill::Unit::decibels
+        };
+        constexpr std::array<double, 4> minima { 0.0, 0.0, 20.0, -18.0 };
+        constexpr std::array<double, 4> maxima { 100.0, 500.0, 18000.0, 18.0 };
+        constexpr std::array<const char*, 4> parameterIds {
+            "detail_a", "detail_b", "detail_c", "detail_d"
+        };
+        for (std::size_t index = 0; index < bottomCards.size(); ++index)
         {
-            juce::Path waveform;
-            constexpr int samples = 100;
-            for (int sample = 0; sample <= samples; ++sample)
-            {
-                const auto proportion = static_cast<float> (sample) / samples;
-                const auto phase = proportion * juce::MathConstants<float>::twoPi * 2.0f;
-                const auto x = bounds.getX() + proportion * bounds.getWidth();
-                const auto y = bounds.getCentreY()
-                             + std::sin (phase) * bounds.getHeight() * 0.32f;
-                if (sample == 0)
-                    waveform.startNewSubPath (x, y);
-                else
-                    waveform.lineTo (x, y);
-            }
-
-            const auto stroke = [&] (float width, float alpha)
-            {
-                g.setColour (showcaseSkin.accentActive.withAlpha (alpha));
-                g.strokePath (waveform, juce::PathStrokeType (
-                    width, juce::PathStrokeType::curved,
-                    juce::PathStrokeType::rounded));
-            };
-            stroke (6.0f, 0.12f);
-            stroke (3.5f, 0.24f);
-            stroke (2.0f, 0.92f);
-        });
-        modeBox.addItem ("Clean", 1);
-        modeBox.addItem ("Warm", 2);
-        modeBox.addItem ("Bright", 3);
-        modeBox.attachTo (processor.parameters, "mode");
-        meter.setStereoLevels (0.86f, 0.68f);
-
-        actionButton.setButtonText ("POWER");
-        actionButton.setActionStyle (true);
-        actionButton.setClickingTogglesState (true);
-        actionButton.setToggleState (true, juce::dontSendNotification);
-        actionButton.setIndicatorVisible (true);
-        bypassButton.setButtonText ("BYPASS");
-        bypassButton.setActionStyle (true);
-        bypassButton.setClickingTogglesState (true);
-        bypassButton.setToggleState (true, juce::dontSendNotification);
-        bypassButton.setIndicatorVisible (true);
-        bypassButton.setIndicatorTone (mx::MxButton::IndicatorTone::warning);
-
-        constexpr std::array<int, 5> arcPercentages { 0, 25, 50, 75, 100 };
-        for (std::size_t index = 0; index < arcPercentages.size(); ++index)
-        {
-            const auto percentage = arcPercentages[index];
-            const auto parameterId = juce::String ("arc_") + juce::String (percentage);
-            arcKnobs[index] = std::make_unique<mx::MxKnob> (
-                processor.parameters, parameterId,
-                juce::String (percentage) + juce::String ("%"),
-                mx::KnobSize::M, mx::ValueFormat::normalizedPercent);
-            arcKnobs[index]->setSkin (showcaseSkin);
-            arcKnobRow.addKnob (*arcKnobs[index]);
+            bottomCards[index] = std::make_unique<mx::MxCard> (cardTitles[index]);
+            bottomCards[index]->setSkin (showcaseSkin);
+            bottomKnobs[index] = std::make_unique<DemoKnobCell> (
+                processor.parameters, parameterIds[index], knobLabels[index],
+                mx::MxLavaKnob::Role::Standard, units[index],
+                minima[index], maxima[index]);
+            bottomKnobs[index]->setSkin (showcaseSkin);
+            bottomCards[index]->addAndMakeVisible (*bottomKnobs[index]);
+            addAndMakeVisible (*bottomCards[index]);
         }
-        arcPanel.addAndMakeVisible (arcKnobRow);
 
-        for (auto* knob : knobs())
-            panel.addAndMakeVisible (*knob);
-        componentPanel.addAndMakeVisible (controlsRow);
-        addAndMakeVisible (panel);
-        addAndMakeVisible (arcPanel);
-        addAndMakeVisible (componentPanel);
-        addAndMakeVisible (glassDisplay);
+#if MX_SHOW_SILVER_DEMO
+        silverToggle.setActionStyle (true);
+        silverToggle.setButtonText ("SILVER PREVIEW");
+        silverToggle.onClick = [this]
+        {
+            const auto nextVariant = showcaseSkin.isSilver
+                ? mx::MxTheme::PluginVariant::dark
+                : mx::MxTheme::PluginVariant::silver;
+            mx::MxTheme::setPluginVariant (nextVariant);
+            mx::MxSkinManager::getInstance().notifyThemeChanged();
+        };
+        addAndMakeVisible (silverToggle);
+#endif
+
+        refreshSkin();
         mx::MxSkinManager::getInstance().addChangeListener (this);
     }
 
@@ -423,44 +673,133 @@ public:
         return true;
     }
 
+    bool writeArcPaletteScreenshots (const juce::File& outputDirectory)
+    {
+        if (! outputDirectory.isDirectory() && ! outputDirectory.createDirectory())
+            return false;
+
+        constexpr std::array<mx::MxTheme::PluginVariant, 2> variants {
+            mx::MxTheme::PluginVariant::dark,
+            mx::MxTheme::PluginVariant::silver
+        };
+        constexpr std::array<const char*, 2> names { "lava", "silver" };
+        constexpr int imageWidth = 1120;
+        constexpr int imageHeight = 500;
+
+        juce::PNGImageFormat png;
+        const auto originalVariant = mx::MxTheme::activePluginVariant;
+        for (std::size_t themeIndex = 0; themeIndex < variants.size(); ++themeIndex)
+        {
+            mx::MxTheme::setPluginVariant (variants[themeIndex]);
+            mx::MxSkinManager::getInstance().notifyThemeChanged();
+            const auto skin = mx::MxSkin::current();
+            ArcPaletteSheet sheet (
+                processor.parameters, skin, names[themeIndex]);
+            sheet.setSize (imageWidth, imageHeight);
+            juce::Image image (juce::Image::ARGB, imageWidth, imageHeight, true);
+            {
+                juce::Graphics graphics (image);
+                sheet.paintEntireComponent (graphics, false);
+            }
+
+            const auto destination = outputDirectory.getChildFile (
+                juce::String ("mxui-") + names[themeIndex] + "-knob-matrix.png");
+            auto output = destination.createOutputStream();
+            if (output == nullptr)
+            {
+                mx::MxTheme::setPluginVariant (originalVariant);
+                mx::MxSkinManager::getInstance().notifyThemeChanged();
+                return false;
+            }
+            output->setPosition (0);
+            if (! output->truncate() || ! png.writeImageToStream (image, *output))
+            {
+                mx::MxTheme::setPluginVariant (originalVariant);
+                mx::MxSkinManager::getInstance().notifyThemeChanged();
+                return false;
+            }
+            output->flush();
+        }
+
+        mx::MxTheme::setPluginVariant (originalVariant);
+        mx::MxSkinManager::getInstance().notifyThemeChanged();
+        return true;
+    }
+
+    bool writeShowcaseScreenshot (const juce::File& destination)
+    {
+        setSize (mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::L),
+                 mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::L));
+        resized();
+        juce::Image image (juce::Image::ARGB, getWidth(), getHeight(), true);
+        {
+            juce::Graphics graphics (image);
+            paintEntireComponent (graphics, false);
+        }
+
+        auto output = destination.createOutputStream();
+        if (output == nullptr)
+            return false;
+        juce::PNGImageFormat png;
+        const auto written = png.writeImageToStream (image, *output);
+        output->flush();
+        return written;
+    }
+
     void paint (juce::Graphics& g) override
     {
         rebuildBackground();
         if (backgroundCache.isValid())
             g.drawImage (backgroundCache, getLocalBounds().toFloat());
 
-        auto headerBounds = getLocalBounds().reduced (28, 8)
-                                .removeFromTop (28).toFloat();
-        mx::drawEmbossedLabel (g, "MXUI  /  HARDWARE SHOWCASE",
-                               headerBounds.removeFromLeft (360.0f),
-                               juce::Font (Fonts::heading (16.0f)),
-                               showcaseSkin.labelText, showcaseSkin.grooveLight,
-                               juce::Justification::centredLeft, 0.18f);
+        auto headerBounds = getLocalBounds().reduced (16, 5)
+                                .removeFromTop (30).toFloat();
+        g.setColour (showcaseSkin.textPrimary);
+        g.setFont (Fonts::heading (16.0f));
+        g.drawText ("MXUI  /  LAVA COMPONENT LAB",
+                    headerBounds.removeFromLeft (360.0f).toNearestInt(),
+                    juce::Justification::centredLeft, true);
         g.setColour (showcaseSkin.textSecondary);
         g.setFont (Fonts::label (10.0f));
-        g.drawText (showcaseSkin.isSilver ? "SILVER / BRUSHED ALUMINUM"
-                                          : "GRAPHITE / STUDIO",
+        g.drawText (showcaseSkin.isSilver ? "SILVER PREVIEW"
+                                          : "DARK  /  CARBON WEAVE",
                     headerBounds.toNearestInt(), juce::Justification::centredRight);
     }
 
     void resized() override
     {
         rebuildBackground();
-        auto area = getLocalBounds().reduced (18);
-        area.removeFromTop (42);
-        area.removeFromTop (6);
-        auto topRow = area.removeFromTop (264);
-        const auto topPanelWidth = juce::roundToInt (
-            static_cast<float> (topRow.getWidth()) * 0.45f);
-        panel.setBounds (topRow.removeFromLeft (topPanelWidth));
-        topRow.removeFromLeft (6);
-        arcPanel.setBounds (topRow);
-        area.removeFromTop (6);
-        const auto controlsWidth = juce::roundToInt (
-            static_cast<float> (area.getWidth()) * 0.66f);
-        componentPanel.setBounds (area.removeFromLeft (controlsWidth));
-        area.removeFromLeft (6);
-        glassDisplay.setBounds (area);
+        auto area = getLocalBounds().reduced (12);
+        area.removeFromTop (30);
+        area.removeFromTop (8);
+        auto heroRow = area.removeFromTop (198);
+        area.removeFromTop (8);
+
+        constexpr int heroColumnWidth = 122;
+        constexpr int heroGap = 12;
+        heroAlpha.setBounds (heroRow.removeFromLeft (heroColumnWidth));
+        heroRow.removeFromLeft (heroGap);
+        heroBeta.setBounds (heroRow.removeFromRight (heroColumnWidth));
+        heroRow.removeFromRight (heroGap);
+        displayStack.setBounds (heroRow);
+
+        constexpr int cardGap = 8;
+        const auto cardWidth = (area.getWidth()
+                                - cardGap * static_cast<int> (bottomCards.size() - 1))
+                             / static_cast<int> (bottomCards.size());
+        for (std::size_t index = 0; index < bottomCards.size(); ++index)
+        {
+            const auto x = area.getX()
+                         + static_cast<int> (index) * (cardWidth + cardGap);
+            bottomCards[index]->setBounds (
+                x, area.getY(), cardWidth, area.getHeight());
+            bottomKnobs[index]->setBounds (
+                bottomCards[index]->getContentBounds());
+        }
+
+#if MX_SHOW_SILVER_DEMO
+        silverToggle.setBounds (getWidth() - 140, 8, 120, 26);
+#endif
     }
 
 private:
@@ -475,23 +814,19 @@ private:
     {
         showcaseSkin = makeTokenShowcaseSkin();
         backgroundCache = {};
-        panel.setSkin (showcaseSkin);
-        arcPanel.setSkin (showcaseSkin);
-        componentPanel.setSkin (showcaseSkin);
-        glassDisplay.setSkin (showcaseSkin);
-        for (auto* knob : knobs())
-            knob->setSkin (showcaseSkin);
-        for (auto& knob : arcKnobs)
-            if (knob != nullptr)
-                knob->setSkin (showcaseSkin);
-        enableToggle.setSkin (showcaseSkin);
-        signalToggle.setSkin (showcaseSkin);
-        ledCheckBox.setSkin (showcaseSkin);
-        actionButton.setSkin (showcaseSkin);
-        bypassButton.setSkin (showcaseSkin);
-        modeBox.setSkin (showcaseSkin);
-        valueField.setSkin (showcaseSkin);
-        controlsRow.setSkin (showcaseSkin);
+        heroAlpha.setSkin (showcaseSkin);
+        heroBeta.setSkin (showcaseSkin);
+        displayStack.setSkin (showcaseSkin);
+        for (std::size_t index = 0; index < bottomCards.size(); ++index)
+        {
+            bottomCards[index]->setSkin (showcaseSkin);
+            bottomKnobs[index]->setSkin (showcaseSkin);
+        }
+#if MX_SHOW_SILVER_DEMO
+        silverToggle.setSkin (showcaseSkin);
+        silverToggle.setToggleState (showcaseSkin.isSilver,
+                                     juce::dontSendNotification);
+#endif
     }
 
     void rebuildBackground()
@@ -521,34 +856,16 @@ private:
         cachedBackgroundSilver = showcaseSkin.isSilver;
     }
 
-    std::array<mx::MxKnob*, 3> knobs()
-    {
-        return { &smallKnob, &mediumKnob, &largeKnob };
-    }
-
     MxUiDemoProcessor processor;
     mx::MxSkin showcaseSkin;
-    mx::MxPanel panel;
-    mx::MxPanel arcPanel;
-    ArcKnobRow arcKnobRow;
-    mx::MxPanel componentPanel;
-    mx::MxGlassDisplay glassDisplay;
-    mx::MxKnob smallKnob;
-    mx::MxKnob mediumKnob;
-    mx::MxKnob largeKnob;
-    mx::MxToggle enableToggle;
-    mx::MxToggle signalToggle;
-    mx::MxCheckBox ledCheckBox;
-    mx::MxButton actionButton { "POWER" };
-    mx::MxButton bypassButton { "BYPASS" };
-    mx::MxMeter meter;
-    mx::MxComboBox modeBox;
-    mx::MxValueField valueField;
-    HardwareControlRow controlsRow {
-        enableToggle, signalToggle, ledCheckBox, actionButton,
-        bypassButton, meter, modeBox, valueField
-    };
-    std::array<std::unique_ptr<mx::MxKnob>, 5> arcKnobs;
+    DemoKnobCell heroAlpha;
+    DemoKnobCell heroBeta;
+    DemoDisplayStack displayStack;
+    std::array<std::unique_ptr<mx::MxCard>, 4> bottomCards;
+    std::array<std::unique_ptr<DemoKnobCell>, 4> bottomKnobs;
+#if MX_SHOW_SILVER_DEMO
+    mx::MxButton silverToggle { "SILVER PREVIEW" };
+#endif
     juce::Image backgroundCache;
     bool cachedBackgroundSilver = false;
 };
@@ -565,7 +882,8 @@ public:
         setColour (juce::ResizableWindow::backgroundColourId,
                    mx::MxSkin::current().windowBackground);
         setContentOwned (new KnobShowcase(), true);
-        centreWithSize (1040, 640);
+        centreWithSize (mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::L),
+                        mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::L));
         setVisible (true);
     }
 
@@ -606,6 +924,20 @@ public:
             return;
         }
 
+        if (commandLine.contains ("--palette-screenshots"))
+        {
+            KnobShowcase showcase;
+            const auto outputDirectory = juce::File::getCurrentWorkingDirectory()
+                                             .getChildFile ("build");
+            if (! showcase.writeArcPaletteScreenshots (outputDirectory))
+                juce::Logger::writeToLog ("MxUi: failed to write palette knob screenshots");
+            quit();
+            return;
+        }
+
+        theme::ThemeColors::setVariant (
+            theme::ThemeColors::Variant::neutralStudioGraphite);
+        mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
         if (commandLine.contains ("--silver"))
         {
             theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
@@ -616,6 +948,22 @@ public:
             theme::ThemeColors::setVariant (
                 theme::ThemeColors::Variant::neutralStudioGraphite);
             mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+        }
+        else if (commandLine.contains ("--lava"))
+        {
+            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+        }
+
+        if (commandLine.contains ("--carbon-screenshot"))
+        {
+            KnobShowcase showcase;
+            const auto destination = juce::File::getCurrentWorkingDirectory()
+                                         .getChildFile ("build")
+                                         .getChildFile ("mxui-carbon-showcase.png");
+            if (! showcase.writeShowcaseScreenshot (destination))
+                juce::Logger::writeToLog ("MxUi: failed to write Carbon showcase screenshot");
+            quit();
+            return;
         }
 
         mainWindow = std::make_unique<MainWindow>();

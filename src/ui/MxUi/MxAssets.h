@@ -16,7 +16,26 @@ enum class Asset
     panelDark,
     panelSilver,
     panelSilverSoft,
-    sectionGraphite
+    sectionGraphite,
+    panelDarkSeamless,
+    sectionGraphiteSeamless,
+    lavaKnobBackplate36,
+    lavaKnobBackplate36HighRes,
+    lavaKnobBackplate48,
+    lavaKnobBackplate48HighRes,
+    lavaKnobBackplate72,
+    lavaKnobBackplate72HighRes,
+    lavaKnobCap36,
+    lavaKnobCap36HighRes,
+    lavaKnobCap48,
+    lavaKnobCap48HighRes,
+    lavaKnobCap72,
+    lavaKnobCap72HighRes,
+    lavaCarbonWeave,
+    lavaPanelCard,
+    lavaPanelCardHighRes,
+    lavaMeterFillHighRes,
+    lavaMeterWellHighRes
 };
 
 class MxAssets final

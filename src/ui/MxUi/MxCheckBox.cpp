@@ -65,7 +65,7 @@ void MxCheckBox::paint (juce::Graphics& g)
     if (isOn && glowCache.isValid())
         g.drawImageAt (glowCache, pairX - 7, juce::roundToInt (centreY - 14.0f));
 
-    const auto fill = isOn ? (skin.isSilver ? skin.accentActive : skin.accentStart)
+    const auto fill = isOn ? (skin.isSilver ? skin.accentActive : skin.accent)
         : button.isMouseOverOrDragging() || button.isDown()
             ? skin.bgSurfaceHover : skin.pillInactiveBg;
     g.setColour (fill);
@@ -83,6 +83,14 @@ void MxCheckBox::paint (juce::Graphics& g)
         g.setColour (skin.isSilver ? juce::Colours::white : skin.pillActiveBg);
         g.strokePath (tick, juce::PathStrokeType (
             1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    if (! skin.isSilver && button.hasKeyboardFocus (true))
+    {
+        g.setColour (skin.accent.withAlpha (0.22f));
+        g.drawRoundedRectangle (boxBounds.expanded (3.0f), 4.0f, 3.0f);
+        g.setColour (skin.accent);
+        g.drawRoundedRectangle (boxBounds.expanded (1.0f), 3.0f, 1.0f);
     }
 
     const juce::Rectangle<float> labelBounds (

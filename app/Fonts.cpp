@@ -80,30 +80,37 @@ void initialise()
 juce::FontOptions body (float size)
 {
     initialise();
-    return optionsFor (typefaces().interRegular, size);
+    return optionsFor (typefaces().interRegular,
+                       TextTokens::atLeast (size, TextTokens::secondaryText));
 }
 
 juce::FontOptions label (float size)
 {
     initialise();
-    return optionsFor (typefaces().interMedium, size);
+    return optionsFor (typefaces().interMedium,
+                       TextTokens::atLeast (size, TextTokens::secondaryText));
 }
 
 juce::FontOptions heading (float size)
 {
     initialise();
-    return optionsFor (typefaces().interSemiBold, size, juce::Font::bold);
+    return optionsFor (typefaces().interSemiBold,
+                       TextTokens::atLeast (size, TextTokens::sectionTitle),
+                       juce::Font::bold);
 }
 
 juce::FontOptions strong (float size)
 {
     initialise();
-    return optionsFor (typefaces().interBold, size, juce::Font::bold);
+    return optionsFor (typefaces().interBold,
+                       TextTokens::atLeast (size, TextTokens::sectionTitle),
+                       juce::Font::bold);
 }
 
 juce::FontOptions mono (float size)
 {
     initialise();
-    return optionsFor (typefaces().jetBrainsMonoMedium, size);
+    return optionsFor (typefaces().jetBrainsMonoMedium,
+                       TextTokens::atLeast (size, TextTokens::valueText));
 }
 }

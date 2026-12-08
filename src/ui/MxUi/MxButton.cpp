@@ -252,8 +252,16 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
     else if (isMouseOverButton || isButtonDown)
     {
         const juce::Rectangle<float> led (8.0f, bounds.getCentreY() - 3.0f, 6.0f, 6.0f);
-        g.setColour (skin.accentStart);
+        g.setColour (skin.accent);
         g.fillEllipse (led.reduced (1.0f));
+    }
+
+    if (! skin.isSilver && button.hasKeyboardFocus (true))
+    {
+        g.setColour (skin.accent.withAlpha (0.20f));
+        g.drawRoundedRectangle (bounds.expanded (1.5f), cornerRadius + 1.5f, 3.0f);
+        g.setColour (skin.accent);
+        g.drawRoundedRectangle (bounds, cornerRadius, 1.0f);
     }
 }
 
@@ -321,7 +329,7 @@ juce::Colour MxButton::getIndicatorColour() const noexcept
     {
         case IndicatorTone::warning: return skin.accentWarning;
         case IndicatorTone::clip: return skin.accentClip;
-        case IndicatorTone::active: return skin.accentActive;
+        case IndicatorTone::active: return skin.isSilver ? skin.accentActive : skin.accent;
     }
     return skin.accentActive;
 }

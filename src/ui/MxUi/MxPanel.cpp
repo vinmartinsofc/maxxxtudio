@@ -72,13 +72,13 @@ void MxPanel::paint (juce::Graphics& g)
     const auto titleBounds = header.removeFromTop (18).toFloat();
     if (skin.isSilver)
         drawEmbossedLabel (g, title.toUpperCase(), titleBounds,
-                           juce::Font (Fonts::heading (13.0f)),
+                           juce::Font (Fonts::strong (13.0f)),
                            skin.labelText, skin.grooveLight,
                            juce::Justification::centredLeft, 0.11f);
     else
     {
         g.setColour (skin.textPrimary);
-        g.setFont (Fonts::heading (13.0f));
+        g.setFont (Fonts::strong (13.0f));
         g.drawText (title, titleBounds.toNearestInt(),
                     juce::Justification::centredLeft, true);
     }

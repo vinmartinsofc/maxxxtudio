@@ -120,10 +120,17 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
     }
     else
     {
-    g.setColour (isButtonDown || isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
-    g.fillRoundedRectangle (bounds, 4.0f);
-    g.setColour (skin.pillInactiveBorder);
-    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+        g.setColour (isButtonDown || isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
+        g.fillRoundedRectangle (bounds, 4.0f);
+        g.setColour (skin.pillInactiveBorder);
+        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+    }
+    if (! skin.isSilver && box.hasKeyboardFocus (true))
+    {
+        g.setColour (skin.accent.withAlpha (0.20f));
+        g.drawRoundedRectangle (bounds.expanded (1.5f), 5.5f, 3.0f);
+        g.setColour (skin.accent);
+        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
     }
 
     const auto centreX = static_cast<float> (buttonX) + buttonWidth * 0.5f;
@@ -142,7 +149,10 @@ void MxComboBox::ComboBoxLookAndFeel::setSkin (const MxSkin& newSkin)
     skin = newSkin;
     setColour (juce::PopupMenu::backgroundColourId, skin.panelBottom);
     setColour (juce::PopupMenu::textColourId, skin.textPrimary);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, skin.bgSurfaceHover);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId,
+               skin.isSilver ? skin.bgSurfaceHover
+               : skin.isLava ? skin.accent.withAlpha (0.18f)
+                             : skin.accent.withAlpha (0.34f));
     setColour (juce::PopupMenu::highlightedTextColourId,
                skin.pillActiveFg);
 }

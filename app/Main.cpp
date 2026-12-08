@@ -158,13 +158,10 @@ private:
             options.osxLibrarySubFolder = "Application Support";
             appProperties.setStorageParameters (options);
             userSettings = appProperties.getUserSettings();
-            const int themeIndex = userSettings != nullptr
-                ? userSettings->getIntValue ("themeVariant", 0) : 0;
             theme::ThemeColors::setVariant (
-                theme::ThemeColors::variantFromIndex (themeIndex));
+                pluginInterfaceThemeSettings::loadAppColorTheme (userSettings));
             mx::MxTheme::setPluginVariant (
-                pluginInterfaceThemeSettings::load (
-                    userSettings, theme::ThemeColors::activeVariant));
+                pluginInterfaceThemeSettings::load (userSettings));
             auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
                 juce::LookAndFeel::getDefaultLookAndFeel());
             defaultLookAndFeel.refreshThemeColors();

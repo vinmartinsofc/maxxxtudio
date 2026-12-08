@@ -62,10 +62,35 @@ void MxTabBar::paint (juce::Graphics& graphics)
             area.getX() + static_cast<float> (index) * (tabWidth + tabGap),
             buttonY, tabWidth, buttonHeight);
         const auto isSelected = index == selectedIndex;
-        graphics.setColour (isSelected ? skin.pillActiveBg : skin.pillInactiveBg);
+        graphics.setColour (isSelected && skin.isSilver
+                                ? skin.pillActiveBg : skin.pillInactiveBg);
         graphics.fillRoundedRectangle (bounds, 4.0f);
-        graphics.setColour (isSelected ? skin.pillActiveBorder : skin.pillInactiveBorder);
+        graphics.setColour (isSelected && ! skin.isSilver
+                                ? skin.accent : isSelected
+                                    ? skin.pillActiveBorder : skin.pillInactiveBorder);
         graphics.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+        if (isSelected && ! skin.isSilver)
+        {
+            if (skin.isLava)
+            {
+                graphics.setColour (skin.lavaGlowToken.withAlpha (0.22f));
+                graphics.fillRoundedRectangle (
+                    bounds.withY (bounds.getBottom() - 3.0f).withHeight (3.0f), 1.5f);
+                graphics.setColour (skin.lavaEmberToken);
+                graphics.fillRoundedRectangle (
+                    bounds.withY (bounds.getBottom() - 2.0f).withHeight (2.0f), 1.0f);
+            }
+            else
+            {
+                juce::ColourGradient indicator (
+                    skin.accentGradientStart, bounds.getX(), bounds.getBottom() - 2.0f,
+                    skin.accentGradientEnd, bounds.getRight(), bounds.getBottom() - 2.0f,
+                    false);
+                graphics.setGradientFill (indicator);
+                graphics.fillRoundedRectangle (
+                    bounds.withY (bounds.getBottom() - 2.0f).withHeight (2.0f), 1.0f);
+            }
+        }
         graphics.setColour (isSelected ? skin.pillActiveFg : skin.inactiveTabText());
         graphics.setFont (Fonts::label (MxLayoutTokens::labelFontSize));
         graphics.drawFittedText (tabs[index], bounds.toNearestInt().reduced (MxLayoutTokens::gap, 0),

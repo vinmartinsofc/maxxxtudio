@@ -255,7 +255,7 @@ private:
         control->label = std::make_unique<mx::MxValueField> (label);
         control->label->setTransparentBackground (true);
         control->label->setTextRole (mx::MxValueField::TextRole::Secondary);
-        control->label->setFont (Fonts::label (9.0f));
+        control->label->setFont (Fonts::label (Fonts::TextTokens::controlLabel));
         control->combo = std::make_unique<mx::MxComboBox> (id);
         control->combo->addItemList (items, 1);
         control->combo->attachTo (state, id);
@@ -398,7 +398,7 @@ private:
             else
                 trace.lineTo (x, y);
         }
-        graphics.setColour (uiSkin.accentGlow.withAlpha (0.28f));
+        graphics.setColour (uiSkin.accentStart.withAlpha (0.28f));
         graphics.strokePath (trace, juce::PathStrokeType (4.0f));
         graphics.setColour (uiSkin.accentEnd);
         graphics.strokePath (trace, juce::PathStrokeType (1.7f));
@@ -407,7 +407,7 @@ private:
         graphics.setColour (uiSkin.indicatorColour);
         graphics.fillEllipse (bounds.getRight() - 5.0f, currentY - 5.0f, 10.0f, 10.0f);
         graphics.setColour (uiSkin.textSecondary);
-        graphics.setFont (Fonts::label (8.5f));
+        graphics.setFont (Fonts::label (Fonts::TextTokens::secondaryText));
         graphics.drawText ("L", bounds.toNearestInt().removeFromLeft (18),
                            juce::Justification::centredLeft);
         graphics.drawText ("R", bounds.toNearestInt().removeFromRight (18),
@@ -440,11 +440,11 @@ private:
                 path.lineTo (x, y);
             graphics.setColour (uiSkin.textSecondary.withAlpha (0.22f));
             graphics.drawVerticalLine (static_cast<int> (x), bounds.getY(), bounds.getBottom());
-            graphics.setColour (uiSkin.accentStart.withAlpha (0.45f));
+            graphics.setColour (uiSkin.textPrimary);
             graphics.drawText (juce::String (step + 1),
                                juce::Rectangle<int> (static_cast<int> (x - 12.0f),
-                                                     static_cast<int> (bounds.getBottom() - 14.0f),
-                                                     24, 12),
+                                                     static_cast<int> (bounds.getBottom() - 15.0f),
+                                                     24, 14),
                                juce::Justification::centred);
         }
         graphics.setColour (uiSkin.accentEnd);

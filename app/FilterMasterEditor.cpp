@@ -7,10 +7,12 @@
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxLayoutTokens.h"
+#include "MxPanel.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxSkinManager.h"
 #include "MxToggle.h"
+#include "MxValueField.h"
 #include "Theme.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -18,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -58,20 +61,6 @@ float xForFrequency (float frequency, juce::Rectangle<float> bounds)
     return bounds.getX() + bounds.getWidth() * proportion;
 }
 
-float qForY (float y, juce::Rectangle<float> bounds)
-{
-    const auto proportion = 1.0f - juce::jlimit (0.0f, 1.0f,
-        (y - bounds.getY()) / juce::jmax (1.0f, bounds.getHeight()));
-    return 0.3f * std::pow (20.0f / 0.3f, proportion);
-}
-
-float yForQ (float q, juce::Rectangle<float> bounds)
-{
-    const auto proportion = std::log (juce::jlimit (0.3f, 20.0f, q) / 0.3f)
-                          / std::log (20.0f / 0.3f);
-    return bounds.getBottom() - bounds.getHeight() * proportion;
-}
-
 class FilterResponseView final : public juce::Component,
                                  private juce::ChangeListener
 {
@@ -98,6 +87,11 @@ public:
     {
         selectedFilter = juce::jlimit (0, FilterMasterProcessor::filterCount - 1, index);
         repaint();
+    }
+
+    void setFilterSelectionCallback (std::function<void (int)> callback)
+    {
+        filterSelectionChanged = std::move (callback);
     }
 
     void updateSpectrum()
@@ -130,16 +124,55 @@ public:
     {
         dragFilter = nearestFilter (event.position);
         if (dragFilter >= 0)
-            drag (event.position);
+        {
+            selectedFilter = dragFilter;
+            dragStart = event.position;
+            dragStartCutoff = processor.getParameterValue (
+                filterId (dragFilter, "cutoff"));
+            dragStartQ = processor.getParameterValue (filterId (dragFilter, "q"));
+            if (filterSelectionChanged)
+                filterSelectionChanged (dragFilter);
+            repaint();
+        }
     }
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
         if (dragFilter >= 0)
-            drag (event.position);
+            drag (event.position, event.mods.isShiftDown());
     }
 
     void mouseUp (const juce::MouseEvent&) override { dragFilter = -1; }
+
+    void mouseWheelMove (const juce::MouseEvent& event,
+                         const juce::MouseWheelDetails& wheel) override
+    {
+        const auto filter = nearestFilter (event.position);
+        if (filter < 0 || wheel.deltaY == 0.0f)
+            return;
+
+        selectedFilter = filter;
+        if (filterSelectionChanged)
+            filterSelectionChanged (filter);
+        const auto octavesPerWheel = event.mods.isShiftDown() ? 0.02f : 0.2f;
+        const auto factor = std::pow (2.0f, wheel.deltaY * octavesPerWheel);
+        const auto cutoff = processor.getParameterValue (filterId (filter, "cutoff"));
+        processor.setParameterValue (filterId (filter, "cutoff"), cutoff * factor);
+        repaint();
+    }
+
+    void mouseDoubleClick (const juce::MouseEvent& event) override
+    {
+        auto filter = nearestFilter (event.position);
+        if (filter < 0)
+            filter = selectedFilter;
+        selectedFilter = filter;
+        if (filterSelectionChanged)
+            filterSelectionChanged (filter);
+        resetParameter (filterId (filter, "cutoff"));
+        resetParameter (filterId (filter, "q"));
+        repaint();
+    }
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override
@@ -152,14 +185,20 @@ private:
 
     juce::Rectangle<float> graphBounds() const
     {
-        return getLocalBounds().toFloat().reduced (30.0f, 26.0f);
+        auto area = glass.getContentBounds();
+        auto graph = area.withTrimmedLeft (30.0f).withTrimmedRight (18.0f)
+                         .reduced (0.0f, 14.0f);
+        graph.removeFromTop (4.0f);
+        return graph;
     }
 
     juce::Point<float> nodePosition (int index, juce::Rectangle<float> graph) const
     {
+        const auto cutoff = processor.getParameterValue (filterId (index, "cutoff"));
+        const auto db = responseDb (cutoff);
         return {
-            xForFrequency (processor.getParameterValue (filterId (index, "cutoff")), graph),
-            yForQ (processor.getParameterValue (filterId (index, "q")), graph)
+            xForFrequency (cutoff, graph),
+            graph.getBottom() - (db + 72.0f) / 84.0f * graph.getHeight()
         };
     }
 
@@ -167,9 +206,11 @@ private:
     {
         const auto graph = graphBounds();
         int nearest = -1;
-        float distance = 15.0f;
+        float distance = 18.0f;
         for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
         {
+            if (processor.getParameterValue (filterId (index, "enabled")) < 0.5f)
+                continue;
             const auto delta = nodePosition (index, graph).getDistanceFrom (position);
             if (delta < distance)
             {
@@ -180,13 +221,27 @@ private:
         return nearest;
     }
 
-    void drag (juce::Point<float> position)
+    void drag (juce::Point<float> position, bool fine)
     {
         const auto graph = graphBounds();
+        const auto sensitivity = fine ? 0.1f : 1.0f;
+        const auto octaveDelta = (position.x - dragStart.x) / graph.getWidth()
+            * std::log2 (20000.0f / 20.0f) * sensitivity;
+        const auto qOctaveDelta = -(position.y - dragStart.y) / graph.getHeight()
+            * std::log2 (20.0f / 0.3f) * sensitivity;
         processor.setParameterValue (filterId (dragFilter, "cutoff"),
-                                     frequencyForX (position.x, graph));
-        processor.setParameterValue (filterId (dragFilter, "q"), qForY (position.y, graph));
+                                     dragStartCutoff * std::exp2 (octaveDelta));
+        processor.setParameterValue (filterId (dragFilter, "q"),
+                                     dragStartQ * std::exp2 (qOctaveDelta));
         repaint();
+    }
+
+    void resetParameter (const juce::String& parameterId)
+    {
+        if (auto* parameter = processor.getParameters().getParameter (parameterId))
+            processor.setParameterValue (
+                parameterId, parameter->getNormalisableRange().convertFrom0to1 (
+                    parameter->getDefaultValue()));
     }
 
     float responseDb (float frequency) const
@@ -255,7 +310,8 @@ private:
 
     void drawResponse (juce::Graphics& g, juce::Rectangle<float> area)
     {
-        auto graph = area.reduced (18.0f, 14.0f);
+        auto graph = area.withTrimmedLeft (30.0f).withTrimmedRight (18.0f)
+                         .reduced (0.0f, 14.0f);
         graph.removeFromTop (4.0f);
         if (graph.getWidth() < 30.0f || graph.getHeight() < 25.0f)
             return;
@@ -266,11 +322,11 @@ private:
             const auto y = graph.getBottom() - (db + 72.0f) / 84.0f * graph.getHeight();
             g.setColour (skin.meterScale.withAlpha (db == 0.0f ? 0.22f : 0.12f));
             g.drawHorizontalLine (juce::roundToInt (y), graph.getX(), graph.getRight());
-            g.setColour (skin.meterScale.withAlpha (0.76f));
-            g.setFont (Fonts::mono (8.0f));
+            g.setColour (skin.meterScale);
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             g.drawText (juce::String (juce::roundToInt (db)), 0,
-                        juce::roundToInt (y - 5.0f), juce::roundToInt (graph.getX() - 3.0f),
-                        10, juce::Justification::centredRight, false);
+                        juce::roundToInt (y - 6.0f), juce::roundToInt (graph.getX() - 3.0f),
+                        12, juce::Justification::centredRight, false);
         }
 
         constexpr std::array<float, 10> frequencyMarks {
@@ -282,13 +338,13 @@ private:
             const auto x = xForFrequency (frequency, graph);
             g.setColour (skin.meterScale.withAlpha (0.12f));
             g.drawVerticalLine (juce::roundToInt (x), graph.getY(), graph.getBottom());
-            g.setColour (skin.meterScale.withAlpha (0.76f));
-            g.setFont (Fonts::mono (8.0f));
+            g.setColour (skin.meterScale);
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
             const auto label = frequency >= 1000.0f
                 ? juce::String (frequency / 1000.0f, frequency >= 10000.0f ? 0 : 1) + "k"
                 : juce::String (juce::roundToInt (frequency));
             g.drawText (label, juce::roundToInt (x - 18.0f),
-                        juce::roundToInt (graph.getBottom() + 2.0f), 36, 12,
+                        juce::roundToInt (graph.getBottom() + 2.0f), 36, 14,
                         juce::Justification::centred, false);
         }
 
@@ -325,15 +381,36 @@ private:
             else
                 response.lineTo (x, y);
         }
-        g.setColour (skin.accentGlow.withAlpha (0.18f));
-        g.strokePath (response, juce::PathStrokeType (6.0f));
-        g.setColour (skin.accentStart.withAlpha (0.94f));
-        g.strokePath (response, juce::PathStrokeType (2.0f));
+        if (skin.isLava)
+        {
+            for (const auto& layer : std::array<std::pair<float, float>, 3> {{
+                     { 10.0f, 0.10f }, { 6.0f, 0.18f }, { 3.0f, 0.30f } }})
+            {
+                g.setColour (skin.accentGlow.withAlpha (layer.second));
+                g.strokePath (response, juce::PathStrokeType (layer.first));
+            }
+            juce::ColourGradient heatGradient (
+                skin.lavaEmberToken, graph.getX(), graph.getCentreY(),
+                skin.lavaAmberToken, graph.getRight(), graph.getCentreY(), false);
+            heatGradient.addColour (0.5, skin.lavaOrangeToken);
+            g.setGradientFill (heatGradient);
+            g.strokePath (response, juce::PathStrokeType (2.4f));
+        }
+        else
+        {
+            g.setColour (skin.accentGlow.withAlpha (0.16f));
+            g.strokePath (response, juce::PathStrokeType (6.0f));
+            g.setColour (skin.accent);
+            g.strokePath (response, juce::PathStrokeType (2.0f));
+        }
 
         for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
         {
             const auto prefix = filterId (index, "");
             const bool enabled = processor.getParameterValue (prefix + "enabled") >= 0.5f;
+            if (! enabled)
+                continue;
+
             const auto node = nodePosition (index, graph);
             const auto lfoRange = std::abs (processor.getParameterValue (prefix + "lfo_cutoff_amount"));
             const auto envRange = std::abs (processor.getParameterValue (prefix + "env_cutoff_amount"));
@@ -348,16 +425,39 @@ private:
                                radius * 2.0f, radius * 2.0f, 1.0f);
             }
             const auto selected = index == selectedFilter;
-            g.setColour (selected ? skin.accentEnd
-                                  : enabled ? skin.rimLight
-                                            : skin.meterScale.withAlpha (0.65f));
-            g.fillEllipse (node.x - (selected ? 6.0f : 4.5f),
-                           node.y - (selected ? 6.0f : 4.5f),
-                           selected ? 12.0f : 9.0f, selected ? 12.0f : 9.0f);
+            if (selected)
+            {
+                g.setColour (skin.accentGlow.withAlpha (0.24f));
+                g.fillEllipse (node.x - 12.0f, node.y - 12.0f, 24.0f, 24.0f);
+            }
+            if (skin.isLava)
+            {
+                g.setColour (skin.lavaAmberToken);
+                g.fillEllipse (node.x - (selected ? 6.0f : 4.5f),
+                               node.y - (selected ? 6.0f : 4.5f),
+                               selected ? 12.0f : 9.0f, selected ? 12.0f : 9.0f);
+                g.setColour (skin.pillActiveFg.withAlpha (0.90f));
+                g.drawEllipse (node.x - (selected ? 6.0f : 4.5f),
+                               node.y - (selected ? 6.0f : 4.5f),
+                               selected ? 12.0f : 9.0f, selected ? 12.0f : 9.0f,
+                               1.0f);
+                g.setColour (skin.lavaOrangeToken.withAlpha (0.24f));
+                g.drawEllipse (node.x - (selected ? 10.0f : 8.0f),
+                               node.y - (selected ? 10.0f : 8.0f),
+                               selected ? 20.0f : 16.0f, selected ? 20.0f : 16.0f,
+                               2.0f);
+            }
+            else
+            {
+                g.setColour (selected ? skin.accent : skin.accent.withAlpha (0.72f));
+                g.fillEllipse (node.x - (selected ? 6.0f : 4.5f),
+                               node.y - (selected ? 6.0f : 4.5f),
+                               selected ? 12.0f : 9.0f, selected ? 12.0f : 9.0f);
+            }
             g.setColour (skin.meterWell);
             g.drawEllipse (node.x - 3.0f, node.y - 3.0f, 6.0f, 6.0f, 1.0f);
             g.setColour (enabled ? skin.textPrimary : skin.textSecondary);
-            g.setFont (Fonts::label (9.0f));
+            g.setFont (Fonts::label (Fonts::TextTokens::secondaryText));
             g.drawText (juce::String (index + 1),
                         juce::roundToInt (node.x + 7.0f),
                         juce::roundToInt (node.y - 12.0f), 14, 14,
@@ -373,25 +473,181 @@ private:
     std::array<float, FilterMasterProcessor::spectrumBufferSize / 2> spectrumDb {};
     int selectedFilter = 0;
     int dragFilter = -1;
+    juce::Point<float> dragStart;
+    float dragStartCutoff = 1000.0f;
+    float dragStartQ = 0.707f;
+    std::function<void (int)> filterSelectionChanged;
+};
+
+class FilterRoutingDiagram final : public juce::Component
+{
+public:
+    explicit FilterRoutingDiagram (FilterMasterProcessor& effect)
+        : processor (effect)
+    {
+        display.setContentPainter ([this] (juce::Graphics& graphics,
+                                           juce::Rectangle<float> bounds)
+        {
+            drawRouting (graphics, bounds);
+        });
+        addAndMakeVisible (display);
+        routeButton.setPluginStandardStyle (true);
+        routeButton.onClick = [this]
+        {
+            const auto current = processor.getParameterValue ("routing");
+            processor.setParameterValue ("routing", current < 0.5f ? 1.0f : 0.0f);
+            update();
+        };
+        addAndMakeVisible (routeButton);
+        update();
+    }
+
+    void update()
+    {
+        const auto parallel = processor.getParameterValue ("routing") >= 0.5f;
+        const auto text = parallel ? "PARALLEL" : "SERIAL";
+        if (routeButton.getButtonText() != text)
+        {
+            routeButton.setButtonText (text);
+            display.repaint();
+        }
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds();
+        routeButton.setBounds (bounds.removeFromBottom (28));
+        display.setBounds (bounds);
+    }
+
+private:
+    void drawRouting (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+    {
+        const auto skin = mx::MxSkin::current();
+        bounds = bounds.reduced (8.0f, 4.0f);
+        const auto left = bounds.getX() + 4.0f;
+        const auto right = bounds.getRight() - 4.0f;
+        const auto centreY = bounds.getCentreY();
+        const auto nodeRadius = 4.0f;
+        graphics.setColour (skin.textSecondary.withAlpha (0.7f));
+        graphics.drawLine (left - 4.0f, centreY, left + 4.0f, centreY, 1.2f);
+        graphics.drawLine (right - 4.0f, centreY, right + 4.0f, centreY, 1.2f);
+        const auto parallel = processor.getParameterValue ("routing") >= 0.5f;
+        if (parallel)
+        {
+            const auto inputBus = left + (right - left) * 0.25f;
+            const auto outputBus = left + (right - left) * 0.75f;
+            graphics.drawLine (left - 4.0f, centreY, inputBus, centreY, 1.2f);
+            graphics.drawLine (outputBus, centreY, right + 4.0f, centreY, 1.2f);
+            graphics.drawLine (inputBus, bounds.getY() + 4.0f, inputBus,
+                               bounds.getBottom() - 4.0f, 1.2f);
+            graphics.drawLine (outputBus, bounds.getY() + 4.0f, outputBus,
+                               bounds.getBottom() - 4.0f, 1.2f);
+            for (int branch = 0; branch < 4; ++branch)
+            {
+                const auto y = bounds.getY() + 4.0f
+                    + (bounds.getHeight() - 8.0f) * static_cast<float> (branch) / 3.0f;
+                graphics.drawLine (inputBus, y, outputBus, y, 1.2f);
+                graphics.setColour (skin.accent);
+                graphics.fillEllipse (bounds.getCentreX() - nodeRadius, y - nodeRadius,
+                                      nodeRadius * 2.0f, nodeRadius * 2.0f);
+            }
+        }
+        else
+        {
+            const auto step = (right - left) / 5.0f;
+            graphics.drawLine (left + 4.0f, centreY, right - 4.0f, centreY, 1.2f);
+            for (int node = 0; node < 4; ++node)
+            {
+                const auto x = left + step * static_cast<float> (node + 1);
+                graphics.setColour (skin.accent);
+                graphics.fillEllipse (x - nodeRadius, centreY - nodeRadius,
+                                      nodeRadius * 2.0f, nodeRadius * 2.0f);
+            }
+        }
+    }
+
+    FilterMasterProcessor& processor;
+    mx::MxGlassDisplay display;
+    mx::MxButton routeButton { "SERIAL" };
+};
+
+class FilterMasterStatusBar final : public juce::Component
+{
+public:
+    explicit FilterMasterStatusBar (FilterMasterProcessor& effect)
+        : processor (effect)
+    {
+        mixField.setEditable (true, true, true);
+        outputField.setEditable (true, true, true);
+        mixField.setTooltip ("Double-click to edit mix");
+        outputField.setTooltip ("Double-click to edit output gain");
+        mixField.onTextChange = [this] { commitValue (mixField, "mix"); };
+        outputField.onTextChange = [this] { commitValue (outputField, "output_gain_db"); };
+        addAndMakeVisible (mixField);
+        addAndMakeVisible (outputField);
+        update();
+    }
+
+    void update()
+    {
+        const auto mixText = "MIX " + juce::String (
+            juce::roundToInt (processor.getParameterValue ("mix"))) + "%";
+        if (! mixField.isBeingEdited() && mixField.getText() != mixText)
+            mixField.setText (mixText, juce::dontSendNotification);
+
+        const auto outputText = "OUTPUT " + juce::String (
+            processor.getParameterValue ("output_gain_db"), 1) + " dB";
+        if (! outputField.isBeingEdited() && outputField.getText() != outputText)
+            outputField.setText (outputText, juce::dontSendNotification);
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds().reduced (0, 2);
+        outputField.setBounds (bounds.removeFromRight (128));
+        bounds.removeFromRight (8);
+        mixField.setBounds (bounds.removeFromRight (96));
+    }
+
+private:
+    void commitValue (mx::MxValueField& field, const juce::String& parameterId)
+    {
+        const auto valueText = field.getText().fromFirstOccurrenceOf (" ", false, false)
+                                   .retainCharacters ("0123456789.-");
+        if (valueText.isNotEmpty())
+            processor.setParameterValue (parameterId, valueText.getFloatValue());
+    }
+
+    FilterMasterProcessor& processor;
+    mx::MxValueField mixField { "MIX 100%" };
+    mx::MxValueField outputField { "OUTPUT 0.0 dB" };
 };
 
 class FilterMasterBody final : public juce::Component
 {
 public:
     explicit FilterMasterBody (FilterMasterProcessor& effect)
-        : processor (effect), state (effect.getParameters())
+        : processor (effect), state (effect.getParameters()),
+          lfoPanel ("LFO"), envelopePanel ("ENVELOPE")
     {
+        addAndMakeVisible (controlPanel);
+        addAndMakeVisible (lfoPanel);
+        addAndMakeVisible (envelopePanel);
+
         for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
         {
-            auto tab = std::make_unique<mx::MxButton> ("FILTER " + juce::String (index + 1));
+            auto tab = std::make_unique<mx::MxButton> (juce::String (index + 1));
             tab->setRectangularStyle (true);
             tab->setClickingTogglesState (true);
             tab->setRadioGroupId (4711);
             tab->onClick = [this, index] { selectFilter (index); };
+            tab->setTooltip ("Select filter " + juce::String (index + 1));
             addAndMakeVisible (*tab);
             tabs.push_back (std::move (tab));
             auto toggle = std::make_unique<mx::MxToggle> (
-                state, filterId (index, "enabled"), "ENABLED");
+                state, filterId (index, "enabled"), "");
+            toggle->setPairLeftAligned (true);
             addAndMakeVisible (*toggle);
             enabledToggles.push_back (std::move (toggle));
         }
@@ -399,34 +655,35 @@ public:
 
         type.addItemList (strings (filterTypes), 1);
         slope.addItemList (strings (slopes), 1);
-        routing.addItemList ({ "Serial", "Parallel" }, 1);
         type.attachTo (state, filterId (0, "type"));
         slope.attachTo (state, filterId (0, "slope"));
-        routing.attachTo (state, "routing");
-        type.getComboBox().onChange = [this] { updateSlopeChoices(); };
+        type.getComboBox().onChange = [this]
+        {
+            updateSlopeChoices();
+            updateShelfGainVisibility();
+        };
         addAndMakeVisible (type);
         addAndMakeVisible (slope);
-        addAndMakeVisible (routing);
 
         addKnob ("cutoff", "CUTOFF", mx::ValueFormat::hertz);
         addKnob ("q", "RESONANCE", mx::ValueFormat::number);
         addKnob ("drive", "DRIVE", mx::ValueFormat::decibels);
         addKnob ("gain", "SHELF GAIN", mx::ValueFormat::decibels);
-        addKnob ("lfo_cutoff_amount", "LFO -> FREQ", mx::ValueFormat::number);
-        addKnob ("env_cutoff_amount", "ENV -> FREQ", mx::ValueFormat::number);
-        addKnob ("lfo_q_amount", "LFO -> Q", mx::ValueFormat::number);
-        addKnob ("env_q_amount", "ENV -> Q", mx::ValueFormat::number);
-
-        addGlobalKnob ("mix", "MIX", mx::ValueFormat::percent);
-        addGlobalKnob ("output_gain_db", "OUTPUT", mx::ValueFormat::decibels);
+        addModulationKnob ("lfo_cutoff_amount", "FREQ AMT");
+        addModulationKnob ("lfo_q_amount", "Q AMT");
+        addModulationKnob ("env_cutoff_amount", "FREQ AMT");
+        addModulationKnob ("env_q_amount", "Q AMT");
         addGlobalKnob ("lfo_rate_hz", "LFO RATE", mx::ValueFormat::hertz);
         addGlobalKnob ("env_attack_ms", "ENV ATTACK", mx::ValueFormat::milliseconds);
         addGlobalKnob ("env_release_ms", "ENV RELEASE", mx::ValueFormat::milliseconds);
-        lfoSync = std::make_unique<mx::MxToggle> (state, "lfo_sync", "TEMPO SYNC");
+        lfoSync = std::make_unique<mx::MxToggle> (state, "lfo_sync", "SYNC");
         addAndMakeVisible (*lfoSync);
         division.addItemList (strings (divisions), 1);
         division.attachTo (state, "lfo_division");
         addAndMakeVisible (division);
+
+        routingDiagram = std::make_unique<FilterRoutingDiagram> (processor);
+        addAndMakeVisible (*routingDiagram);
         setSelected (0);
         updateSlopeChoices();
     }
@@ -441,10 +698,11 @@ public:
             knob->setSkin (skin);
         for (auto& knob : globalKnobs)
             knob->setSkin (skin);
+        for (auto& knob : modulationKnobs)
+            knob->setSkin (skin);
         lfoSync->setSkin (skin);
         type.setSkin (skin);
         slope.setSkin (skin);
-        routing.setSkin (skin);
         division.setSkin (skin);
     }
 
@@ -453,46 +711,106 @@ public:
         selectionChanged = std::move (callback);
     }
 
+    void selectFilterFromDisplay (int index)
+    {
+        selectFilter (index);
+    }
+
+    void updateControls()
+    {
+        routingDiagram->update();
+        const auto synchronized = processor.getParameterValue ("lfo_sync") >= 0.5f;
+        if (globalKnobs.front()->getSlider().isEnabled() == synchronized)
+            globalKnobs.front()->getSlider().setEnabled (! synchronized);
+        updateModulationRanges();
+    }
+
     void resized() override
     {
-        auto bounds = getLocalBounds();
-        auto top = bounds.removeFromTop (30);
-        int x = top.getX();
-        for (auto& tab : tabs)
-        {
-            tab->setBounds (x, top.getY(), 70, top.getHeight());
-            x += 74;
-        }
+        constexpr int controlAreaHeight = 164;
+        constexpr int modulationAreaY = 172;
+        controlPanel.setBounds (0, 0, getWidth(), controlAreaHeight);
+        const auto modulationHeight = juce::jmax (0, getHeight() - modulationAreaY);
+        const auto cardWidth = (getWidth() - mx::MxLayoutTokens::gap) / 2;
+        lfoPanel.setBounds (0, modulationAreaY, cardWidth, modulationHeight);
+        envelopePanel.setBounds (cardWidth + mx::MxLayoutTokens::gap,
+                                 modulationAreaY,
+                                 getWidth() - cardWidth - mx::MxLayoutTokens::gap,
+                                 modulationHeight);
+
+        auto controls = controlPanel.getContentBounds();
+        const auto controlY = controls.getY();
+        const auto controlHeight = controls.getHeight();
+        auto x = controls.getX();
+        routingDiagram->setBounds (x, controlY + 8, 76, controlHeight - 16);
+        x += 84;
+
         enabledToggles[static_cast<std::size_t> (selectedFilter)]->setBounds (
-            x, top.getY(), 92, top.getHeight());
-        x += 96;
-        type.setBounds (x, top.getY(), 100, top.getHeight());
+            x, controlY + 4, 34, 30);
+        for (std::size_t index = 0; index < tabs.size(); ++index)
+            tabs[index]->setBounds (x + static_cast<int> (index) * 28,
+                                    controlY + 56, 25, 28);
+        x += 120;
+
+        type.setBounds (x, controlY + 20, 108, 30);
+        slope.setBounds (x, controlY + 62, 108, 30);
+        x += 116;
+
+        const auto setKnobBounds = [controlY, controlHeight] (
+            mx::MxKnob& knob, int knobX, int width)
+        {
+            const auto height = juce::jmin (controlHeight, knob.getPreferredHeight());
+            knob.setBounds (knobX, controlY + (controlHeight - height) / 2,
+                            width, height);
+        };
+        setKnobBounds (*filterKnobs[0], x, 96);
         x += 104;
-        slope.setBounds (x, top.getY(), 88, top.getHeight());
-        x += 92;
-        routing.setBounds (x, top.getY(), 90, top.getHeight());
+        setKnobBounds (*filterKnobs[1], x, 72);
+        x += 80;
+        setKnobBounds (*filterKnobs[2], x, 72);
+        x += 80;
+        setKnobBounds (*filterKnobs[3], x, 78);
 
-        bounds.removeFromTop (4);
-        const int rowHeight = 104;
-        auto controls = bounds.removeFromTop (rowHeight);
-        const auto cellWidth = controls.getWidth() / static_cast<int> (filterKnobs.size());
-        for (std::size_t index = 0; index < filterKnobs.size(); ++index)
-            filterKnobs[index]->setBounds (
-                controls.getX() + static_cast<int> (index) * cellWidth,
-                controls.getY(), cellWidth, controls.getHeight());
+        auto lfoContent = lfoPanel.getContentBounds();
+        lfoContent.translate (lfoPanel.getX(), lfoPanel.getY());
+        const std::array<int, 5> lfoWidths { 60, 60, 60, 78, 60 };
+        int lfoX = lfoContent.getX();
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            auto& knob = index < 2
+                ? *modulationKnobs[index] : *globalKnobs[0];
+            const auto knobHeight = juce::jmin (
+                lfoContent.getHeight(), knob.getPreferredHeight());
+            knob.setBounds (lfoX, lfoContent.getY()
+                    + (lfoContent.getHeight() - knobHeight) / 2,
+                lfoWidths[index], knobHeight);
+            lfoX += lfoWidths[index] + 3;
+        }
+        lfoSync->setBounds (lfoX, lfoContent.getCentreY() - 15,
+                            lfoWidths[3], 30);
+        lfoX += lfoWidths[3] + 3;
+        division.setBounds (lfoX, lfoContent.getCentreY() - 14,
+                            lfoWidths[4], 28);
 
-        bounds.removeFromTop (4);
-        const auto globalCellWidth = bounds.getWidth() / 7;
-        for (std::size_t index = 0; index < globalKnobs.size(); ++index)
-            globalKnobs[index]->setBounds (
-                bounds.getX() + static_cast<int> (index) * globalCellWidth,
-                bounds.getY(), globalCellWidth, bounds.getHeight());
-        lfoSync->setBounds (
-            bounds.getX() + static_cast<int> (globalKnobs.size()) * globalCellWidth,
-            bounds.getY() + 12, globalCellWidth, 32);
-        division.setBounds (
-            bounds.getX() + static_cast<int> (globalKnobs.size() + 1) * globalCellWidth,
-            bounds.getY() + 12, globalCellWidth, 28);
+        auto envelopeContent = envelopePanel.getContentBounds();
+        envelopeContent.translate (envelopePanel.getX(), envelopePanel.getY());
+        constexpr int envelopeGap = 4;
+        const auto envelopeCellWidth =
+            (envelopeContent.getWidth() - envelopeGap * 3) / 4;
+        const std::array<std::size_t, 4> envelopeKnobIndices { 2, 3, 1, 2 };
+        for (std::size_t index = 0; index < envelopeKnobIndices.size(); ++index)
+        {
+            auto& knob = index < 2
+                ? *modulationKnobs[envelopeKnobIndices[index]]
+                : *globalKnobs[envelopeKnobIndices[index]];
+            const auto knobHeight = juce::jmin (
+                envelopeContent.getHeight(), knob.getPreferredHeight());
+            knob.setBounds (envelopeContent.getX()
+                    + static_cast<int> (index) * (envelopeCellWidth + envelopeGap),
+                envelopeContent.getY()
+                    + (envelopeContent.getHeight() - knobHeight) / 2,
+                envelopeCellWidth, knobHeight);
+        }
     }
 
 private:
@@ -512,15 +830,72 @@ private:
             processor.setParameterValue (filterId (selectedFilter, "slope"), 1.0f);
     }
 
+    void updateShelfGainVisibility()
+    {
+        const auto typeIndex = static_cast<int> (std::round (
+            processor.getParameterValue (filterId (selectedFilter, "type"))));
+        filterKnobs[3]->setVisible (typeIndex == 4 || typeIndex == 5);
+    }
+
+    void updateModulationRanges()
+    {
+        const auto cutoffId = filterId (selectedFilter, "cutoff");
+        const auto qId = filterId (selectedFilter, "q");
+        auto* cutoffParameter = state.getParameter (cutoffId);
+        auto* qParameter = state.getParameter (qId);
+        if (cutoffParameter != nullptr)
+        {
+            const auto cutoff = processor.getParameterValue (cutoffId);
+            const auto octaves = std::abs (processor.getParameterValue (
+                filterId (selectedFilter, "lfo_cutoff_amount")))
+                + std::abs (processor.getParameterValue (
+                    filterId (selectedFilter, "env_cutoff_amount")));
+            const auto& range = cutoffParameter->getNormalisableRange();
+            const auto minimum = range.start;
+            const auto maximum = range.end;
+            filterKnobs[0]->setModulationRange (
+                cutoffParameter->convertTo0to1 (juce::jlimit (
+                    minimum, maximum, cutoff * std::exp2 (-octaves))),
+                cutoffParameter->convertTo0to1 (juce::jlimit (
+                    minimum, maximum, cutoff * std::exp2 (octaves))));
+        }
+        if (qParameter != nullptr)
+        {
+            const auto q = processor.getParameterValue (qId);
+            const auto qRange = 10.0f * (
+                std::abs (processor.getParameterValue (
+                    filterId (selectedFilter, "lfo_q_amount")))
+                + std::abs (processor.getParameterValue (
+                    filterId (selectedFilter, "env_q_amount"))));
+            const auto& range = qParameter->getNormalisableRange();
+            filterKnobs[1]->setModulationRange (
+                qParameter->convertTo0to1 (juce::jlimit (
+                    range.start, range.end, q - qRange)),
+                qParameter->convertTo0to1 (juce::jlimit (
+                    range.start, range.end, q + qRange)));
+        }
+    }
+
     void addKnob (const juce::String& suffix, const juce::String& label,
                   mx::ValueFormat format)
     {
         auto knob = std::make_unique<mx::MxKnob> (
-            state, filterId (0, suffix), label, mx::KnobSize::S, format);
+            state, filterId (0, suffix), label,
+            suffix == "cutoff" ? mx::KnobSize::M : mx::KnobSize::S, format);
         knob->setParameterAttachment (state, filterId (selectedFilter, suffix));
         addAndMakeVisible (*knob);
         filterKnobs.push_back (std::move (knob));
         filterKnobSuffixes.push_back (suffix);
+    }
+
+    void addModulationKnob (const juce::String& suffix, const juce::String& label)
+    {
+        auto knob = std::make_unique<mx::MxKnob> (
+            state, filterId (0, suffix), label, mx::KnobSize::S);
+        knob->setParameterAttachment (state, filterId (selectedFilter, suffix));
+        addAndMakeVisible (*knob);
+        modulationKnobs.push_back (std::move (knob));
+        modulationKnobSuffixes.push_back (suffix);
     }
 
     void addGlobalKnob (const juce::String& id, const juce::String& label,
@@ -550,21 +925,30 @@ private:
         for (std::size_t knob = 0; knob < filterKnobs.size(); ++knob)
             filterKnobs[knob]->setParameterAttachment (
                 state, filterId (selectedFilter, filterKnobSuffixes[knob]));
+        for (std::size_t knob = 0; knob < modulationKnobs.size(); ++knob)
+            modulationKnobs[knob]->setParameterAttachment (
+                state, filterId (selectedFilter, modulationKnobSuffixes[knob]));
         type.attachTo (state, filterId (selectedFilter, "type"));
         slope.attachTo (state, filterId (selectedFilter, "slope"));
         updateSlopeChoices();
+        updateShelfGainVisibility();
+        updateModulationRanges();
         resized();
     }
 
     FilterMasterProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
+    mx::MxPanel controlPanel { juce::String() };
+    mx::MxPanel lfoPanel;
+    mx::MxPanel envelopePanel;
     std::vector<std::unique_ptr<mx::MxButton>> tabs;
     std::vector<std::unique_ptr<mx::MxToggle>> enabledToggles;
     mx::MxComboBox type { "filter_type" }, slope { "filter_slope" },
-                   routing { "filter_routing" }, division { "lfo_division" };
-    std::vector<std::unique_ptr<mx::MxKnob>> filterKnobs, globalKnobs;
-    std::vector<juce::String> filterKnobSuffixes;
+                   division { "lfo_division" };
+    std::vector<std::unique_ptr<mx::MxKnob>> filterKnobs, modulationKnobs, globalKnobs;
+    std::vector<juce::String> filterKnobSuffixes, modulationKnobSuffixes;
     std::unique_ptr<mx::MxToggle> lfoSync;
+    std::unique_ptr<FilterRoutingDiagram> routingDiagram;
     std::function<void (int)> selectionChanged;
     int selectedFilter = 0;
 };
@@ -579,17 +963,22 @@ public:
           skin (mx::MxSkin::current()),
           shell ("FILTER MASTER", "FOUR-BAND MODULATED FILTER"),
           display (effect),
-          body (effect)
+          body (effect),
+          statusBar (effect)
     {
         shell.setPresetControlsVisible (false);
-        shell.setDisplayHeightOverride (170);
+        shell.setSizeClass (mx::MxSizeClass::L);
+        shell.setDisplayHeightOverride (500);
         shell.setSkin (skin);
         body.setSkin (skin);
         body.setSelectionCallback ([this] (int index) { display.setSelectedFilter (index); });
+        display.setFilterSelectionCallback (
+            [this] (int index) { body.selectFilterFromDisplay (index); });
         shell.setDisplay (&display);
         shell.setBody (body);
+        shell.setFooter (&statusBar);
         addAndMakeVisible (shell);
-        setSize (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::L).x, 520);
+        setSize (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::L).x, 920);
         setResizable (false, false);
         startTimerHz (30);
     }
@@ -601,6 +990,8 @@ private:
     {
         display.updateSpectrum();
         display.repaint();
+        body.updateControls();
+        statusBar.update();
     }
 
     FilterMasterProcessor& processor;
@@ -608,6 +999,7 @@ private:
     mx::MxPluginShell shell;
     FilterResponseView display;
     FilterMasterBody body;
+    FilterMasterStatusBar statusBar;
 };
 }
 

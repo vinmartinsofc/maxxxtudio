@@ -88,7 +88,7 @@ public:
                 graphics.setColour (theme::textDim());
                 const auto label = level > 0.0f ? "+1" : level < 0.0f ? "-1" : "0";
                 graphics.setFont (theme::fontOptions (8.5f));
-                graphics.drawText (label, 8, juce::roundToInt (y - 6.0f), 24, 12,
+                graphics.drawText (label, 8, juce::roundToInt (y - 7.0f), 24, 14,
                                    juce::Justification::centredRight, false);
             }
         }

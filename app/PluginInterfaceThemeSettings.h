@@ -7,12 +7,20 @@ namespace pluginInterfaceThemeSettings
 {
 inline constexpr const char* propertyKey = "pluginInterfaceTheme";
 
-inline mx::MxTheme::PluginVariant load (
-    const juce::PropertiesFile* settings, theme::ThemeColors::Variant appVariant)
+inline theme::ThemeColors::Variant loadAppColorTheme (
+    const juce::PropertiesFile* settings)
 {
-    const int fallback = appVariant == theme::ThemeColors::Variant::silver ? 1 : 0;
+    constexpr auto defaultVariant = theme::ThemeColors::Variant::neutralStudioGraphite;
+    const int defaultIndex = theme::ThemeColors::variantIndex (defaultVariant);
     const int savedIndex = settings != nullptr
-        ? settings->getIntValue (propertyKey, fallback) : fallback;
+        ? settings->getIntValue ("themeVariant", defaultIndex) : defaultIndex;
+    return theme::ThemeColors::variantFromIndex (savedIndex);
+}
+
+inline mx::MxTheme::PluginVariant load (const juce::PropertiesFile* settings)
+{
+    const int savedIndex = settings != nullptr
+        ? settings->getIntValue (propertyKey, 0) : 0;
     return mx::MxTheme::pluginVariantFromIndex (savedIndex);
 }
 

@@ -150,7 +150,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     const bool detailed = density != Density::Compact;
     const float topInset = detailed ? 1.0f : 0.0f;
     const float clipHeight = detailed ? 4.0f : 3.0f;
-    const float labelHeight = detailed ? 10.0f : 8.0f;
+    const float labelHeight = 12.0f;
     const float labelsY = topInset + clipHeight;
     const float meterTop = labelsY + labelHeight;
     const float bottomInset = detailed ? 1.0f : 7.0f;
@@ -168,7 +168,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
             1.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
         rightX = leftX + channelWidth + 3.0f;
 
-        g.setFont (Fonts::mono (scope ? 10.0f : 8.5f));
+        g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
         g.setColour (skin.meterScale);
         constexpr std::array<int, 11> scaleDb {
             0, -6, -12, -18, -24, -30,
@@ -179,9 +179,9 @@ void StereoLevelMeter::paint (juce::Graphics& g)
             const float y = dbToY (static_cast<float> (db), meterTop, meterHeight);
             const auto label = db == 0 ? juce::String ("0") : juce::String (db);
             const auto labelY = juce::jlimit (
-                0, juce::jmax (0, getHeight() - 10), juce::roundToInt (y - 5.0f));
+                0, juce::jmax (0, getHeight() - 12), juce::roundToInt (y - 6.0f));
             g.drawText (label, 0, labelY,
-                        juce::roundToInt (scaleWidth - 3.0f), 10,
+                        juce::roundToInt (scaleWidth - 3.0f), 12,
                         juce::Justification::centredRight, false);
             g.fillRect (scaleWidth - 2.0f, std::round (y), 2.0f, 1.0f);
         }

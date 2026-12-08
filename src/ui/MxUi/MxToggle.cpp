@@ -95,13 +95,32 @@ void MxToggle::paint (juce::Graphics& g)
     }
     else
     {
-        g.setColour (isHovering ? skin.bgSurfaceHover
-                                : isOn ? skin.pillActiveBg : skin.pillInactiveBg);
-        g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+        if (isOn)
+        {
+            g.setGradientFill (juce::ColourGradient (
+                skin.accentGradientStart, trackBounds.getX(), trackBounds.getY(),
+                skin.accentGradientEnd, trackBounds.getRight(),
+                trackBounds.getBottom(), false));
+            g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+        }
+        else
+        {
+            g.setColour (isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
+            g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
+        }
+    }
+    if (isOn && skin.isLava)
+    {
+        const auto coreBounds = trackBounds.reduced (3.0f);
+        g.setGradientFill (juce::ColourGradient (
+            skin.lavaOrangeToken, coreBounds.getX(), coreBounds.getY(),
+            skin.lavaAmberToken, coreBounds.getRight(), coreBounds.getBottom(), false));
+        g.fillRoundedRectangle (coreBounds, coreBounds.getHeight() * 0.5f);
     }
     g.setColour (skin.isSilver
                      ? (isOn ? skin.accentActive.darker (0.20f) : skin.grooveDark)
-                     : isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
+                     : skin.isLava && isOn ? skin.lavaEmberToken
+                     : isOn ? skin.accent : skin.pillInactiveBorder);
     g.drawRoundedRectangle (trackBounds.reduced (0.5f),
                             trackBounds.getHeight() * 0.5f - 0.5f, 1.0f);
 
@@ -124,6 +143,14 @@ void MxToggle::paint (juce::Graphics& g)
     g.setColour (skin.textSecondary.withAlpha (0.55f));
     g.drawLine (thumbBounds.getX() + 2.0f, thumbBounds.getY() + 1.0f,
                 thumbBounds.getRight() - 2.0f, thumbBounds.getY() + 1.0f, 1.0f);
+
+    if (! skin.isSilver && button.hasKeyboardFocus (true))
+    {
+        g.setColour (skin.accent.withAlpha (0.22f));
+        g.drawRoundedRectangle (trackBounds.expanded (2.0f), 10.0f, 3.0f);
+        g.setColour (skin.accent);
+        g.drawRoundedRectangle (trackBounds.expanded (1.0f), 9.0f, 1.0f);
+    }
 
     const juce::Rectangle<float> labelBounds (
         static_cast<float> (pairX + juce::roundToInt (trackBounds.getWidth()) + labelGap),
