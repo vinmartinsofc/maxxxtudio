@@ -339,6 +339,8 @@ public:
     static constexpr const char* panMasterPluginIdentifier = "MaXXXtudio.PanMaster";
     static constexpr const char* harmonicMasterPluginIdentifier = "MaXXXtudio.HarmonicMaster";
     static constexpr const char* compMasterPluginIdentifier = "MaXXXtudio.CompMaster";
+    static constexpr const char* chainMasterPluginIdentifier = "MaXXXtudio.ChainMaster";
+    static constexpr const char* chorusMasterPluginIdentifier = "MaXXXtudio.ChorusMaster";
     static constexpr const char* eqMasterPluginIdentifier = "MaXXXtudio.EqMaster";
     static constexpr const char* delayMasterPluginIdentifier = "MaXXXtudio.DelayMaster";
     static constexpr const char* echoMasterPluginIdentifier = "MaXXXtudio.EchoMaster";
@@ -350,6 +352,8 @@ public:
             || identifier == panMasterPluginIdentifier
             || identifier == harmonicMasterPluginIdentifier
             || identifier == compMasterPluginIdentifier
+            || identifier == chainMasterPluginIdentifier
+            || identifier == chorusMasterPluginIdentifier
             || identifier == eqMasterPluginIdentifier
             || identifier == delayMasterPluginIdentifier
             || identifier == echoMasterPluginIdentifier
@@ -493,6 +497,7 @@ private:
     bool beginOfflineRenderInternal (juce::String& error, int captureTrackId);
     void rewire (TrackNodes&);
     void rewireMaster();
+    void rewireChainSidechains();
     void clearConnectionsOf (juce::AudioProcessorGraph::NodeID);
     void clearOutputConnectionsOf (juce::AudioProcessorGraph::NodeID);
 

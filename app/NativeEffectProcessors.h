@@ -147,6 +147,69 @@ private:
     int activeAB = 0;
 };
 
+class ChainMasterProcessor final : public juce::AudioProcessor
+{
+public:
+    static constexpr const char* pluginIdentifier = "MaXXXtudio.ChainMaster";
+    static constexpr int maximumShapeNodes = 32;
+
+    struct ShapeNode
+    {
+        float x = 0.0f;
+        float y = 1.0f;
+        float tension = 0.0f;
+    };
+
+    ChainMasterProcessor();
+    const juce::String getName() const override { return "Chain Master"; }
+    void prepareToPlay (double newSampleRate, int) override;
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using juce::AudioProcessor::processBlock;
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState parameters;
+    std::vector<ShapeNode> getShape() const;
+    void setShape (const std::vector<ShapeNode>&);
+    float shapeValueAt (float phase) const;
+    static juce::StringArray factoryPresetNames();
+    void loadFactoryPreset (int index);
+    float phase() const noexcept { return displayPhase.load (std::memory_order_relaxed); }
+    float inputLevel() const noexcept { return inputPeak.load (std::memory_order_relaxed); }
+    float outputLevel() const noexcept { return outputPeak.load (std::memory_order_relaxed); }
+    float sidechainLevel() const noexcept { return sidechainPeak.load (std::memory_order_relaxed); }
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static float evaluateShape (const ShapeNode*, int, float) noexcept;
+    bool applyPresetData (const juce::var&);
+
+    double sampleRate = 44100.0;
+    juce::SpinLock shapeLock;
+    std::array<ShapeNode, maximumShapeNodes> shapeNodes {};
+    int shapeNodeCount = 2;
+    std::array<ShapeNode, maximumShapeNodes> audioShapeNodes {};
+    int audioShapeNodeCount = 2;
+    float localPhase = 0.0f;
+    float triggeredPhase = 0.0f;
+    float sidechainEnvelope = 0.0f;
+    float currentGain = 1.0f;
+    bool wasAboveThreshold = false;
+    std::atomic<float> displayPhase { 0.0f }, inputPeak { 0.0f },
+                       outputPeak { 0.0f }, sidechainPeak { 0.0f };
+};
+
 class EqMasterProcessor final : public juce::AudioProcessor
 {
 public:

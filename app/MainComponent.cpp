@@ -2727,6 +2727,15 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::compMasterPluginIdentifier);
     };
+    browser.onAddChainMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::chainMasterPluginIdentifier);
+    };
+    browser.onAddChorusMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (
+            project.selectedTrackId, AudioEngine::chorusMasterPluginIdentifier);
+    };
     browser.onAddEqMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::eqMasterPluginIdentifier);
@@ -7532,6 +7541,8 @@ juce::String MainComponent::addNativeEffectToTrack (
         ? "Harmonic Master"
         : identifier == AudioEngine::panMasterPluginIdentifier ? "Pan Master"
         : identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
+        : identifier == AudioEngine::chainMasterPluginIdentifier ? "Chain Master"
+        : identifier == AudioEngine::chorusMasterPluginIdentifier ? "Chorus Master"
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
         : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"
         : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master"

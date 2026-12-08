@@ -1,0 +1,112 @@
+{
+  "$schema": "https://mxui.dev/schemas/lava-design-tokens.v1.json",
+  "theme": "MXUI Lava / Carbon Dark",
+  "colors": {
+    "surface": {
+      "bgBase": "#141518",
+      "bgCarbon": "#111215",
+      "panelFillTop": "#1D1F24",
+      "panelFillBottom": "#16181C",
+      "panelBorder": "#33363E",
+      "panelTopHighlight": "#FFFFFF10",
+      "displayWell": "#08090C",
+      "recessWell": "#0D0E12"
+    },
+    "metal": {
+      "capDark": "#16181B",
+      "capMid": "#282B31",
+      "capSpecular": "#484C54",
+      "capRim": "#383B42",
+      "buttonTop": "#2E3036",
+      "buttonBottom": "#1C1E23"
+    },
+    "lava": {
+      "trackInactive": "#30120A",
+      "emberDeep": "#C72E0A",
+      "lavaOrange": "#FF5E14",
+      "amberHot": "#FFA32E",
+      "coreHighlight": "#FFDB75",
+      "pointerTip": "#FFDEA0",
+      "glowHalo": "#FF6B1488"
+    },
+    "text": {
+      "primary": "#ECEFF5",
+      "secondary": "#A5AAB4",
+      "muted": "#6F7480",
+      "accent": "#FF8C3A",
+      "meterHot": "#F06441"
+    },
+    "lcd": {
+      "glassWell": "#08090C",
+      "glassVignette": "#040507",
+      "bevelOuter": "#32353D",
+      "bevelInner": "#14161B",
+      "glassHighlight": "#FFFFFF0A",
+      "backlightTint": "#FF5E1440",
+      "gridLine": "#FFFFFF0D",
+      "tracePrimary": "#FF6A1A",
+      "traceGlow": "#FF5E1444",
+      "textPrimary": "#ECEFF5",
+      "textMuted": "#7D8390"
+    },
+    "states": {
+      "disabledOpacity": 0.42,
+      "disabledSurface": "#181A1F",
+      "hoverTint": "#FFFFFF0E",
+      "activeRimTint": "#FF5E14"
+    }
+  },
+  "typography": {
+    "fontFamilyPrimary": "Inter, Segoe UI, sans-serif",
+    "fontFamilyMono": "JetBrains Mono, Consolas, monospace",
+    "title": { "sizePx": 18, "weight": 700, "letterSpacingEm": 0.14, "transform": "uppercase" },
+    "sectionHeader": { "sizePx": 11, "weight": 700, "letterSpacingEm": 0.12, "transform": "uppercase" },
+    "controlLabel": { "sizePx": 10, "weight": 600, "letterSpacingEm": 0.08, "transform": "uppercase" },
+    "valueReadout": { "sizePx": 11, "weight": 500, "tabularNums": true },
+    "tabLabel": { "sizePx": 10, "weight": 700, "letterSpacingEm": 0.10, "transform": "uppercase" },
+    "lcdReadout": { "sizePx": 12, "weight": 600, "tabularNums": true }
+  },
+  "layout": {
+    "panelCornerRadiusPx": 10,
+    "buttonCornerRadiusPx": 6,
+    "tapPadCornerRadiusPx": 7,
+    "drumPadCornerRadiusPx": 7,
+    "checkboxCornerRadiusPx": 3.5,
+    "pushButtonSmallCornerRadiusPx": 4,
+    "segmentedCornerRadiusPx": 5,
+    "tabCornerRadiusPx": 5,
+    "dropdownCornerRadiusPx": 5,
+    "lcdSmallCornerRadiusPx": 4,
+    "lcdLargeCornerRadiusPx": 6,
+    "faderThumbCornerRadiusPx": 3,
+    "stripWellCornerRadiusPx": 3,
+    "sliderTrackCornerRadiusPx": 2,
+    "panelPaddingPx": 16,
+    "moduleGapPx": 12,
+    "controlGapPx": 14,
+    "lcdSmallHeightPx": 24,
+    "lcdLargeHeightPx": 64,
+    "tapPadSizePx": 64,
+    "drumPadSizePx": 64,
+    "checkboxSizePx": 18,
+    "pushButtonSmallWidthPx": 56,
+    "pushButtonSmallHeightPx": 22,
+    "segmentedHeightPx": 28,
+    "tabBarHeightPx": 28,
+    "stripWellHeightPx": 16,
+    "sliderTrackHeightPx": 10,
+    "sliderThumbSizePx": 14,
+    "faderTrackWidthPx": 16,
+    "faderThumbWidthsPx": [28, 36, 44],
+    "iconSizesPx": [20, 24]
+  },
+  "knobs": {
+    "sizesPx": [36, 48, 72],
+    "heroSizesPx": [96, 120],
+    "sweepStartDegFromTop": -135,
+    "sweepEndDegFromTop": 135,
+    "totalSweepDeg": 270,
+    "filmstripFrames": 64,
+    "filmstripOrientation": "vertical"
+  }
+}

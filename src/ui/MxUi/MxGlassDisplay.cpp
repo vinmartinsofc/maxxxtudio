@@ -109,23 +109,21 @@ void drawLavaSpectrum (juce::Graphics& graphics, juce::Rectangle<float> bounds,
     if (bounds.isEmpty() || samples.empty())
         return;
 
-    constexpr std::array<float, 3> amplitudes { 1.0f, 0.72f, 0.44f };
-    constexpr std::array<float, 3> opacities { 0.13f, 0.19f, 0.24f };
-    const std::array<juce::Colour, 3> colours {
-        MxSkin::lavaEmber, MxSkin::lavaOrange, MxSkin::lavaAmber
-    };
-    for (std::size_t layer = 0; layer < amplitudes.size(); ++layer)
-    {
-        const auto area = makeSpectrumFillPath (bounds, samples, amplitudes[layer]);
-        juce::ColourGradient fill (
-            colours[layer].withAlpha (opacities[layer]),
-            bounds.getCentreX(), bounds.getY(),
-            colours[layer].withAlpha (0.0f),
-            bounds.getCentreX(), bounds.getBottom(), false);
-        fill.addColour (0.56, colours[layer].withAlpha (opacities[layer] * 0.5f));
-        graphics.setGradientFill (fill);
-        graphics.fillPath (area);
-    }
+    const auto backLayerBounds = bounds.translated (0.0f, 2.0f);
+    const auto backLayer = makeSpectrumFillPath (backLayerBounds, samples, 1.0f);
+    juce::ColourGradient depthFill (
+        juce::Colour (0x28ff5e14), bounds.getCentreX(), bounds.getY(),
+        juce::Colours::transparentBlack, bounds.getCentreX(), bounds.getBottom(), false);
+    graphics.setGradientFill (depthFill);
+    graphics.fillPath (backLayer);
+
+    const auto area = makeSpectrumFillPath (bounds, samples, 1.0f);
+    juce::ColourGradient fill (
+        juce::Colour (0x55ff5e14), bounds.getCentreX(), bounds.getY(),
+        juce::Colours::transparentBlack, bounds.getCentreX(), bounds.getBottom(), false);
+    fill.addColour (0.52, juce::Colour (0x30ff5e14));
+    graphics.setGradientFill (fill);
+    graphics.fillPath (area);
 
     drawLavaCurve (graphics, bounds, samples, skin, 1.8f);
 }
@@ -186,6 +184,31 @@ void MxGlassDisplay::resized()
     rebuildBackground();
 }
 
+void MxGlassDisplay::mouseDown (const juce::MouseEvent& event)
+{
+    if (onMouseDown)
+        onMouseDown (event);
+}
+
+void MxGlassDisplay::mouseDrag (const juce::MouseEvent& event)
+{
+    if (onMouseDrag)
+        onMouseDrag (event);
+}
+
+void MxGlassDisplay::mouseUp (const juce::MouseEvent& event)
+{
+    if (onMouseUp)
+        onMouseUp (event);
+}
+
+void MxGlassDisplay::mouseWheelMove (const juce::MouseEvent& event,
+                                     const juce::MouseWheelDetails& wheel)
+{
+    if (onMouseWheelMove)
+        onMouseWheelMove (event, wheel);
+}
+
 void MxGlassDisplay::drawBackground (juce::Graphics& g,
                                      juce::Rectangle<float> bounds) const
 {
@@ -230,7 +253,7 @@ void MxGlassDisplay::drawBackground (juce::Graphics& g,
 
     const auto gridColour = skin.isLava ? juce::Colour (0x0dffffff)
                                         : skin.accentStart;
-    constexpr float gridSpacing = 18.0f;
+    const auto gridSpacing = skin.isLava ? 40.0f : 18.0f;
     for (int line = 1; line * gridSpacing < surfaceBounds.getWidth(); ++line)
     {
         const auto x = surfaceBounds.getX() + static_cast<float> (line) * gridSpacing;

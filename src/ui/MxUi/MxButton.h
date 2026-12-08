@@ -22,6 +22,7 @@ public:
 
     void setSkin (MxSkin);
     void setActionStyle (bool);
+    void setLavaModePillStyle (bool);
     void setPluginStandardStyle (bool);
     void setIndicatorVisible (bool);
     void setIndicatorTone (IndicatorTone);
@@ -35,6 +36,7 @@ private:
         void setSkin (MxSkin);
         void setFaceImage (const juce::Image*);
         void setActionStyle (bool);
+        void setLavaModePillStyle (bool);
         void setPluginStandardStyle (bool);
         void setIndicatorVisible (bool);
         void setIndicatorTone (IndicatorTone);
@@ -50,6 +52,7 @@ private:
         const juce::Image* faceImage = nullptr;
         const juce::Image* indicatorGlowImage = nullptr;
         bool actionStyle = false;
+        bool lavaModePillStyle = false;
         bool pluginStandardStyle = false;
         bool indicatorVisible = false;
         IndicatorTone indicatorTone = IndicatorTone::active;

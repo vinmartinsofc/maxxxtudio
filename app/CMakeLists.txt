@@ -138,6 +138,9 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
+    ChainMasterProcessor.cpp
+    ChorusMasterProcessor.cpp
+    ChorusMasterEditor.cpp
     DelayMasterEditor.cpp
     DelayMasterProcessor.cpp
     PanMasterEditor.cpp
@@ -342,6 +345,8 @@ if(ROLL_BUILD_TESTS)
         ../tests/EchoMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
         ../tests/FilterMasterTests.cpp
+        ../tests/ChainMasterTests.cpp
+        ../tests/ChorusMasterTests.cpp
         AudioEngine.cpp
         ReferenceMasterWindow.cpp
         RemotePluginProcessor.cpp
@@ -351,6 +356,9 @@ if(ROLL_BUILD_TESTS)
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
+        ChainMasterProcessor.cpp
+        ChorusMasterProcessor.cpp
+        ChorusMasterEditor.cpp
         DelayMasterEditor.cpp
         DelayMasterProcessor.cpp
         PanMasterEditor.cpp

@@ -290,6 +290,10 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                           "plugin:MaXXXtudio.HarmonicMaster"),
       compMasterCard ("Comp Master", "Compressor, gain reduction, and stereo meters",
                       "plugin:MaXXXtudio.CompMaster"),
+      chainMasterCard ("Chain Master", "Editable envelope shaping, triggers, and sidechain",
+                       "plugin:MaXXXtudio.ChainMaster"),
+      chorusMasterCard ("Chorus Master", "Stereo modulation, ensemble depth, and vibrato",
+                        "plugin:MaXXXtudio.ChorusMaster"),
       eqMasterCard ("EQ Master", "Eight-band parametric equalizer",
                     "plugin:MaXXXtudio.EqMaster"),
       delayMasterCard ("Delay Master", "Tempo, stereo echoes, modulation, and tone",
@@ -406,6 +410,16 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddCompMasterRequested)
             setStatus (onAddCompMasterRequested());
     };
+    chainMasterCard.onClick = [this]
+    {
+        if (onAddChainMasterRequested)
+            setStatus (onAddChainMasterRequested());
+    };
+    chorusMasterCard.onClick = [this]
+    {
+        if (onAddChorusMasterRequested)
+            setStatus (onAddChorusMasterRequested());
+    };
     eqMasterCard.onClick = [this]
     {
         if (onAddEqMasterRequested)
@@ -441,6 +455,8 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (panMasterCard);
     addAndMakeVisible (harmonicMasterCard);
     addAndMakeVisible (compMasterCard);
+    addAndMakeVisible (chainMasterCard);
+    addAndMakeVisible (chorusMasterCard);
     addAndMakeVisible (eqMasterCard);
     addAndMakeVisible (delayMasterCard);
     addAndMakeVisible (echoMasterCard);
@@ -448,7 +464,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (filterMasterCard);
     addAndMakeVisible (referenceCard);
     for (auto* card : { &drumRackCard, &utilityCard, &panMasterCard, &harmonicMasterCard,
-                        &compMasterCard, &eqMasterCard,
+                        &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                         &delayMasterCard, &echoMasterCard, &scopeMasterCard,
                         &filterMasterCard, &referenceCard })
     {
@@ -531,6 +547,8 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     panMasterCard.setVisible (showTools);
     harmonicMasterCard.setVisible (showTools);
     compMasterCard.setVisible (showTools);
+    chainMasterCard.setVisible (showTools);
+    chorusMasterCard.setVisible (showTools);
     eqMasterCard.setVisible (showTools);
     delayMasterCard.setVisible (showTools);
     echoMasterCard.setVisible (showTools);
@@ -1044,7 +1062,7 @@ void BrowserPanel::resized()
         maXXXtudioDescription.setBounds (0, y, contentWidth, 24);
         y += 32;
         for (auto* card : { &drumRackCard, &utilityCard, &panMasterCard, &harmonicMasterCard,
-                            &compMasterCard, &eqMasterCard,
+                            &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                             &delayMasterCard, &echoMasterCard, &scopeMasterCard,
                             &filterMasterCard, &referenceCard })
         {

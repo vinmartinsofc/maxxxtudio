@@ -12,16 +12,28 @@ class MxGlassDisplay final : public juce::Component,
 {
 public:
     using ContentPainter = std::function<void (juce::Graphics&, juce::Rectangle<float>)>;
+    using MouseCallback = std::function<void (const juce::MouseEvent&)>;
+    using MouseWheelCallback = std::function<void (
+        const juce::MouseEvent&, const juce::MouseWheelDetails&)>;
 
     MxGlassDisplay();
     ~MxGlassDisplay() override;
 
     void setSkin (MxSkin);
     void setContentPainter (ContentPainter);
+    const MxSkin& getSkin() const noexcept { return skin; }
+    MouseCallback onMouseDown;
+    MouseCallback onMouseDrag;
+    MouseCallback onMouseUp;
+    MouseWheelCallback onMouseWheelMove;
     juce::Rectangle<float> getContentBounds() const noexcept;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;

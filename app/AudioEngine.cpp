@@ -2,6 +2,7 @@
 #include "DrumRackProcessor.h"
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
+#include "ChorusMasterProcessor.h"
 #include "PanMasterProcessor.h"
 #include "HarmonicMasterProcessor.h"
 #include "DelayMasterProcessor.h"
@@ -2065,6 +2066,7 @@ void AudioEngine::rewireMaster()
             previous = device.node;
     }
     connectAudioChannels (seqGraph, previous, m->mixer);
+    rewireChainSidechains();
 }
 
 // Cadeia: MIDI -> instrumento -> efeitos ou audio -> efeitos -> mixer -> Master / Ext. Out
@@ -2108,9 +2110,13 @@ void AudioEngine::rewire (TrackNodes& t)
     if (t.frozen)
     {
         if (t.freezeSource == nullptr)
+        {
+            rewireChainSidechains();
             return;
+        }
         for (int ch = 0; ch < 2; ++ch)
             seqGraph.addConnection ({ { t.freezeSource->nodeID, ch }, { t.mixer->nodeID, ch } });
+        rewireChainSidechains();
         return;
     }
 
@@ -2132,6 +2138,7 @@ void AudioEngine::rewire (TrackNodes& t)
                 previous = device.node;
         }
         connectAudioChannels (seqGraph, previous, t.mixer);
+        rewireChainSidechains();
         return;
     }
 
@@ -2148,6 +2155,9 @@ void AudioEngine::rewire (TrackNodes& t)
     for (std::size_t i = 1; i < t.devices.size(); ++i)
     {
         auto* processor = t.devices[i].node->getProcessor();
+        if (t.devices[i].pluginIdentifier == chainMasterPluginIdentifier)
+            seqGraph.addConnection ({ { t.automationNode->nodeID, midi },
+                                      { t.devices[i].node->nodeID, midi } });
         if (processor->getTotalNumInputChannels() <= 0
             || processor->getTotalNumOutputChannels() <= 0)
             continue;
@@ -2155,6 +2165,38 @@ void AudioEngine::rewire (TrackNodes& t)
             previous = t.devices[i].node;
     }
     connectAudioChannels (seqGraph, previous, t.mixer);
+    rewireChainSidechains();
+}
+
+void AudioEngine::rewireChainSidechains()
+{
+    for (const auto& target : tracks)
+        for (const auto& device : target.second.devices)
+            if (device.pluginIdentifier == chainMasterPluginIdentifier
+                && device.node->getProcessor()->getTotalNumInputChannels() >= 4)
+                for (const auto& connection : seqGraph.getConnections())
+                    if (connection.destination.nodeID == device.node->nodeID
+                        && connection.destination.channelIndex >= 2
+                        && connection.destination.channelIndex < 4)
+                        seqGraph.removeConnection (connection);
+
+    for (const auto& target : tracks)
+        for (const auto& device : target.second.devices)
+        {
+            if (device.pluginIdentifier != chainMasterPluginIdentifier
+                || device.node->getProcessor()->getTotalNumInputChannels() < 4)
+                continue;
+            for (const auto& source : tracks)
+            {
+                if (source.first == target.first || source.second.isMaster
+                    || source.second.mixer == nullptr)
+                    continue;
+                for (int channel = 0; channel < 2; ++channel)
+                    seqGraph.addConnection ({
+                        { source.second.mixer->nodeID, channel },
+                        { device.node->nodeID, channel + 2 } });
+            }
+        }
 }
 
 void AudioEngine::publishNotes (int trackId, const std::vector<roll::Note>& notes)
@@ -2860,6 +2902,16 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Comp Master";
         device.node = seqGraph.addNode (std::make_unique<CompMasterProcessor>());
+    }
+    else if (identifier == chainMasterPluginIdentifier)
+    {
+        device.name = "Chain Master";
+        device.node = seqGraph.addNode (std::make_unique<ChainMasterProcessor>());
+    }
+    else if (identifier == chorusMasterPluginIdentifier)
+    {
+        device.name = "Chorus Master";
+        device.node = seqGraph.addNode (std::make_unique<ChorusMasterProcessor>());
     }
     else if (identifier == eqMasterPluginIdentifier)
     {

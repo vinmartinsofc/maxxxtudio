@@ -229,7 +229,9 @@ private:
 mx::MxSkin makeTokenShowcaseSkin()
 {
     auto skin = mx::MxSkin::current();
-    skin.textureOpacity = 0.12f;
+    if (! skin.isSilver)
+        skin.isLava = true;
+    skin.textureOpacity = skin.isLava ? 0.24f : 0.12f;
     return skin;
 }
 
@@ -330,7 +332,10 @@ public:
     void setSkin (const mx::MxSkin& skin)
     {
         for (auto& button : buttons)
+        {
             button->setSkin (skin);
+            button->setLavaModePillStyle (skin.isLava);
+        }
     }
 
     void resized() override

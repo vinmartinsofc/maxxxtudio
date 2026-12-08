@@ -77,18 +77,33 @@ void MxValuePill::paint (juce::Graphics& graphics)
     if (bounds.isEmpty())
         return;
 
-    const auto radius = bounds.getHeight() * 0.5f;
+    const auto radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     graphics.setColour (skin.valueFieldBackground.darker (skin.isLava ? 0.16f : 0.0f));
     graphics.fillRoundedRectangle (bounds, radius);
+    if (skin.isLava)
+    {
+        juce::Graphics::ScopedSaveState saveState (graphics);
+        juce::Path capsule;
+        capsule.addRoundedRectangle (bounds, radius);
+        graphics.reduceClipRegion (capsule);
+        juce::ColourGradient insetShadow (
+            juce::Colours::transparentBlack, bounds.getX(), bounds.getY(),
+            skin.valueFieldBorderDark.withAlpha (0.24f),
+            bounds.getX(), bounds.getBottom(), false);
+        graphics.setGradientFill (insetShadow);
+        graphics.fillRect (bounds);
+    }
     graphics.setColour (skin.valueFieldBorderDark);
     graphics.drawRoundedRectangle (bounds, radius, 1.0f);
 
     const auto inset = bounds.reduced (1.0f);
-    graphics.setColour (skin.valueFieldBorderLight.withAlpha (
-        skin.isLava ? 0.58f : 0.42f));
-    graphics.drawLine (inset.getX() + radius * 0.45f, inset.getY() + 0.5f,
-                       inset.getRight() - radius * 0.45f, inset.getY() + 0.5f,
-                       1.0f);
+    if (! skin.isLava)
+    {
+        graphics.setColour (skin.valueFieldBorderLight.withAlpha (0.42f));
+        graphics.drawLine (inset.getX() + radius * 0.45f, inset.getY() + 0.5f,
+                           inset.getRight() - radius * 0.45f, inset.getY() + 0.5f,
+                           1.0f);
+    }
 
     graphics.setColour (skin.textPrimary);
     graphics.setFont (Fonts::mono (11.5f));

@@ -23,6 +23,8 @@ public:
     std::function<juce::String()> onAddPanMasterRequested;
     std::function<juce::String()> onAddHarmonicMasterRequested;
     std::function<juce::String()> onAddCompMasterRequested;
+    std::function<juce::String()> onAddChainMasterRequested;
+    std::function<juce::String()> onAddChorusMasterRequested;
     std::function<juce::String()> onAddEqMasterRequested;
     std::function<juce::String()> onAddDelayMasterRequested;
     std::function<juce::String()> onAddEchoMasterRequested;
@@ -98,6 +100,8 @@ private:
     NativeToolCard panMasterCard;
     NativeToolCard harmonicMasterCard;
     NativeToolCard compMasterCard;
+    NativeToolCard chainMasterCard;
+    NativeToolCard chorusMasterCard;
     NativeToolCard eqMasterCard;
     NativeToolCard delayMasterCard;
     NativeToolCard echoMasterCard;

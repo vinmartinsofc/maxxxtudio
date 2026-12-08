@@ -81,6 +81,12 @@ void MxButton::setActionStyle (bool shouldUseActionStyle)
     repaint();
 }
 
+void MxButton::setLavaModePillStyle (bool shouldUseLavaModePillStyle)
+{
+    lookAndFeel.setLavaModePillStyle (shouldUseLavaModePillStyle);
+    repaint();
+}
+
 void MxButton::setPluginStandardStyle (bool shouldUsePluginStandardStyle)
 {
     lookAndFeel.setPluginStandardStyle (shouldUsePluginStandardStyle);
@@ -136,6 +142,12 @@ void MxButton::ButtonLookAndFeel::setFaceImage (const juce::Image* image)
 void MxButton::ButtonLookAndFeel::setActionStyle (bool shouldUseActionStyle)
 {
     actionStyle = shouldUseActionStyle;
+}
+
+void MxButton::ButtonLookAndFeel::setLavaModePillStyle (
+    bool shouldUseLavaModePillStyle)
+{
+    lavaModePillStyle = shouldUseLavaModePillStyle;
 }
 
 void MxButton::ButtonLookAndFeel::setPluginStandardStyle (bool shouldUsePluginStandardStyle)
@@ -214,6 +226,26 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
             g.setColour (skin.grooveLight.withAlpha (0.7f));
             g.drawEllipse (led, 0.7f);
         }
+        return;
+    }
+
+    if (lavaModePillStyle)
+    {
+        const auto cornerRadius = bounds.getHeight() * 0.5f;
+        const auto fill = isActive ? skin.lavaTrackToken : skin.pillInactiveBg;
+        if (isActive)
+        {
+            g.setColour (skin.lavaOrangeToken.withAlpha (0.12f));
+            g.drawRoundedRectangle (bounds.expanded (2.0f), cornerRadius + 2.0f, 4.0f);
+        }
+        g.setColour (isMouseOverButton && ! isActive
+                         ? skin.bgSurfaceHover : fill);
+        g.fillRoundedRectangle (bounds, cornerRadius);
+        g.setColour (isActive ? skin.lavaOrangeToken.withAlpha (0.90f)
+                              : skin.pillInactiveBorder);
+        g.drawRoundedRectangle (bounds.reduced (0.5f),
+                                juce::jmax (0.0f, cornerRadius - 0.5f),
+                                isActive ? 1.5f : 1.0f);
         return;
     }
 

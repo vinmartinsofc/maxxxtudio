@@ -509,7 +509,8 @@ void MxKnob::rebuildStaticCache()
         const auto channelPath = detail::knobValueArcPath (centre, arcRadius, 1.0f);
         const auto arcThickness = lavaArcThicknessForDiameter (
             static_cast<float> (diameter));
-        const auto channelWidth = arcThickness + 3.0f;
+        const auto sizeScale = static_cast<float> (diameter) / 72.0f;
+        const auto channelWidth = arcThickness + 3.0f * sizeScale;
         graphics.setColour (juce::Colours::black.withAlpha (0.84f));
         graphics.strokePath (channelPath, juce::PathStrokeType (
             channelWidth + 1.2f, juce::PathStrokeType::curved,
@@ -540,13 +541,15 @@ void MxKnob::rebuildStaticCache()
         for (const auto proportion : { 0.0f, 1.0f })
         {
             const auto angle = radiansForKnobAngle (knobAngle (proportion));
-            const auto inner = pointOnCircle (centre, arcRadius - 4.0f, angle);
-            const auto outer = pointOnCircle (centre, arcRadius + 4.0f, angle);
+            const auto markerExtent = 4.0f * static_cast<float> (diameter) / 72.0f;
+            const auto inner = pointOnCircle (centre, arcRadius - markerExtent, angle);
+            const auto outer = pointOnCircle (centre, arcRadius + markerExtent, angle);
             graphics.setColour (proportion == 0.0f
                 ? MxSkin::lavaCore.withAlpha (0.88f)
                 : MxSkin::lavaOrange.withAlpha (0.82f));
             graphics.drawLine (inner.x, inner.y, outer.x, outer.y,
-                               diameter >= 48 ? 1.1f : 0.8f);
+                               juce::jmax (0.55f, 1.1f
+                                   * static_cast<float> (diameter) / 72.0f));
         }
     }
 

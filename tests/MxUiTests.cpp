@@ -151,6 +151,7 @@ TEST_CASE ("Lava accents are limited to Dark while Silver stays blue", "[mx-ui]"
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Hero) == 72);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Standard) == 48);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Compact) == 36);
+    CHECK (mx::lavaKnobCapRadius (72.0f) / mx::lavaKnobCapRadius (36.0f) >= 1.6f);
     CHECK ((mx::MxSkin::lavaArcGlowWidthIncrease
             == std::array<float, 3> { 8.0f, 5.0f, 2.0f }));
     CHECK ((mx::MxSkin::lavaArcGlowAlpha

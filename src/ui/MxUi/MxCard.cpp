@@ -119,27 +119,30 @@ void MxCard::paint (juce::Graphics& graphics)
 
     auto header = getLocalBounds().toFloat().reduced (10.0f, 8.0f)
                       .removeFromTop (28.0f);
-    juce::Path headerBar;
-    headerBar.startNewSubPath (header.getX(), header.getY());
-    headerBar.lineTo (header.getRight() - 12.0f, header.getY());
-    headerBar.lineTo (header.getRight(), header.getY() + 10.0f);
-    headerBar.lineTo (header.getRight(), header.getBottom());
-    headerBar.lineTo (header.getX(), header.getBottom());
-    headerBar.closeSubPath();
-    graphics.setGradientFill (juce::ColourGradient (
-        skin.headerGradientTop.withAlpha (0.72f),
-        header.getX(), header.getY(),
-        skin.headerGradientBottom.withAlpha (0.20f),
-        header.getX(), header.getBottom(), false));
-    graphics.fillPath (headerBar);
-    graphics.setColour (skin.panelBorder.withAlpha (0.78f));
-    graphics.strokePath (headerBar, juce::PathStrokeType (1.0f));
+    if (! skin.isLava)
+    {
+        juce::Path headerBar;
+        headerBar.startNewSubPath (header.getX(), header.getY());
+        headerBar.lineTo (header.getRight() - 12.0f, header.getY());
+        headerBar.lineTo (header.getRight(), header.getY() + 10.0f);
+        headerBar.lineTo (header.getRight(), header.getBottom());
+        headerBar.lineTo (header.getX(), header.getBottom());
+        headerBar.closeSubPath();
+        graphics.setGradientFill (juce::ColourGradient (
+            skin.headerGradientTop.withAlpha (0.72f),
+            header.getX(), header.getY(),
+            skin.headerGradientBottom.withAlpha (0.20f),
+            header.getX(), header.getBottom(), false));
+        graphics.fillPath (headerBar);
+        graphics.setColour (skin.panelBorder.withAlpha (0.78f));
+        graphics.strokePath (headerBar, juce::PathStrokeType (1.0f));
+    }
 
     auto titleBounds = header.reduced (10.0f, 0.0f);
     if (icon != nullptr)
         titleBounds.setRight (titleBounds.getRight() - 28.0f);
     graphics.setColour (skin.textPrimary);
-    graphics.setFont (Fonts::strong (11.0f));
+    graphics.setFont (Fonts::strong (skin.isLava ? 10.0f : 11.0f));
     graphics.drawText (title.toUpperCase(), titleBounds.toNearestInt(),
                        juce::Justification::centredLeft, true);
     if (subtitle.isNotEmpty())
@@ -151,13 +154,22 @@ void MxCard::paint (juce::Graphics& graphics)
     }
 
     const auto dividerY = header.getBottom() + 5.0f;
-    graphics.setColour (skin.grooveDark.withAlpha (0.9f));
-    graphics.drawLine (12.0f, dividerY, static_cast<float> (getWidth()) - 12.0f,
-                       dividerY, 1.0f);
-    graphics.setColour (skin.grooveLight.withAlpha (0.20f));
-    graphics.drawLine (12.0f, dividerY + 1.0f,
-                       static_cast<float> (getWidth()) - 12.0f,
-                       dividerY + 1.0f, 1.0f);
+    if (skin.isLava)
+    {
+        graphics.setColour (skin.grooveLight.withAlpha (0.28f));
+        graphics.drawLine (12.0f, dividerY,
+                           static_cast<float> (getWidth()) - 12.0f, dividerY, 1.0f);
+    }
+    else
+    {
+        graphics.setColour (skin.grooveDark.withAlpha (0.9f));
+        graphics.drawLine (12.0f, dividerY, static_cast<float> (getWidth()) - 12.0f,
+                           dividerY, 1.0f);
+        graphics.setColour (skin.grooveLight.withAlpha (0.20f));
+        graphics.drawLine (12.0f, dividerY + 1.0f,
+                           static_cast<float> (getWidth()) - 12.0f,
+                           dividerY + 1.0f, 1.0f);
+    }
 }
 
 void MxCard::resized()
@@ -213,19 +225,27 @@ void MxCard::drawBackground (juce::Graphics& graphics,
         juce::Graphics::ScopedSaveState saveState (graphics);
         graphics.reduceClipRegion (cardShape);
         graphics.setTiledImageFill (skin.sectionTexture, 0, 0,
-                                    skin.isLava ? 0.12f : skin.textureOpacity);
+                                    skin.isLava ? 0.24f : skin.textureOpacity);
         graphics.fillRect (body);
     }
 
     if (skin.isLava)
     {
-        const auto panelFrame = MxAssets::getOriginalImage (Asset::lavaPanelCardHighRes);
-        drawNineSlice (graphics, panelFrame, body);
+        const auto highlightY = body.getY() + 0.5f;
+        juce::ColourGradient highlight (
+            juce::Colours::transparentBlack, body.getX(), highlightY,
+            juce::Colours::transparentBlack, body.getRight(), highlightY, false);
+        highlight.addColour (
+            0.5, skin.plateTopHighlight.withAlpha (0.32f));
+        graphics.setGradientFill (highlight);
+        graphics.fillRect (body.getX(), highlightY, body.getWidth(), 1.0f);
     }
-
-    graphics.setColour (skin.plateTopHighlight.withAlpha (0.82f));
-    graphics.drawLine (body.getX() + 10.0f, body.getY() + 0.5f,
-                       body.getRight() - 10.0f, body.getY() + 0.5f, 1.0f);
+    else
+    {
+        graphics.setColour (skin.plateTopHighlight.withAlpha (0.82f));
+        graphics.drawLine (body.getX() + 10.0f, body.getY() + 0.5f,
+                           body.getRight() - 10.0f, body.getY() + 0.5f, 1.0f);
+    }
     graphics.setColour (skin.panelBorder);
     graphics.drawRoundedRectangle (body, 9.0f, 1.0f);
 }
