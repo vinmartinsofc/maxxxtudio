@@ -41,4 +41,22 @@ private:
     bool backgroundCacheKeyValid = false;
     std::vector<juce::Component::SafePointer<juce::Component>> contentChildren;
 };
+
+class MxInsetSection final : public juce::Component,
+                             private juce::ChangeListener
+{
+public:
+    MxInsetSection();
+    ~MxInsetSection() override;
+
+    void setSkin (MxSkin);
+    void setGrooveVisible (bool);
+    void paint (juce::Graphics&) override;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+    MxSkin skin;
+    bool grooveVisible = true;
+};
 }

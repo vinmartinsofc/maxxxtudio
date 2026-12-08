@@ -195,6 +195,8 @@ target_sources(MaXXXtudioPluginWorker PRIVATE
     PluginWorkerMain.cpp
     PluginWorkerRuntime.cpp
     PluginScanRuntime.cpp)
+target_include_directories(MaXXXtudioPluginWorker PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi")
 
 if(WIN32)
     target_sources(MaXXXtudioPluginWorker PRIVATE
@@ -251,7 +253,9 @@ if(ROLL_BUILD_TESTS)
         Icons.cpp
         PianoRollEditor.cpp
         RollModel.cpp)
-    target_include_directories(piano_roll_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(piano_roll_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        "${PROJECT_SOURCE_DIR}/src/ui/MxUi")
     target_compile_definitions(piano_roll_tests PRIVATE
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_WEB_BROWSER=0
@@ -291,7 +295,9 @@ if(ROLL_BUILD_TESTS)
         IconActionButton.cpp
         Icons.cpp
         TaskRegistry.cpp)
-    target_include_directories(task_registry_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(task_registry_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        "${PROJECT_SOURCE_DIR}/src/ui/MxUi")
     target_compile_definitions(task_registry_tests PRIVATE
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_WEB_BROWSER=0

@@ -16,6 +16,8 @@ juce::Point<float> knobIndicatorPoint (juce::Point<float> centre, float radius,
                                        float proportion);
 juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
                              float proportion);
+void drawKnobValueArc (juce::Graphics&, juce::Point<float> centre, float radius,
+                       float proportion, const MxSkin&);
 }
 
 enum class KnobSize

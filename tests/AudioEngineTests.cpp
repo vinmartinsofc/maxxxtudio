@@ -283,7 +283,7 @@ TEST_CASE ("MaXXXtudio exposes two dark palettes")
     CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
     CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
     CHECK (theme::pressed() == theme::hover());
-    CHECK (theme::ThemeColors::palettes.size() == 2);
+    CHECK (theme::ThemeColors::palettes.size() == 3);
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);

@@ -8,6 +8,7 @@
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
+#include "MxPanel.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
@@ -22,6 +23,8 @@
 
 namespace
 {
+constexpr int insetContentPadding = 6;
+
 int selectedIndex (float value, int count)
 {
     return std::clamp (static_cast<int> (std::round (value)), 0, count - 1);
@@ -445,6 +448,7 @@ public:
         knobs.setName ("modulation_knobs");
         knobs.setKnob (0, &depth);
         knobs.setKnob (1, &rate);
+        addAndMakeVisible (inset);
         addAndMakeVisible (title);
         addAndMakeVisible (knobs);
         addAndMakeVisible (shape);
@@ -452,6 +456,7 @@ public:
 
     void setSkin (mx::MxSkin skin)
     {
+        inset.setSkin (skin);
         title.setSkin (skin);
         shape.setSkin (std::move (skin));
     }
@@ -459,11 +464,13 @@ public:
     int getPreferredHeight() const noexcept
     {
         return mx::MxLayoutTokens::groupLabelHeight + mx::MxLayoutTokens::gap
-             + knobsHeight;
+             + knobsHeight + 2 * insetContentPadding;
     }
 
     void resized() override
     {
+        inset.setBounds (getLocalBounds());
+        const auto contentBounds = getLocalBounds().reduced (insetContentPadding);
         juce::Grid grid;
         grid.templateColumns = {
             juce::Grid::TrackInfo (juce::Grid::Px (
@@ -480,10 +487,11 @@ public:
         grid.items.add (juce::GridItem (title).withArea (1, 1, 1, 2));
         grid.items.add (juce::GridItem (knobs).withArea (2, 1));
         grid.items.add (juce::GridItem (shape).withArea (2, 2));
-        grid.performLayout (getLocalBounds());
+        grid.performLayout (contentBounds);
     }
 
 private:
+    mx::MxInsetSection inset;
     mx::MxValueField title;
     mx::MxKnobRow knobs { 2 };
     int knobsHeight;
@@ -517,13 +525,13 @@ public:
             juce::Grid::TrackInfo (juce::Grid::Px (
                 mx::MxLayoutTokens::knobCellWidth)),
             juce::Grid::TrackInfo (juce::Grid::Px (
-                mx::MxLayoutTokens::filterToggleWidth)),
+                mx::MxLayoutTokens::filterToggleWidth - 2 * insetContentPadding / 3)),
             juce::Grid::TrackInfo (juce::Grid::Px (
-                mx::MxLayoutTokens::filterToggleWidth)),
+                mx::MxLayoutTokens::filterToggleWidth - 2 * insetContentPadding / 3)),
             juce::Grid::TrackInfo (juce::Grid::Px (
                 mx::MxLayoutTokens::knobCellWidth)),
             juce::Grid::TrackInfo (juce::Grid::Px (
-                mx::MxLayoutTokens::filterToggleWidth))
+                mx::MxLayoutTokens::filterToggleWidth - 2 * insetContentPadding / 3))
         };
         grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
         grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
@@ -557,20 +565,27 @@ public:
         title.setTextRole (mx::MxValueField::TextRole::Secondary);
         title.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
         title.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (inset);
         addAndMakeVisible (title);
         addAndMakeVisible (controlsRow);
     }
 
-    void setSkin (mx::MxSkin skin) { title.setSkin (std::move (skin)); }
+    void setSkin (mx::MxSkin skin)
+    {
+        inset.setSkin (skin);
+        title.setSkin (std::move (skin));
+    }
 
     int getPreferredHeight() const noexcept
     {
         return mx::MxLayoutTokens::groupLabelHeight + mx::MxLayoutTokens::gap
-             + controlHeight;
+             + controlHeight + 2 * insetContentPadding;
     }
 
     void resized() override
     {
+        inset.setBounds (getLocalBounds());
+        const auto contentBounds = getLocalBounds().reduced (insetContentPadding);
         juce::Grid grid;
         grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
         grid.templateRows = {
@@ -581,10 +596,11 @@ public:
         grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
         grid.items.add (juce::GridItem (title).withArea (1, 1));
         grid.items.add (juce::GridItem (controlsRow).withArea (2, 1));
-        grid.performLayout (getLocalBounds());
+        grid.performLayout (contentBounds);
     }
 
 private:
+    mx::MxInsetSection inset;
     mx::MxValueField title;
     DelayFilterControlsRow& controlsRow;
     int controlHeight;
@@ -724,7 +740,7 @@ public:
           lowPass (state, "lp_hz", "LOW PASS", mx::MxPluginKnobSize::Secondary,
                    mx::ValueFormat::hertz),
           highPassActive (state, "hp_enabled", "HP ACTIVE"),
-          linkFilters (state, "filter_link", "LINK FILTERS"),
+          linkFilters (state, "filter_link", "LINK"),
           lowPassActive (state, "lp_enabled", "LP ACTIVE"),
           loFi (state, "lofi", "LO-FI"),
           colorMode (state, "analog_mode", "COLOR",

@@ -72,6 +72,20 @@ juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
 
     return arc;
 }
+
+void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
+                       float radius, float proportion, const MxSkin& skin)
+{
+    const auto track = knobValueArcPath (centre, radius, 1.0f);
+    graphics.setColour (skin.grooveDark);
+    graphics.strokePath (track, juce::PathStrokeType (
+        1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    const auto value = knobValueArcPath (centre, radius, proportion);
+    graphics.setColour (skin.accentStart);
+    graphics.strokePath (value, juce::PathStrokeType (
+        1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 }
 
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
@@ -269,6 +283,7 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
 
     const auto proportion = proportionForStep (detail::quantizedKnobProportionStep (
         static_cast<float> (slider.valueToProportionOfLength (slider.getValue()))));
+    detail::drawKnobValueArc (g, centre, radius * 0.975f, proportion, skin);
     const auto indicatorStart = detail::knobIndicatorPoint (
         centre, radius * 0.39f, proportion);
     const auto indicatorEnd = detail::knobIndicatorPoint (
@@ -372,16 +387,6 @@ void MxKnob::rebuildStaticCache()
         graphics.drawLine (inner.x, inner.y, outer.x, outer.y, major ? 1.2f : 0.8f);
     }
 
-    juce::Path arcTrack;
-    arcTrack.addCentredArc (centre.x, centre.y, radius * 0.975f, radius * 0.975f,
-                            0.0f, radiansForKnobAngle (knobAngle (0.0f)),
-                            radiansForKnobAngle (knobAngle (1.0f)), true);
-    graphics.setColour (skin.grooveDark.withAlpha (0.84f));
-    graphics.strokePath (arcTrack, juce::PathStrokeType (1.5f));
-    graphics.setColour (skin.grooveLight.withAlpha (0.38f));
-    auto trackHighlight = arcTrack;
-    trackHighlight.applyTransform (juce::AffineTransform::translation (0.0f, -0.5f));
-    graphics.strokePath (trackHighlight, juce::PathStrokeType (0.45f));
 }
 
 void MxKnob::resized()

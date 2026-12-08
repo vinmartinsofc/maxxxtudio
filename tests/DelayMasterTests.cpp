@@ -326,8 +326,18 @@ TEST_CASE ("Delay Master editor puts all controls on a single L-size screen",
     auto* modulationGroup = findNamedComponent<juce::Component> (
         *editor, "modulation_group");
     auto* filtersGroup = findNamedComponent<juce::Component> (*editor, "filters_group");
+    auto* modulationTitle = findNamedComponent<mx::MxValueField> (
+        *editor, "modulation_group_label");
+    auto* filtersTitle = findNamedComponent<mx::MxValueField> (
+        *editor, "filters_group_label");
     REQUIRE (modulationGroup != nullptr);
     REQUIRE (filtersGroup != nullptr);
+    REQUIRE (modulationTitle != nullptr);
+    REQUIRE (filtersTitle != nullptr);
+    CHECK (modulationTitle->getX() >= 6);
+    CHECK (modulationTitle->getY() >= 6);
+    CHECK (filtersTitle->getX() >= 6);
+    CHECK (filtersTitle->getY() >= 6);
     CHECK (modulationGroup->getRight() + mx::MxLayoutTokens::groupGap
            <= filtersGroup->getX());
 

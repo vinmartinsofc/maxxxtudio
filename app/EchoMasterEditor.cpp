@@ -8,6 +8,7 @@
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
+#include "MxPanel.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxSkinManager.h"
@@ -24,6 +25,8 @@
 
 namespace
 {
+constexpr int echoCenterContentPadding = 8;
+
 int selectedIndex (float value, int count)
 {
     return std::clamp (static_cast<int> (std::round (value)), 0, count - 1);
@@ -483,8 +486,10 @@ public:
     {
         setName ("echo_main_center");
         bpmField.setCompactLayout();
-        timeSync.setHorizontalLayout (mx::MxLayoutTokens::mainCenterSelectorLabelWidth);
-        mode.setHorizontalLayout (mx::MxLayoutTokens::mainCenterSelectorLabelWidth);
+        const auto labelWidth = mx::MxLayoutTokens::mainCenterSelectorLabelWidth
+                              - 2 * echoCenterContentPadding;
+        timeSync.setHorizontalLayout (labelWidth);
+        mode.setHorizontalLayout (labelWidth);
         addAndMakeVisible (tapTempo);
         addAndMakeVisible (bpmField);
         addAndMakeVisible (timeSync);
@@ -523,6 +528,7 @@ public:
 
     void resized() override
     {
+        const auto contentBounds = getLocalBounds().reduced (echoCenterContentPadding);
         juce::Grid grid;
         grid.templateColumns = {
             juce::Grid::TrackInfo (juce::Grid::Fr (1)),
@@ -531,7 +537,9 @@ public:
         grid.templateRows = {
             juce::Grid::TrackInfo (juce::Grid::Fr (1)),
             juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
             juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
+            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
             juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::controlHeight)),
             juce::Grid::TrackInfo (juce::Grid::Fr (1))
         };
@@ -539,9 +547,9 @@ public:
         grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
         grid.items.add (juce::GridItem (tapTempo).withArea (2, 1));
         grid.items.add (juce::GridItem (bpmField).withArea (2, 2));
-        grid.items.add (juce::GridItem (timeSync).withArea (3, 1, 4, 3));
-        grid.items.add (juce::GridItem (mode).withArea (4, 1, 5, 3));
-        grid.performLayout (getLocalBounds());
+        grid.items.add (juce::GridItem (timeSync).withArea (4, 1, 5, 3));
+        grid.items.add (juce::GridItem (mode).withArea (6, 1, 7, 3));
+        grid.performLayout (contentBounds);
     }
 
 private:
@@ -686,6 +694,10 @@ public:
           right (state)
     {
         setName ("echo_main_area");
+        centerSection.setName ("echo_main_center_inset");
+        addAndMakeVisible (knobSection);
+        addAndMakeVisible (centerSection);
+        addAndMakeVisible (rightSection);
         addAndMakeVisible (knobs);
         addAndMakeVisible (center);
         addAndMakeVisible (right);
@@ -698,6 +710,9 @@ public:
 
     void setSkin (mx::MxSkin skin)
     {
+        knobSection.setSkin (skin);
+        centerSection.setSkin (skin);
+        rightSection.setSkin (skin);
         knobs.setSkin (skin);
         center.setSkin (skin);
         right.setSkin (std::move (skin));
@@ -729,9 +744,15 @@ public:
         grid.items.add (juce::GridItem (center).withArea (1, 2));
         grid.items.add (juce::GridItem (right).withArea (1, 3));
         grid.performLayout (getLocalBounds());
+        knobSection.setBounds (knobs.getBounds());
+        centerSection.setBounds (center.getBounds());
+        rightSection.setBounds (right.getBounds());
     }
 
 private:
+    mx::MxInsetSection knobSection;
+    mx::MxInsetSection centerSection;
+    mx::MxInsetSection rightSection;
     EchoMainKnobs knobs;
     EchoMainCenter center;
     EchoMainRight right;
@@ -1027,17 +1048,17 @@ public:
     explicit EchoStylePanel (juce::AudioProcessorValueTreeState& state)
         : lowGain (state, "low_eq_gain", "LO GAIN", mx::MxPluginKnobSize::Secondary,
                    mx::ValueFormat::decibels),
-          lowDecay (state, "low_eq_decay", "LO DECAY", mx::MxPluginKnobSize::Secondary,
+          lowDecay (state, "low_eq_decay", "LO DEC", mx::MxPluginKnobSize::Secondary,
                     mx::ValueFormat::decibels),
           midGain (state, "mid_eq_gain", "MID GAIN", mx::MxPluginKnobSize::Secondary,
                    mx::ValueFormat::decibels),
-          midDecay (state, "mid_eq_decay", "MID DECAY", mx::MxPluginKnobSize::Secondary,
+          midDecay (state, "mid_eq_decay", "MID DEC", mx::MxPluginKnobSize::Secondary,
                     mx::ValueFormat::decibels),
           highGain (state, "high_eq_gain", "HI GAIN", mx::MxPluginKnobSize::Secondary,
                     mx::ValueFormat::decibels),
-          highDecay (state, "high_eq_decay", "HI DECAY", mx::MxPluginKnobSize::Secondary,
+          highDecay (state, "high_eq_decay", "HI DEC", mx::MxPluginKnobSize::Secondary,
                      mx::ValueFormat::decibels),
-          diffusion (state, "diffusion_amount", "DIFFUSION",
+          diffusion (state, "diffusion_amount", "DIFF.",
                      mx::MxPluginKnobSize::Secondary, mx::ValueFormat::percent),
           size (state, "diffusion_size_ms", "SIZE", mx::MxPluginKnobSize::Secondary,
                 mx::ValueFormat::milliseconds),

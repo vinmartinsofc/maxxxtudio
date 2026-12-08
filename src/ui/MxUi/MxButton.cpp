@@ -271,7 +271,7 @@ void MxButton::ButtonLookAndFeel::drawButtonText (
                            bounds.toFloat(),
                            juce::Font (Fonts::label (
                                pluginStandardStyle ? MxLayoutTokens::labelFontSize : 12.0f)),
-                           isActive ? juce::Colours::white : skin.labelText,
+                           isActive ? juce::Colours::white : skin.inactiveButtonText(),
                            skin.grooveLight, juce::Justification::centred, 0.0f);
         return;
     }

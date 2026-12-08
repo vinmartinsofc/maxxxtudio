@@ -266,15 +266,26 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     CHECK (mainArea->getBottom() + mx::MxLayoutTokens::gap <= secondaryArea->getY());
     auto* leftMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_knobs");
     auto* centerMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_center");
+    auto* centerInset = findNamedComponent<juce::Component> (
+        *editor, "echo_main_center_inset");
+    auto* bpmControl = findNamedComponent<juce::Component> (*editor, "tempo_bpm_field");
     auto* rightMainGroup = findNamedComponent<juce::Component> (*editor, "echo_main_right");
     REQUIRE (leftMainGroup != nullptr);
     REQUIRE (centerMainGroup != nullptr);
+    REQUIRE (centerInset != nullptr);
+    REQUIRE (bpmControl != nullptr);
     REQUIRE (rightMainGroup != nullptr);
     CHECK (leftMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
            <= centerMainGroup->getX());
     CHECK (centerMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
            <= rightMainGroup->getX());
     CHECK (centerMainGroup->getWidth() == mx::MxLayoutTokens::mainCenterGroupWidth);
+    const auto bpmBoundsInMainArea = bpmControl->getBounds().translated (
+        centerMainGroup->getX(), centerMainGroup->getY());
+    CHECK (bpmBoundsInMainArea.getX() >= centerInset->getX() + 8);
+    CHECK (bpmBoundsInMainArea.getRight() <= centerInset->getRight() - 8);
+    CHECK (bpmBoundsInMainArea.getY() >= centerInset->getY() + 8);
+    CHECK (bpmBoundsInMainArea.getBottom() <= centerInset->getBottom() - 8);
 
     const std::array<const char*, 9> mainKnobs {
         "mix", "delay_ms", "delay_right_ms", "feedback", "low_cut_hz",
@@ -370,6 +381,17 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     CHECK (bpmField->getHeight() == mx::MxLayoutTokens::controlHeight);
     CHECK (syncRow->getHeight() == mx::MxLayoutTokens::controlHeight);
     CHECK (modeRow->getHeight() == mx::MxLayoutTokens::controlHeight);
+    auto* tapTempoRow = findNamedComponent<juce::Component> (*editor, "tap_tempo");
+    REQUIRE (tapTempoRow != nullptr);
+    CHECK (tapTempoRow->getX() >= 8);
+    CHECK (tapTempoRow->getRight() <= centerMainGroup->getWidth() - 8);
+    CHECK (syncRow->getY() > tapTempoRow->getY());
+    CHECK (syncRow->getX() >= 8);
+    CHECK (syncRow->getRight() <= centerMainGroup->getWidth() - 8);
+    CHECK (modeRow->getY() > syncRow->getY());
+    CHECK (modeRow->getX() >= 8);
+    CHECK (modeRow->getRight() <= centerMainGroup->getWidth() - 8);
+    CHECK (modeRow->getBottom() >= centerMainGroup->getHeight() - 32);
     CHECK (timeMode->getWidth() >= mx::MxLayoutTokens::mainCenterComboWidth);
     CHECK (mode->getWidth() >= mx::MxLayoutTokens::mainCenterComboWidth);
     CHECK (styleSelector->getY()

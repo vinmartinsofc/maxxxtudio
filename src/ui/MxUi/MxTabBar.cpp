@@ -66,7 +66,7 @@ void MxTabBar::paint (juce::Graphics& graphics)
         graphics.fillRoundedRectangle (bounds, 4.0f);
         graphics.setColour (isSelected ? skin.pillActiveBorder : skin.pillInactiveBorder);
         graphics.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
-        graphics.setColour (isSelected ? skin.pillActiveFg : skin.textSecondary);
+        graphics.setColour (isSelected ? skin.pillActiveFg : skin.inactiveTabText());
         graphics.setFont (Fonts::label (MxLayoutTokens::labelFontSize));
         graphics.drawFittedText (tabs[index], bounds.toNearestInt().reduced (MxLayoutTokens::gap, 0),
                                  juce::Justification::centred, 1);

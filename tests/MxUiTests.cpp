@@ -166,12 +166,18 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     CHECK (silverSkin.panelGradientTop == silver.panel_gradient_top);
     CHECK (silverSkin.sectionGradientTop == silver.section_gradient_top);
     CHECK (silverSkin.meterWell == silver.meter_well);
+    CHECK (silverSkin.meterScale == silver.label_text);
     CHECK (silverSkin.accentActive == silver.accent_active);
     CHECK (silverSkin.accentWarning == silver.accent_warning);
     CHECK (silverSkin.accentClip == silver.accent_clip);
     CHECK (silverSkin.meterGreen == mx::MxTheme::meter_green);
     CHECK (silverSkin.meterYellow == mx::MxTheme::meter_yellow);
     CHECK (silverSkin.meterRed == mx::MxTheme::meter_red);
+    CHECK (silverSkin.inactiveButtonText().getBrightness()
+           < silverSkin.labelText.getBrightness());
+    CHECK (silverSkin.inactiveTabText().getBrightness()
+           < silverSkin.textSecondary.getBrightness());
+    CHECK (silverSkin.inactiveTabText() != silverSkin.pillActiveFg);
     theme::ThemeColors::setVariant (originalVariant);
 }
 
@@ -220,6 +226,58 @@ TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
     CHECK (mx::detail::quantizedKnobProportionStep (0.0f) == 0);
     CHECK (mx::detail::quantizedKnobProportionStep (1.0f) == 256);
     CHECK (mx::detail::quantizedKnobProportionStep (0.996f) == 256);
+}
+
+TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-ui]")
+{
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    for (const auto variant : { theme::ThemeColors::Variant::neutralStudioGraphite,
+                                theme::ThemeColors::Variant::silver })
+    {
+        theme::ThemeColors::setVariant (variant);
+        const auto skin = mx::MxSkin::current();
+        juce::Image image (juce::Image::ARGB, 48, 48, true);
+        {
+            juce::Graphics graphics (image);
+            graphics.fillAll (skin.windowBackground);
+            mx::detail::drawKnobValueArc (
+                graphics, { 24.0f, 24.0f }, 17.5f, 0.5f, skin);
+        }
+
+        const auto valuePixel = image.getPixelAt (24, 7);
+        const auto unlitPixel = image.getPixelAt (42, 24);
+        CHECK (valuePixel != skin.windowBackground);
+        CHECK (unlitPixel != skin.windowBackground);
+        CHECK (valuePixel != unlitPixel);
+    }
+    theme::ThemeColors::setVariant (originalVariant);
+}
+
+TEST_CASE ("MxInsetSection draws optional dark and light grooves", "[mx-ui]")
+{
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    const auto skin = mx::MxSkin::current();
+    mx::MxInsetSection section;
+    section.setSkin (skin);
+    section.setSize (24, 24);
+
+    juce::Image image (juce::Image::ARGB, 24, 24, true);
+    {
+        juce::Graphics graphics (image);
+        section.paintEntireComponent (graphics, false);
+    }
+    CHECK (image.getPixelAt (0, 12).getBrightness()
+           < image.getPixelAt (1, 12).getBrightness());
+
+    section.setGrooveVisible (false);
+    image.clear (image.getBounds(), juce::Colours::transparentBlack);
+    {
+        juce::Graphics graphics (image);
+        section.paintEntireComponent (graphics, false);
+    }
+    CHECK (image.getPixelAt (0, 12).getAlpha() == 0);
+    theme::ThemeColors::setVariant (originalVariant);
 }
 
 TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]")

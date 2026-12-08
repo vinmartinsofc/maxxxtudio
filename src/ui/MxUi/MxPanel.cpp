@@ -193,4 +193,48 @@ void MxPanel::layoutChildren()
 
     flex.performLayout (getContentBounds().toFloat());
 }
+
+MxInsetSection::MxInsetSection()
+    : skin (MxSkin::current())
+{
+    setInterceptsMouseClicks (false, false);
+    MxSkinManager::getInstance().addChangeListener (this);
+}
+
+MxInsetSection::~MxInsetSection()
+{
+    MxSkinManager::getInstance().removeChangeListener (this);
+}
+
+void MxInsetSection::setSkin (MxSkin newSkin)
+{
+    skin = std::move (newSkin);
+    repaint();
+}
+
+void MxInsetSection::setGrooveVisible (bool shouldBeVisible)
+{
+    if (grooveVisible == shouldBeVisible)
+        return;
+
+    grooveVisible = shouldBeVisible;
+    repaint();
+}
+
+void MxInsetSection::paint (juce::Graphics& graphics)
+{
+    if (! grooveVisible || getWidth() < 4 || getHeight() < 4)
+        return;
+
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    graphics.setColour (skin.grooveDark);
+    graphics.drawRect (bounds, 1.0f);
+    graphics.setColour (skin.grooveLight);
+    graphics.drawRect (bounds.reduced (1.0f), 1.0f);
+}
+
+void MxInsetSection::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    setSkin (MxSkin::current (256, 256, getDesktopScaleFactor()));
+}
 }

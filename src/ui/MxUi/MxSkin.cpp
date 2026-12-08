@@ -98,8 +98,7 @@ MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
     skin.screwSlot = skin.grooveDark;
     skin.meterWell = palette.meter_well.isTransparent()
         ? palette.bg_canvas : palette.meter_well;
-    skin.meterScale = isSilver
-        ? palette.value_field_border_light.withAlpha (0.9f) : palette.text_secondary;
+    skin.meterScale = isSilver ? palette.label_text : palette.text_secondary;
     skin.meterGreen = MxTheme::meter_green;
     skin.meterYellow = MxTheme::meter_yellow;
     skin.meterRed = MxTheme::meter_red;

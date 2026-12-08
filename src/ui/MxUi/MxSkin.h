@@ -79,6 +79,16 @@ struct MxSkin
     float smallKnobFaceContrast = 1.0f;
     float textureOpacity = 0.15f;
 
+    juce::Colour inactiveButtonText() const noexcept
+    {
+        return isSilver ? pillActiveFg : pillInactiveFg;
+    }
+
+    juce::Colour inactiveTabText() const noexcept
+    {
+        return isSilver ? textSecondary.darker (0.20f) : textSecondary;
+    }
+
     static MxSkin current (int imageWidth = 256, int imageHeight = 256,
                            float scaleFactor = 1.0f);
 };
