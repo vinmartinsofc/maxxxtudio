@@ -104,6 +104,11 @@ public:
 
     void paint (juce::Graphics& graphics) override
     {
+        if (skin.isLava && skin.lavaHeaderBarImage.isValid())
+            drawNineSliceImage (
+                graphics, skin.lavaHeaderBarImage, getLocalBounds().toFloat(),
+                600.0f, 44.0f, { 14.0f, 14.0f, 14.0f, 14.0f });
+
         if (! skin.isSilver)
             return;
 
@@ -169,13 +174,6 @@ public:
 
     void resized() override
     {
-        auto actionWidth = 0;
-        for (const auto width : actionWidths)
-            actionWidth += width;
-        if (! actionWidths.isEmpty())
-            actionWidth += (actionWidths.size() - 1) * MxLayoutTokens::gap;
-        actions.setSize (actionWidth, MxLayoutTokens::controlHeight);
-
         const auto titleFont = juce::Font (Fonts::heading (
             MxLayoutTokens::headerTitleFontSize)).withExtraKerningFactor (0.18f);
         const auto subtitleFont = juce::Font (Fonts::label (
@@ -184,7 +182,17 @@ public:
             titleFont, title.getText()) + 4;
         const auto requiredSubtitleWidth = juce::GlyphArrangement::getStringWidthInt (
             subtitleFont, subtitle.getText()) + 4;
-        const auto widthFor = [&] (bool showPresets, bool showActions, bool showReset)
+        const auto actionWidthForCount = [&] (int count)
+        {
+            auto width = 0;
+            for (int index = 0; index < count; ++index)
+                width += actionWidths[index];
+            if (count > 1)
+                width += (count - 1) * MxLayoutTokens::gap;
+            return width;
+        };
+        const auto widthFor = [&] (
+            bool showPresets, int visibleActionCount, bool showReset)
         {
             auto fixedWidth = 0;
             auto columns = 1;
@@ -200,9 +208,9 @@ public:
                 fixedWidth += MxLayoutTokens::resetButtonWidth;
                 ++columns;
             }
-            if (showActions)
+            if (visibleActionCount > 0)
             {
-                fixedWidth += actionWidth;
+                fixedWidth += actionWidthForCount (visibleActionCount);
                 ++columns;
             }
             fixedWidth += juce::jmax (0, columns - 1) * MxLayoutTokens::gap;
@@ -210,26 +218,33 @@ public:
         };
 
         auto showPresets = presetControlsVisible;
-        auto showActions = actionWidth > 0;
         auto showReset = true;
-        auto identityWidth = widthFor (showPresets, showActions, showReset);
-        const auto showSubtitle = subtitle.getText().isNotEmpty()
-                               && identityWidth >= requiredSubtitleWidth;
-        if (identityWidth < requiredTitleWidth && showPresets)
+        auto visibleActionCount = actionWidths.size();
+        auto identityWidth = widthFor (
+            showPresets, visibleActionCount, showReset);
+        while (identityWidth < requiredTitleWidth && visibleActionCount > 0)
         {
-            showPresets = false;
-            identityWidth = widthFor (showPresets, showActions, showReset);
-        }
-        if (identityWidth < requiredTitleWidth && showActions)
-        {
-            showActions = false;
-            identityWidth = widthFor (showPresets, showActions, showReset);
+            --visibleActionCount;
+            identityWidth = widthFor (
+                showPresets, visibleActionCount, showReset);
         }
         if (identityWidth < requiredTitleWidth && showReset)
         {
             showReset = false;
-            identityWidth = widthFor (showPresets, showActions, showReset);
+            identityWidth = widthFor (
+                showPresets, visibleActionCount, showReset);
         }
+        if (identityWidth < requiredTitleWidth && showPresets)
+        {
+            showPresets = false;
+            identityWidth = widthFor (
+                showPresets, visibleActionCount, showReset);
+        }
+        const auto showSubtitle = subtitle.getText().isNotEmpty()
+                               && identityWidth >= requiredSubtitleWidth;
+        const auto showActions = visibleActionCount > 0;
+        const auto actionWidth = actionWidthForCount (visibleActionCount);
+        actions.setSize (actionWidth, MxLayoutTokens::controlHeight);
         actions.setVisible (showActions);
         resetButton.setVisible (showReset);
         previousButton.setVisible (showPresets);
@@ -277,9 +292,12 @@ public:
         for (int index = 0; index < actionComponents.size(); ++index)
             if (auto* component = actionComponents[index].getComponent())
             {
-                component->setBounds (
-                    getActionX (index), 0, actionWidths[index],
-                    MxLayoutTokens::controlHeight);
+                const auto isVisible = index < visibleActionCount;
+                component->setVisible (isVisible);
+                if (isVisible)
+                    component->setBounds (
+                        getActionX (index), 0, actionWidths[index],
+                        MxLayoutTokens::controlHeight);
             }
     }
 

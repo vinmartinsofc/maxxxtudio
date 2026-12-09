@@ -1,6 +1,7 @@
 #include "MxValuePill.h"
 
 #include "Fonts.h"
+#include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
 #include <cmath>
 #include <utility>
@@ -48,6 +49,8 @@ juce::String MxValuePill::formatValue (double number, Unit valueUnit)
     {
         case Unit::percent:
             return juce::String (juce::roundToInt (number)) + " %";
+        case Unit::number:
+            return juce::String (number, 2);
         case Unit::decibels:
             return juce::String (number, 1) + " dB";
         case Unit::milliseconds:
@@ -55,6 +58,14 @@ juce::String MxValuePill::formatValue (double number, Unit valueUnit)
         case Unit::hertz:
             if (std::abs (number) >= 1000.0)
                 return juce::String (number / 1000.0, 1) + " kHz";
+            if (std::abs (number) < 1.0)
+            {
+                const auto oneDecimal = std::abs (number * 10.0 - std::round (number * 10.0))
+                                      < 0.005;
+                return juce::String (number, oneDecimal ? 1 : 2) + " Hz";
+            }
+            if (std::abs (number) < 10.0 && std::abs (number - std::round (number)) > 0.005)
+                return juce::String (number, 1) + " Hz";
             return juce::String (juce::roundToInt (number)) + " Hz";
     }
 
@@ -64,6 +75,14 @@ juce::String MxValuePill::formatValue (double number, Unit valueUnit)
 int MxValuePill::preferredWidth (float capDiameter) noexcept
 {
     return juce::jmax (60, juce::roundToInt (capDiameter * 0.55f));
+}
+
+int MxValuePill::preferredWidth (float capDiameter, const juce::String& text)
+{
+    const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
+        juce::Font (Fonts::mono (MxLayoutTokens::valueFontSize)), text);
+    return juce::jmax (preferredWidth (capDiameter),
+                       textWidth + MxLayoutTokens::valuePillTextPadding);
 }
 
 int MxValuePill::preferredHeight (float capDiameter) noexcept
@@ -106,7 +125,7 @@ void MxValuePill::paint (juce::Graphics& graphics)
     }
 
     graphics.setColour (skin.textPrimary);
-    graphics.setFont (Fonts::mono (11.5f));
+    graphics.setFont (Fonts::mono (MxLayoutTokens::valueFontSize));
     graphics.drawText (getFormattedText(), inset.toNearestInt(),
                        juce::Justification::centred, true);
 }

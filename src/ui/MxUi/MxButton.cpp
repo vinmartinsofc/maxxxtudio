@@ -2,6 +2,7 @@
 
 #include "Fonts.h"
 #include "MxLayoutTokens.h"
+#include "MxMetalPlate.h"
 #include "MxSkinManager.h"
 #include "MxTheme.h"
 #include <array>
@@ -233,19 +234,69 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
     {
         const auto cornerRadius = bounds.getHeight() * 0.5f;
         const auto fill = isActive ? skin.lavaTrackToken : skin.pillInactiveBg;
-        if (isActive)
+        const auto& pillImage = isActive ? skin.lavaModePillActiveImage
+                                         : skin.lavaModePillInactiveImage;
+        if (skin.isLava && pillImage.isValid())
         {
-            g.setColour (skin.lavaOrangeToken.withAlpha (0.12f));
-            g.drawRoundedRectangle (bounds.expanded (2.0f), cornerRadius + 2.0f, 4.0f);
+            drawNineSliceImage (
+                g, pillImage, bounds, 112.0f, 32.0f,
+                { 10.0f, 16.0f, 10.0f, 16.0f });
         }
-        g.setColour (isMouseOverButton && ! isActive
-                         ? skin.bgSurfaceHover : fill);
-        g.fillRoundedRectangle (bounds, cornerRadius);
-        g.setColour (isActive ? skin.lavaOrangeToken.withAlpha (0.90f)
-                              : skin.pillInactiveBorder);
-        g.drawRoundedRectangle (bounds.reduced (0.5f),
-                                juce::jmax (0.0f, cornerRadius - 0.5f),
-                                isActive ? 1.5f : 1.0f);
+        else
+        {
+            if (isActive)
+            {
+                g.setColour (skin.lavaOrangeToken.withAlpha (0.12f));
+                g.drawRoundedRectangle (bounds.expanded (2.0f), cornerRadius + 2.0f, 4.0f);
+            }
+            g.setColour (isMouseOverButton && ! isActive
+                             ? skin.bgSurfaceHover : fill);
+            g.fillRoundedRectangle (bounds, cornerRadius);
+            g.setColour (isActive ? skin.lavaOrangeToken.withAlpha (0.90f)
+                                  : skin.pillInactiveBorder);
+            g.drawRoundedRectangle (bounds.reduced (0.5f),
+                                    juce::jmax (0.0f, cornerRadius - 0.5f),
+                                    isActive ? 1.5f : 1.0f);
+        }
+        return;
+    }
+
+    if (skin.isLava && pluginStandardStyle
+        && skin.lavaPushButtonNormalImage.isValid())
+    {
+        const auto& image = ! button.isEnabled()
+            ? skin.lavaPushButtonDisabledImage
+            : isActive ? skin.lavaPushButtonActiveImage
+            : isMouseOverButton ? skin.lavaPushButtonHoverImage
+                                : skin.lavaPushButtonNormalImage;
+        drawNineSliceImage (g, image, bounds, 56.0f, 22.0f,
+                            { 6.0f, 7.0f, 6.0f, 7.0f });
+
+        if (indicatorVisible)
+        {
+            constexpr float indicatorSize = 6.0f;
+            const juce::Rectangle<float> led (
+                bounds.getRight() - 16.0f, bounds.getCentreY() - indicatorSize * 0.5f,
+                indicatorSize, indicatorSize);
+            const auto ledOn = isSelected || isButtonDown;
+            const auto ledColour = indicatorTone == IndicatorTone::warning ? skin.accentWarning
+                                 : indicatorTone == IndicatorTone::clip ? skin.accentClip
+                                                                         : skin.accentActive;
+            if (ledOn && indicatorGlowImage != nullptr && indicatorGlowImage->isValid())
+                g.drawImage (*indicatorGlowImage, led.expanded (6.0f));
+            g.setColour (ledOn ? ledColour : skin.pillInactiveBorder);
+            g.fillEllipse (led.reduced (ledOn ? 0.0f : 1.0f));
+            g.setColour (skin.rimDark);
+            g.drawEllipse (led, 0.75f);
+        }
+
+        if (button.hasKeyboardFocus (true))
+        {
+            g.setColour (skin.accent.withAlpha (0.20f));
+            g.drawRoundedRectangle (bounds.expanded (1.5f), 5.5f, 3.0f);
+            g.setColour (skin.accent);
+            g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+        }
         return;
     }
 

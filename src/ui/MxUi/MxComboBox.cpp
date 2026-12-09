@@ -2,6 +2,7 @@
 
 #include "Fonts.h"
 #include "MxLayoutTokens.h"
+#include "MxMetalPlate.h"
 #include "MxSkinManager.h"
 
 namespace mx
@@ -101,7 +102,16 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
         0.5f, 0.5f, static_cast<float> (width) - 1.0f,
         static_cast<float> (height) - 1.0f);
     const auto isHovering = box.isMouseOverOrDragging();
-    if (skin.isSilver)
+    if (skin.isLava
+        && (isHovering ? skin.lavaDropdownHoverImage
+                       : skin.lavaDropdownNormalImage).isValid())
+    {
+        const auto& image = isHovering ? skin.lavaDropdownHoverImage
+                                       : skin.lavaDropdownNormalImage;
+        drawNineSliceImage (g, image, bounds, 164.0f, 30.0f,
+                            { 6.0f, 8.0f, 6.0f, 8.0f });
+    }
+    else if (skin.isSilver)
     {
         const auto fill = isButtonDown || isHovering
             ? skin.valueFieldBackground : skin.pillInactiveBg;

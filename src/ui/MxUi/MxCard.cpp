@@ -1,75 +1,11 @@
 #include "MxCard.h"
 
 #include "Fonts.h"
-#include "MxAssets.h"
+#include "MxMetalPlate.h"
 #include "MxSkinManager.h"
-#include <array>
 
 namespace mx
 {
-namespace
-{
-void drawNineSlice (juce::Graphics& graphics, const juce::Image& image,
-                    juce::Rectangle<float> destination)
-{
-    if (image.isNull() || destination.isEmpty())
-        return;
-
-    constexpr float sourceLogicalWidth = 240.0f;
-    constexpr float sourceInsetLogical = 14.0f;
-    const auto sourceScale = static_cast<float> (image.getWidth())
-                           / sourceLogicalWidth;
-    const auto sourceInset = sourceInsetLogical * sourceScale;
-    const auto sourceRight = static_cast<float> (image.getWidth()) - sourceInset;
-    const auto sourceBottom = static_cast<float> (image.getHeight()) - sourceInset;
-    const auto destinationInset = juce::jmin (
-        sourceInsetLogical, juce::jmin (destination.getWidth(),
-                                        destination.getHeight()) * 0.5f);
-
-    const std::array<float, 4> sourceX { 0.0f, sourceInset, sourceRight,
-                                         static_cast<float> (image.getWidth()) };
-    const std::array<float, 4> sourceY { 0.0f, sourceInset, sourceBottom,
-                                         static_cast<float> (image.getHeight()) };
-    const std::array<float, 4> destinationX {
-        destination.getX(), destination.getX() + destinationInset,
-        destination.getRight() - destinationInset, destination.getRight()
-    };
-    const std::array<float, 4> destinationY {
-        destination.getY(), destination.getY() + destinationInset,
-        destination.getBottom() - destinationInset, destination.getBottom()
-    };
-
-    for (int row = 0; row < 3; ++row)
-        for (int column = 0; column < 3; ++column)
-        {
-            const auto source = juce::Rectangle<float> (
-                sourceX[static_cast<std::size_t> (column)],
-                sourceY[static_cast<std::size_t> (row)],
-                sourceX[static_cast<std::size_t> (column + 1)]
-                    - sourceX[static_cast<std::size_t> (column)],
-                sourceY[static_cast<std::size_t> (row + 1)]
-                    - sourceY[static_cast<std::size_t> (row)]);
-            const auto target = juce::Rectangle<float> (
-                destinationX[static_cast<std::size_t> (column)],
-                destinationY[static_cast<std::size_t> (row)],
-                destinationX[static_cast<std::size_t> (column + 1)]
-                    - destinationX[static_cast<std::size_t> (column)],
-                destinationY[static_cast<std::size_t> (row + 1)]
-                    - destinationY[static_cast<std::size_t> (row)]);
-            if (! source.isEmpty() && ! target.isEmpty())
-            {
-                const auto sourcePixels = source.toNearestInt();
-                const auto targetPixels = target.toNearestInt();
-                graphics.drawImage (
-                    image, targetPixels.getX(), targetPixels.getY(),
-                    targetPixels.getWidth(), targetPixels.getHeight(),
-                    sourcePixels.getX(), sourcePixels.getY(),
-                    sourcePixels.getWidth(), sourcePixels.getHeight());
-            }
-        }
-}
-}
-
 MxCard::MxCard (juce::String cardTitle, juce::String cardSubtitle)
     : title (std::move (cardTitle)),
       subtitle (std::move (cardSubtitle)),
@@ -119,7 +55,12 @@ void MxCard::paint (juce::Graphics& graphics)
 
     auto header = getLocalBounds().toFloat().reduced (10.0f, 8.0f)
                       .removeFromTop (28.0f);
-    if (! skin.isLava)
+    if (skin.isLava && skin.lavaHeaderBarImage.isValid())
+    {
+        drawNineSliceImage (graphics, skin.lavaHeaderBarImage, header,
+                            600.0f, 44.0f, { 14.0f, 14.0f, 14.0f, 14.0f });
+    }
+    else if (! skin.isLava)
     {
         juce::Path headerBar;
         headerBar.startNewSubPath (header.getX(), header.getY());
@@ -213,6 +154,14 @@ void MxCard::rebuildBackground (bool force)
 void MxCard::drawBackground (juce::Graphics& graphics,
                              juce::Rectangle<float> bounds) const
 {
+    if (skin.isLava && skin.lavaPanelCardImage.isValid())
+    {
+        drawNineSliceImage (
+            graphics, skin.lavaPanelCardImage, bounds.reduced (1.0f),
+            240.0f, 160.0f, { 14.0f, 14.0f, 14.0f, 14.0f });
+        return;
+    }
+
     auto body = bounds.reduced (1.0f);
     juce::Path cardShape;
     cardShape.addRoundedRectangle (body, 9.0f);

@@ -1,6 +1,7 @@
 #include "MxAssets.h"
 
 #include <MxUiBinaryData.h>
+#include <functional>
 #include <map>
 #include <tuple>
 
@@ -46,6 +47,76 @@ const char* resourceName (mx::Asset asset)
         case mx::Asset::lavaPanelCardHighRes: return "panel_card_9slice_2x_png";
         case mx::Asset::lavaMeterFillHighRes: return "meter_fill_lava_2x_png";
         case mx::Asset::lavaMeterWellHighRes: return "meter_well_bg_2x_png";
+        case mx::Asset::lavaMeterFill: return "meter_fill_lava_png";
+        case mx::Asset::lavaMeterWell: return "meter_well_bg_png";
+        case mx::Asset::lavaDropdownNormal: return "dropdown_bg_normal_png";
+        case mx::Asset::lavaDropdownNormalHighRes: return "dropdown_bg_normal_2x_png";
+        case mx::Asset::lavaDropdownHover: return "dropdown_bg_hover_png";
+        case mx::Asset::lavaDropdownHoverHighRes: return "dropdown_bg_hover_2x_png";
+        case mx::Asset::lavaPushButtonNormal: return "push_btn_small_normal_png";
+        case mx::Asset::lavaPushButtonNormalHighRes: return "push_btn_small_normal_2x_png";
+        case mx::Asset::lavaPushButtonHover: return "push_btn_small_hover_png";
+        case mx::Asset::lavaPushButtonHoverHighRes: return "push_btn_small_hover_2x_png";
+        case mx::Asset::lavaPushButtonActive: return "push_btn_small_active_png";
+        case mx::Asset::lavaPushButtonActiveHighRes: return "push_btn_small_active_2x_png";
+        case mx::Asset::lavaPushButtonDisabled: return "push_btn_small_disabled_png";
+        case mx::Asset::lavaPushButtonDisabledHighRes: return "push_btn_small_disabled_2x_png";
+        case mx::Asset::lavaToggleOff: return "pill_toggle_off_png";
+        case mx::Asset::lavaToggleOffHighRes: return "pill_toggle_off_2x_png";
+        case mx::Asset::lavaToggleOn: return "pill_toggle_on_png";
+        case mx::Asset::lavaToggleOnHighRes: return "pill_toggle_on_2x_png";
+        case mx::Asset::lavaModePillInactive: return "mode_pill_inactive_png";
+        case mx::Asset::lavaModePillInactiveHighRes: return "mode_pill_inactive_2x_png";
+        case mx::Asset::lavaModePillActive: return "mode_pill_active_png";
+        case mx::Asset::lavaModePillActiveHighRes: return "mode_pill_active_2x_png";
+        case mx::Asset::lavaTabBarBackground: return "tab_bar_bg_png";
+        case mx::Asset::lavaTabBarBackgroundHighRes: return "tab_bar_bg_2x_png";
+        case mx::Asset::lavaTabInactive: return "tab_item_inactive_png";
+        case mx::Asset::lavaTabInactiveHighRes: return "tab_item_inactive_2x_png";
+        case mx::Asset::lavaTabHover: return "tab_item_hover_png";
+        case mx::Asset::lavaTabHoverHighRes: return "tab_item_hover_2x_png";
+        case mx::Asset::lavaTabActive: return "tab_item_active_png";
+        case mx::Asset::lavaTabActiveHighRes: return "tab_item_active_2x_png";
+        case mx::Asset::lavaTabDisabled: return "tab_item_disabled_png";
+        case mx::Asset::lavaTabDisabledHighRes: return "tab_item_disabled_2x_png";
+        case mx::Asset::lavaMeterScaleDb: return "meter_scale_db_png";
+        case mx::Asset::lavaMeterScaleDbHighRes: return "meter_scale_db_2x_png";
+        case mx::Asset::lavaDisplayScreenFrame: return "display_screen_frame_png";
+        case mx::Asset::lavaDisplayScreenFrameHighRes: return "display_screen_frame_2x_png";
+        case mx::Asset::lavaHeaderBarBackground: return "header_bar_bg_png";
+        case mx::Asset::lavaHeaderBarBackgroundHighRes: return "header_bar_bg_2x_png";
+    }
+
+    return "";
+}
+
+const char* resourceName (mx::MxSvgIcon icon, int size)
+{
+    switch (icon)
+    {
+        case mx::MxSvgIcon::previous: return size <= 20 ? "icon_prev_20_svg" : "icon_prev_24_svg";
+        case mx::MxSvgIcon::next: return size <= 20 ? "icon_next_20_svg" : "icon_next_24_svg";
+        case mx::MxSvgIcon::link: return size <= 20 ? "icon_link_20_svg" : "icon_link_24_svg";
+        case mx::MxSvgIcon::settings: return size <= 20 ? "icon_settings_20_svg" : "icon_settings_24_svg";
+        case mx::MxSvgIcon::select: return size <= 20 ? "icon_select_20_svg" : "icon_select_24_svg";
+        case mx::MxSvgIcon::magnet: return size <= 20 ? "icon_magnet_20_svg" : "icon_magnet_24_svg";
+        case mx::MxSvgIcon::pointToPoint: return size <= 20 ? "icon_point_to_point_20_svg" : "icon_point_to_point_24_svg";
+        case mx::MxSvgIcon::curveLinear: return size <= 20 ? "icon_curve_linear_20_svg" : "icon_curve_linear_24_svg";
+        case mx::MxSvgIcon::curveSmooth: return size <= 20 ? "icon_curve_smooth_20_svg" : "icon_curve_smooth_24_svg";
+        case mx::MxSvgIcon::curveSCurve: return size <= 20 ? "icon_curve_scurve_20_svg" : "icon_curve_scurve_24_svg";
+        case mx::MxSvgIcon::grid: return size <= 20 ? "icon_grid_20_svg" : "icon_grid_24_svg";
+        case mx::MxSvgIcon::undo: return size <= 20 ? "icon_undo_20_svg" : "icon_undo_24_svg";
+        case mx::MxSvgIcon::redo: return size <= 20 ? "icon_redo_20_svg" : "icon_redo_24_svg";
+        case mx::MxSvgIcon::trash: return size <= 20 ? "icon_trash_20_svg" : "icon_trash_24_svg";
+        case mx::MxSvgIcon::power: return size <= 20 ? "icon_power_20_svg" : "icon_power_24_svg";
+        case mx::MxSvgIcon::eqBell: return "icon_eq_bell_svg";
+        case mx::MxSvgIcon::eqHighShelf: return "icon_eq_highshelf_svg";
+        case mx::MxSvgIcon::eqLowShelf: return "icon_eq_lowshelf_svg";
+        case mx::MxSvgIcon::lfoSaw: return "icon_lfo_saw_svg";
+        case mx::MxSvgIcon::lfoSine: return "icon_lfo_sine_svg";
+        case mx::MxSvgIcon::lfoSquare: return "icon_lfo_square_svg";
+        case mx::MxSvgIcon::lfoTriangle: return "icon_lfo_triangle_svg";
+        case mx::MxSvgIcon::stereoWidth: return "icon_stereo_width_svg";
     }
 
     return "";
@@ -62,6 +133,26 @@ mx::Asset highResolutionAsset (mx::Asset asset)
         case mx::Asset::lavaKnobCap48: return mx::Asset::lavaKnobCap48HighRes;
         case mx::Asset::lavaKnobCap72: return mx::Asset::lavaKnobCap72HighRes;
         case mx::Asset::lavaPanelCard: return mx::Asset::lavaPanelCardHighRes;
+        case mx::Asset::lavaDropdownNormal: return mx::Asset::lavaDropdownNormalHighRes;
+        case mx::Asset::lavaDropdownHover: return mx::Asset::lavaDropdownHoverHighRes;
+        case mx::Asset::lavaPushButtonNormal: return mx::Asset::lavaPushButtonNormalHighRes;
+        case mx::Asset::lavaPushButtonHover: return mx::Asset::lavaPushButtonHoverHighRes;
+        case mx::Asset::lavaPushButtonActive: return mx::Asset::lavaPushButtonActiveHighRes;
+        case mx::Asset::lavaPushButtonDisabled: return mx::Asset::lavaPushButtonDisabledHighRes;
+        case mx::Asset::lavaToggleOff: return mx::Asset::lavaToggleOffHighRes;
+        case mx::Asset::lavaToggleOn: return mx::Asset::lavaToggleOnHighRes;
+        case mx::Asset::lavaModePillInactive: return mx::Asset::lavaModePillInactiveHighRes;
+        case mx::Asset::lavaModePillActive: return mx::Asset::lavaModePillActiveHighRes;
+        case mx::Asset::lavaTabBarBackground: return mx::Asset::lavaTabBarBackgroundHighRes;
+        case mx::Asset::lavaTabInactive: return mx::Asset::lavaTabInactiveHighRes;
+        case mx::Asset::lavaTabHover: return mx::Asset::lavaTabHoverHighRes;
+        case mx::Asset::lavaTabActive: return mx::Asset::lavaTabActiveHighRes;
+        case mx::Asset::lavaTabDisabled: return mx::Asset::lavaTabDisabledHighRes;
+        case mx::Asset::lavaMeterScaleDb: return mx::Asset::lavaMeterScaleDbHighRes;
+        case mx::Asset::lavaDisplayScreenFrame: return mx::Asset::lavaDisplayScreenFrameHighRes;
+        case mx::Asset::lavaHeaderBarBackground: return mx::Asset::lavaHeaderBarBackgroundHighRes;
+        case mx::Asset::lavaMeterFill: return mx::Asset::lavaMeterFillHighRes;
+        case mx::Asset::lavaMeterWell: return mx::Asset::lavaMeterWellHighRes;
         default: return asset;
     }
 }
@@ -157,6 +248,59 @@ juce::Image MxAssets::getImage (Asset asset, int width, int height, float scaleF
 
     const juce::ScopedLock lock (cacheLock);
     return imageCache.emplace (key, image).first->second;
+}
+
+std::unique_ptr<juce::Drawable> MxAssets::createSvgIcon (
+    MxSvgIcon icon, juce::Colour colour, int size)
+{
+    const auto* name = resourceName (icon, size);
+    int dataSize = 0;
+    const auto* data = MxUiBinaryData::getNamedResource (name, dataSize);
+    if (data == nullptr || dataSize <= 0)
+    {
+        juce::Logger::writeToLog (juce::String ("MxUi: missing SVG icon resource: ") + name);
+        return {};
+    }
+
+    auto xml = juce::XmlDocument::parse (
+        juce::String::fromUTF8 (static_cast<const char*> (data), dataSize));
+    if (xml == nullptr)
+    {
+        juce::Logger::writeToLog (juce::String ("MxUi: failed to parse SVG icon: ") + name);
+        return {};
+    }
+
+    const auto svgColour = juce::String ("#")
+        + juce::String::toHexString (colour.getRed()).paddedLeft ('0', 2)
+        + juce::String::toHexString (colour.getGreen()).paddedLeft ('0', 2)
+        + juce::String::toHexString (colour.getBlue()).paddedLeft ('0', 2);
+    std::function<void (juce::XmlElement&)> recolour = [&] (juce::XmlElement& element)
+    {
+        for (const auto* attribute : { "fill", "stroke" })
+        {
+            if (! element.hasAttribute (attribute))
+                continue;
+
+            const auto value = element.getStringAttribute (attribute);
+            if (value != "none" && value != "transparent")
+            {
+                element.setAttribute (attribute, svgColour);
+                if (colour.getAlpha() < 255)
+                    element.setAttribute (juce::String (attribute) + "-opacity",
+                                          static_cast<double> (colour.getAlpha()) / 255.0);
+            }
+        }
+
+        for (auto* child = element.getFirstChildElement(); child != nullptr;
+             child = child->getNextElement())
+            recolour (*child);
+    };
+    recolour (*xml);
+
+    auto drawable = juce::Drawable::createFromSVG (*xml);
+    if (drawable == nullptr)
+        juce::Logger::writeToLog (juce::String ("MxUi: failed to create SVG drawable: ") + name);
+    return drawable;
 }
 
 void MxAssets::clearCache()

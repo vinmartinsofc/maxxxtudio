@@ -1,7 +1,86 @@
 #include "MxMetalPlate.h"
 
+#include <array>
+
 namespace mx
 {
+void drawNineSliceImage (juce::Graphics& graphics, const juce::Image& image,
+                         juce::Rectangle<float> destination,
+                         float sourceLogicalWidth, float sourceLogicalHeight,
+                         MxNineSliceInsets insets)
+{
+    if (! image.isValid() || destination.isEmpty()
+        || sourceLogicalWidth <= 0.0f || sourceLogicalHeight <= 0.0f)
+        return;
+
+    const auto sourceScaleX = static_cast<float> (image.getWidth())
+                            / sourceLogicalWidth;
+    const auto sourceScaleY = static_cast<float> (image.getHeight())
+                            / sourceLogicalHeight;
+    const auto destinationInsetX = juce::jmin (
+        insets.left + insets.right > 0.0f
+            ? destination.getWidth() * insets.left / (insets.left + insets.right)
+            : 0.0f,
+        insets.left);
+    const auto destinationInsetRight = juce::jmin (
+        insets.right, destination.getWidth() - destinationInsetX);
+    const auto destinationInsetY = juce::jmin (
+        insets.top + insets.bottom > 0.0f
+            ? destination.getHeight() * insets.top / (insets.top + insets.bottom)
+            : 0.0f,
+        insets.top);
+    const auto destinationInsetBottom = juce::jmin (
+        insets.bottom, destination.getHeight() - destinationInsetY);
+
+    const std::array<float, 4> sourceX {
+        0.0f, insets.left * sourceScaleX,
+        static_cast<float> (image.getWidth()) - insets.right * sourceScaleX,
+        static_cast<float> (image.getWidth())
+    };
+    const std::array<float, 4> sourceY {
+        0.0f, insets.top * sourceScaleY,
+        static_cast<float> (image.getHeight()) - insets.bottom * sourceScaleY,
+        static_cast<float> (image.getHeight())
+    };
+    const std::array<float, 4> destinationX {
+        destination.getX(), destination.getX() + destinationInsetX,
+        destination.getRight() - destinationInsetRight, destination.getRight()
+    };
+    const std::array<float, 4> destinationY {
+        destination.getY(), destination.getY() + destinationInsetY,
+        destination.getBottom() - destinationInsetBottom, destination.getBottom()
+    };
+
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+        {
+            const auto source = juce::Rectangle<float> (
+                sourceX[static_cast<std::size_t> (column)],
+                sourceY[static_cast<std::size_t> (row)],
+                sourceX[static_cast<std::size_t> (column + 1)]
+                    - sourceX[static_cast<std::size_t> (column)],
+                sourceY[static_cast<std::size_t> (row + 1)]
+                    - sourceY[static_cast<std::size_t> (row)]);
+            const auto target = juce::Rectangle<float> (
+                destinationX[static_cast<std::size_t> (column)],
+                destinationY[static_cast<std::size_t> (row)],
+                destinationX[static_cast<std::size_t> (column + 1)]
+                    - destinationX[static_cast<std::size_t> (column)],
+                destinationY[static_cast<std::size_t> (row + 1)]
+                    - destinationY[static_cast<std::size_t> (row)]);
+            if (source.isEmpty() || target.isEmpty())
+                continue;
+
+            const auto sourcePixels = source.toNearestInt();
+            const auto targetPixels = target.toNearestInt();
+            graphics.drawImage (
+                image, targetPixels.getX(), targetPixels.getY(),
+                targetPixels.getWidth(), targetPixels.getHeight(),
+                sourcePixels.getX(), sourcePixels.getY(),
+                sourcePixels.getWidth(), sourcePixels.getHeight());
+        }
+}
+
 void drawMetalPlate (juce::Graphics& g, juce::Rectangle<float> bounds,
                      const MxSkin& skin)
 {

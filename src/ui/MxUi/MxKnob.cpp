@@ -220,9 +220,7 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
     addAndMakeVisible (labelField);
 
     valueField.setName (parameterId + "_value");
-    valueField.setFont (Fonts::mono (standardPluginStyle
-                                         ? MxLayoutTokens::valueFontSize
-                                         : 11.0f));
+    valueField.setFont (Fonts::mono (MxLayoutTokens::valueFontSize));
     valueField.setColour (juce::Label::textColourId, skin.textPrimary.withAlpha (0.85f));
     valueField.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (valueField);
@@ -248,10 +246,25 @@ MxLavaKnob::MxLavaKnob (juce::AudioProcessorValueTreeState& state,
     setValueFieldVisible (false);
 }
 
+MxLavaKnob::MxLavaKnob (juce::AudioProcessorValueTreeState& state,
+                         const juce::String& parameterId,
+                         const juce::String& label, MxPluginKnobSize size,
+                         ValueFormat format)
+    : MxKnob (state, parameterId, label, diameterFor (size), format)
+{
+    setValueFieldVisible (false);
+}
+
 void MxKnob::setValueFieldVisible (bool shouldBeVisible)
 {
     valueField.setVisible (shouldBeVisible);
     resized();
+}
+
+void MxKnob::setOriginMarkerVisible (bool shouldBeVisible)
+{
+    originMarkerVisible = shouldBeVisible;
+    repaint();
 }
 
 void MxKnob::setSkin (MxSkin newSkin)
@@ -400,6 +413,21 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
         skin.isLava ? lavaKnobArcRadius (static_cast<float> (diameter))
                     : radius * 0.975f,
         proportion, skin, static_cast<float> (diameter));
+    if (originMarkerVisible && skin.isLava)
+    {
+        const auto origin = detail::knobIndicatorPoint (
+            centre, lavaKnobArcRadius (static_cast<float> (diameter)), 0.0f);
+        const auto marker = juce::Rectangle<float> (
+            origin.x - MxLayoutTokens::knobOriginMarkerRadius,
+            origin.y - MxLayoutTokens::knobOriginMarkerRadius,
+            MxLayoutTokens::knobOriginMarkerRadius * 2.0f,
+            MxLayoutTokens::knobOriginMarkerRadius * 2.0f);
+        g.setColour (skin.lavaGlowToken.withAlpha (0.22f));
+        g.fillEllipse (marker.expanded (MxLayoutTokens::knobOriginMarkerGlowRadius
+                                        - MxLayoutTokens::knobOriginMarkerRadius));
+        g.setColour (skin.lavaCoreToken);
+        g.fillEllipse (marker);
+    }
     if (modulationRangeHigh > modulationRangeLow)
         detail::drawKnobModulationRange (
             g, centre, radius * 0.86f,

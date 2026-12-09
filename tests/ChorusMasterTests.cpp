@@ -130,7 +130,8 @@ TEST_CASE ("Chorus Master editor creates its MxUi shell and controls", "[chorus-
     ChorusMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-    CHECK (editor->getWidth() == 840);
+    CHECK (editor->getWidth() == 460);
+    CHECK (editor->getHeight() == 300);
     CHECK (findNamedComponent (*editor, "chorus_master_controls") != nullptr);
     CHECK (findNamedComponent (*editor, "chorus_motion_display") != nullptr);
     CHECK (findNamedComponent (*editor, "rate") != nullptr);

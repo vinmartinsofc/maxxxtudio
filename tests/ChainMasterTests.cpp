@@ -85,6 +85,6 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
     ChainMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-    CHECK (editor->getWidth() == 900);
-    CHECK (editor->getHeight() == 590);
+    CHECK (editor->getWidth() == mx::MxLayoutTokens::chainSizeMWidth);
+    CHECK (editor->getHeight() == mx::MxLayoutTokens::chainSizeMHeight);
 }

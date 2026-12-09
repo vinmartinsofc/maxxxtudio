@@ -1,6 +1,7 @@
 #include "MxValueField.h"
 
 #include "Fonts.h"
+#include "MxLayoutTokens.h"
 #include "MxSkinManager.h"
 #include "MxTheme.h"
 
@@ -88,6 +89,8 @@ void MxValueField::setAccentBackground (bool accent)
 void MxValueField::setTextRole (TextRole role)
 {
     textRole = role;
+    if (role == TextRole::Value)
+        setFont (Fonts::mono (MxLayoutTokens::valueFontSize));
     updateColours();
 }
 

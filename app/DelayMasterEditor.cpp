@@ -223,6 +223,7 @@ public:
     explicit DelayBpmField (juce::AudioProcessorValueTreeState& state)
     {
         setName ("tempo_bpm_field");
+        value.setTextRole (mx::MxValueField::TextRole::Value);
         value.setName ("tempo_bpm_value");
         value.setTooltip ("Standalone tempo in BPM");
         value.setEditable (true, true, false);

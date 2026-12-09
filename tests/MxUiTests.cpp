@@ -4,6 +4,7 @@
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxMeter.h"
+#include "MxMeterBar.h"
 #include "MxMetalPlate.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
@@ -44,6 +45,16 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     REQUIRE_FALSE (lavaBackplate.isNull());
     REQUIRE_FALSE (lavaCap.isNull());
     REQUIRE_FALSE (lavaCapHiDpi.isNull());
+    REQUIRE (dark.lavaDropdownNormalImage.isValid());
+    REQUIRE (dark.lavaPushButtonNormalImage.isValid());
+    REQUIRE (dark.lavaPushButtonDisabledImage.isValid());
+    REQUIRE (dark.lavaToggleOnImage.isValid());
+    REQUIRE (dark.lavaModePillActiveImage.isValid());
+    REQUIRE (dark.lavaTabActiveImage.isValid());
+    REQUIRE (dark.lavaMeterScaleImage.isValid());
+    REQUIRE (dark.lavaDisplayScreenFrameImage.isValid());
+    REQUIRE (dark.lavaPanelCardImage.isValid());
+    REQUIRE (dark.lavaHeaderBarImage.isValid());
     REQUIRE_FALSE (dark.capImage.isNull());
     REQUIRE_FALSE (dark.ledOffImage.isNull());
     REQUIRE_FALSE (dark.ledOnImage.isNull());
@@ -122,6 +133,9 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     CHECK (dark.meterYellow == mx::MxTheme::meter_yellow);
     CHECK (dark.meterRed == mx::MxTheme::meter_red);
     CHECK (dark.meterSegmentOff == palette.pill_inactive_bg);
+    CHECK (dark.lavaMeterScaleImage.getWidth() == 36);
+    CHECK (dark.lavaDisplayScreenFrameImage.getWidth() == 340);
+    CHECK (dark.lavaHeaderBarImage.getHeight() == 44);
     CHECK (dark.panelTop == dark.panelBottom);
     CHECK (dark.accentGlow.getAlpha() > 0);
     mx::MxTheme::setPluginVariant (originalVariant);
@@ -151,6 +165,9 @@ TEST_CASE ("Lava accents are limited to Dark while Silver stays blue", "[mx-ui]"
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Hero) == 72);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Standard) == 48);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Compact) == 36);
+    CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Hero) == 72);
+    CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Main) == 48);
+    CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Secondary) == 36);
     CHECK (mx::lavaKnobCapRadius (72.0f) / mx::lavaKnobCapRadius (36.0f) >= 1.6f);
     CHECK ((mx::MxSkin::lavaArcGlowWidthIncrease
             == std::array<float, 3> { 8.0f, 5.0f, 2.0f }));
@@ -330,6 +347,7 @@ TEST_CASE ("Minimum text tokens and theme contrast remain readable", "[mx-ui]")
     CHECK (Fonts::TextTokens::secondaryText >= 10.0f);
     CHECK (mx::MxLayoutTokens::labelFontSize >= Fonts::TextTokens::controlLabel);
     CHECK (mx::MxLayoutTokens::valueFontSize >= Fonts::TextTokens::valueText);
+    CHECK (mx::MxLayoutTokens::valueFontSize == 12.0f);
     CHECK (mx::MxLayoutTokens::headerSubtitleFontSize
            >= Fonts::TextTokens::secondaryText);
     CHECK (juce::Font (Fonts::label (8.0f)).getHeight()
@@ -389,6 +407,19 @@ TEST_CASE ("MxValueField transparent labels have no box", "[mx-ui]")
     }
 
     CHECK (image.getPixelAt (5, 12) == background);
+}
+
+TEST_CASE ("MxValueField value role increases only numeric text", "[mx-ui]")
+{
+    mx::MxValueField value ("270.0 ms");
+    value.setTextRole (mx::MxValueField::TextRole::Value);
+    CHECK (value.getFont().getHeight()
+           == juce::Font (Fonts::mono (mx::MxLayoutTokens::valueFontSize)).getHeight());
+
+    mx::MxValueField label ("PRESET");
+    const auto originalLabelHeight = label.getFont().getHeight();
+    label.setTextRole (mx::MxValueField::TextRole::Secondary);
+    CHECK (label.getFont().getHeight() == originalLabelHeight);
 }
 
 TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
@@ -519,6 +550,30 @@ TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]"
     mx::MxAssets::clearCache();
 }
 
+TEST_CASE ("MxUi pack assets support semantic SVG tinting and nine-slice caps", "[mx-ui]")
+{
+    const auto icon = mx::MxAssets::createSvgIcon (
+        mx::MxSvgIcon::lfoSine, juce::Colour (0xffe6e8ed));
+    REQUIRE (icon != nullptr);
+
+    juce::Image source (juce::Image::ARGB, 3, 3, true);
+    source.setPixelAt (0, 0, juce::Colours::red);
+    source.setPixelAt (2, 0, juce::Colours::green);
+    source.setPixelAt (0, 2, juce::Colours::blue);
+    source.setPixelAt (2, 2, juce::Colours::yellow);
+    juce::Image destination (juce::Image::ARGB, 9, 9, true);
+    {
+        juce::Graphics graphics (destination);
+        mx::drawNineSliceImage (graphics, source, { 0.0f, 0.0f, 9.0f, 9.0f },
+                                3.0f, 3.0f, { 1.0f, 1.0f, 1.0f, 1.0f });
+    }
+
+    CHECK (destination.getPixelAt (0, 0) == juce::Colours::red);
+    CHECK (destination.getPixelAt (8, 0) == juce::Colours::green);
+    CHECK (destination.getPixelAt (0, 8) == juce::Colours::blue);
+    CHECK (destination.getPixelAt (8, 8) == juce::Colours::yellow);
+}
+
 TEST_CASE ("MxMeter supports stereo values and keeps setValue compatible", "[mx-ui]")
 {
     mx::MxMeter meter { mx::MxMeter::Mode::stereo };
@@ -531,6 +586,25 @@ TEST_CASE ("MxMeter supports stereo values and keeps setValue compatible", "[mx-
     CHECK (meter.getValue() == 0.42f);
     CHECK (meter.getLeftValue() == 0.42f);
     CHECK (meter.getRightValue() == 0.42f);
+}
+
+TEST_CASE ("MxMeterBar keeps its dB scale optional", "[mx-ui]")
+{
+    const auto originalVariant = mx::MxTheme::activePluginVariant;
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+    mx::MxMeterBar meter;
+    meter.setSkin (mx::MxSkin::current());
+    CHECK_FALSE (meter.isDbScaleVisible());
+    CHECK (meter.getPreferredWidth() == mx::MxLayoutTokens::meterWidth);
+
+    meter.setDbScaleVisible (true);
+    meter.setScaleLabel ("IN");
+    CHECK (meter.isDbScaleVisible());
+    CHECK (meter.getPreferredWidth() == mx::MxMeterBar::preferredWidth (true));
+    meter.setSize (meter.getPreferredWidth(), 180);
+    CHECK (meter.getWidth() == mx::MxMeterBar::preferredWidth (true));
+    CHECK (meter.getHeight() == 180);
+    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("Lava spectrum draws layered heat curves and the meter latches clips", "[mx-ui]")
@@ -557,6 +631,14 @@ TEST_CASE ("Lava spectrum draws layered heat curves and the meter latches clips"
     CHECK (visiblePixels > 500);
     CHECK (skin.lavaClipToken == juce::Colour (0xffff3b1f));
 
+    juce::Image curveImage (juce::Image::ARGB, 200, 100, true);
+    {
+        juce::Graphics graphics (curveImage);
+        mx::drawLavaCurveDisplay (graphics, { 8.0f, 8.0f, 184.0f, 84.0f },
+                                  samples, skin, juce::Point<float> { 100.0f, 50.0f });
+    }
+    CHECK (curveImage.getPixelAt (100, 50) == skin.lavaCoreToken);
+
     mx::MxMeter meter { mx::MxMeter::Mode::mono };
     meter.setSkin (skin);
     meter.setSize (40, 180);
@@ -578,7 +660,23 @@ TEST_CASE ("MxValuePill formats units and keeps text-readable dimensions", "[mx-
                125.5, mx::MxValuePill::Unit::milliseconds) == "125.5 ms");
     CHECK (mx::MxValuePill::formatValue (
                8200.0, mx::MxValuePill::Unit::hertz) == "8.2 kHz");
+    CHECK (mx::MxValuePill::formatValue (
+               270.0, mx::MxValuePill::Unit::milliseconds) == "270.0 ms");
+    CHECK (mx::MxValuePill::formatValue (
+               -9.4, mx::MxValuePill::Unit::decibels) == "-9.4 dB");
+    CHECK (mx::MxValuePill::formatValue (
+               16000.0, mx::MxValuePill::Unit::hertz) == "16.0 kHz");
+    CHECK (mx::MxValuePill::formatValue (
+               0.8, mx::MxValuePill::Unit::hertz) == "0.8 Hz");
+    CHECK (mx::MxValuePill::formatValue (
+               0.05, mx::MxValuePill::Unit::hertz) == "0.05 Hz");
+    CHECK (mx::MxValuePill::formatValue (
+               -0.5, mx::MxValuePill::Unit::number) == "-0.50");
     CHECK (mx::MxValuePill::preferredWidth (52.0f) >= 60);
+    CHECK (mx::MxValuePill::preferredWidth (
+               52.0f, mx::MxValuePill::formatValue (
+                          60000.0, mx::MxValuePill::Unit::milliseconds))
+           > mx::MxValuePill::preferredWidth (52.0f));
     CHECK (mx::MxValuePill::preferredHeight (52.0f) >= 18);
 
     mx::MxValuePill pill { mx::MxValuePill::Unit::decibels, -3.0 };

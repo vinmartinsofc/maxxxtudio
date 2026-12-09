@@ -12,6 +12,7 @@ public:
     enum class Unit
     {
         percent,
+        number,
         decibels,
         milliseconds,
         hertz
@@ -26,6 +27,7 @@ public:
     juce::String getFormattedText() const;
     static juce::String formatValue (double, Unit);
     static int preferredWidth (float capDiameter) noexcept;
+    static int preferredWidth (float capDiameter, const juce::String& text);
     static int preferredHeight (float capDiameter) noexcept;
 
     void paint (juce::Graphics&) override;

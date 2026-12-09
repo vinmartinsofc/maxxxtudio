@@ -1,16 +1,6 @@
 #include "NativeEffectProcessors.h"
+#include "ChainMasterEditor.h"
 
-#include "MxButton.h"
-#include "MxComboBox.h"
-#include "MxGlassDisplay.h"
-#include "MxKnob.h"
-#include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
-#include "MxPluginShell.h"
-#include "MxSkin.h"
-#include "MxToggle.h"
-#include "MxValueField.h"
-#include "Fonts.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,26 +8,6 @@
 
 namespace
 {
-const juce::StringArray& divisionNames()
-{
-    static const juce::StringArray names {
-        "1/32", "1/32 dotted", "1/32 triplet",
-        "1/16", "1/16 dotted", "1/16 triplet",
-        "1/8", "1/8 dotted", "1/8 triplet",
-        "1/4", "1/4 dotted", "1/4 triplet",
-        "1/2", "1/2 dotted", "1/2 triplet",
-        "1 bar", "1 bar dotted", "1 bar triplet",
-        "2 bars", "4 bars"
-    };
-    return names;
-}
-
-const juce::StringArray& rateUnitNames()
-{
-    static const juce::StringArray names { "Hz", "ms" };
-    return names;
-}
-
 constexpr std::array<double, 20> divisionBeats {
     0.125, 0.1875, 1.0 / 12.0,
     0.25, 0.375, 1.0 / 6.0,
@@ -47,24 +17,6 @@ constexpr std::array<double, 20> divisionBeats {
     4.0, 6.0, 8.0 / 3.0,
     8.0, 16.0
 };
-
-const juce::StringArray& loopNames()
-{
-    static const juce::StringArray names { "1x", "2x", "4x" };
-    return names;
-}
-
-const juce::StringArray& triggerNames()
-{
-    static const juce::StringArray names { "Free", "MIDI", "Audio", "Follower" };
-    return names;
-}
-
-const juce::StringArray& timingNames()
-{
-    static const juce::StringArray names { "Sync", "Free" };
-    return names;
-}
 
 const char* factoryPresetJson = R"json([
  {"name":"Kick Gap 1/16","division":3,"points":[[0,0.12,0],[0.06,0.08,-0.2],[0.30,0.96,0.55],[1,1,0]]},
@@ -93,475 +45,6 @@ const char* factoryPresetJson = R"json([
  {"name":"Square","division":15,"points":[[0,1,0],[0.499,1,0],[0.5,0,0],[1,0,0]]}
 ])json";
 
-juce::String parameterString (juce::AudioProcessorValueTreeState& state,
-                              const juce::String& id, const juce::String& fallback = {})
-{
-    if (auto* value = state.getRawParameterValue (id))
-        return juce::String (value->load (std::memory_order_relaxed), 3);
-    return fallback;
-}
-
-class ChainShapeEditorController final
-{
-public:
-    ChainShapeEditorController (ChainMasterProcessor& source, mx::MxGlassDisplay& target)
-        : processor (source), display (target)
-    {
-        display.setMouseCursor (juce::MouseCursor::CrosshairCursor);
-        display.setSkin (mx::MxSkin::currentAppTheme());
-        display.setContentPainter ([this] (juce::Graphics& g, juce::Rectangle<float> area)
-        {
-            paintContent (g, area);
-        });
-        display.onMouseDown = [this] (const juce::MouseEvent& event) { handleMouseDown (event); };
-        display.onMouseDrag = [this] (const juce::MouseEvent& event) { handleMouseDrag (event); };
-        display.onMouseWheelMove = [this] (
-            const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
-        {
-            handleMouseWheel (event, wheel);
-        };
-    }
-
-    ~ChainShapeEditorController()
-    {
-        display.setContentPainter ({});
-        display.onMouseDown = {};
-        display.onMouseDrag = {};
-        display.onMouseWheelMove = {};
-    }
-
-    void setSnapEnabled (bool enabled) { snapEnabled = enabled; }
-    void setClipboard (std::vector<ChainMasterProcessor::ShapeNode> nodes)
-    {
-        clipboard = std::move (nodes);
-    }
-    const std::vector<ChainMasterProcessor::ShapeNode>& getClipboard() const { return clipboard; }
-    void invert()
-    {
-        auto nodes = processor.getShape();
-        for (auto& node : nodes)
-            node.y = 1.0f - node.y;
-        processor.setShape (nodes);
-        display.repaint();
-    }
-    void flip()
-    {
-        auto nodes = processor.getShape();
-        std::reverse (nodes.begin(), nodes.end());
-        for (auto& node : nodes)
-            node.x = 1.0f - node.x;
-        std::sort (nodes.begin(), nodes.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-        processor.setShape (nodes);
-        display.repaint();
-    }
-    void shift()
-    {
-        auto nodes = processor.getShape();
-        constexpr float offset = 1.0f / 16.0f;
-        std::vector<ChainMasterProcessor::ShapeNode> shifted;
-        shifted.reserve (nodes.size());
-        for (const auto& node : nodes)
-        {
-            auto x = std::fmod (node.x + offset, 1.0f);
-            if (x < 0.0f)
-                x += 1.0f;
-            shifted.push_back ({ x, node.y, node.tension });
-        }
-        std::sort (shifted.begin(), shifted.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-        processor.setShape (shifted);
-        display.repaint();
-    }
-    void paste()
-    {
-        if (! clipboard.empty())
-            processor.setShape (clipboard);
-        display.repaint();
-    }
-
-private:
-    void paintContent (juce::Graphics& g, juce::Rectangle<float> bounds)
-    {
-        const auto& skin = display.getSkin();
-        auto plot = bounds.reduced (6.0f, 5.0f);
-        for (int step = 0; step <= 8; ++step)
-        {
-            const float x = plot.getX() + plot.getWidth() * step / 8.0f;
-            const float y = plot.getY() + plot.getHeight() * step / 4.0f;
-            g.setColour (skin.textSecondary.withAlpha (step % 2 == 0 ? 0.17f : 0.09f));
-            g.drawVerticalLine (static_cast<int> (x), plot.getY(), plot.getBottom());
-            if (step <= 4)
-                g.drawHorizontalLine (static_cast<int> (y), plot.getX(), plot.getRight());
-        }
-
-        const auto nodes = processor.getShape();
-        juce::Path envelope;
-        envelope.startNewSubPath (plot.getX(), plot.getBottom());
-        for (int sample = 0; sample <= 256; ++sample)
-        {
-            const float phaseValue = static_cast<float> (sample) / 256.0f;
-            const float value = processor.shapeValueAt (phaseValue);
-            envelope.lineTo (plot.getX() + phaseValue * plot.getWidth(),
-                             plot.getBottom() - value * plot.getHeight());
-        }
-        envelope.lineTo (plot.getRight(), plot.getBottom());
-        envelope.closeSubPath();
-        g.setColour (skin.accent.withAlpha (0.18f));
-        g.fillPath (envelope);
-        g.setColour (skin.accent);
-        juce::Path line;
-        for (int sample = 0; sample <= 256; ++sample)
-        {
-            const float phaseValue = static_cast<float> (sample) / 256.0f;
-            const auto point = juce::Point<float> (
-                plot.getX() + phaseValue * plot.getWidth(),
-                plot.getBottom() - processor.shapeValueAt (phaseValue) * plot.getHeight());
-            sample == 0 ? line.startNewSubPath (point) : line.lineTo (point);
-        }
-        g.strokePath (line, juce::PathStrokeType (2.0f));
-
-        const float playhead = processor.phase();
-        const float playheadX = plot.getX() + playhead * plot.getWidth();
-        g.setColour (mx::MxSkin::lavaAmber.withAlpha (0.92f));
-        g.drawVerticalLine (juce::roundToInt (playheadX), plot.getY(), plot.getBottom());
-        for (std::size_t index = 0; index < nodes.size(); ++index)
-        {
-            const auto& node = nodes[index];
-            const auto centre = juce::Point<float> (
-                plot.getX() + node.x * plot.getWidth(),
-                plot.getBottom() - node.y * plot.getHeight());
-            g.setColour (index == selectedNode ? mx::MxSkin::lavaAmber : skin.textPrimary);
-            g.fillEllipse (centre.x - 4.0f, centre.y - 4.0f, 8.0f, 8.0f);
-            g.setColour (skin.meterWell);
-            g.drawEllipse (centre.x - 4.0f, centre.y - 4.0f, 8.0f, 8.0f, 1.0f);
-        }
-
-    }
-
-    void handleMouseDown (const juce::MouseEvent& event)
-    {
-        auto nodes = processor.getShape();
-        const auto plot = display.getContentBounds().reduced (6.0f, 5.0f);
-        const float x = juce::jlimit (0.0f, 1.0f, (event.position.x - plot.getX()) / plot.getWidth());
-        const float y = juce::jlimit (0.0f, 1.0f, 1.0f - (event.position.y - plot.getY()) / plot.getHeight());
-        auto nearest = nodes.size();
-        float distance = 12.0f;
-        for (std::size_t index = 0; index < nodes.size(); ++index)
-        {
-            const float dx = (nodes[index].x - x) * plot.getWidth();
-            const float dy = (nodes[index].y - y) * plot.getHeight();
-            const float candidate = std::sqrt (dx * dx + dy * dy);
-            if (candidate < distance)
-            {
-                nearest = index;
-                distance = candidate;
-            }
-        }
-
-        if (event.mods.isRightButtonDown())
-        {
-            if (nearest > 0 && nearest + 1 < nodes.size())
-            {
-                nodes.erase (nodes.begin() + static_cast<std::ptrdiff_t> (nearest));
-                processor.setShape (nodes);
-            }
-            display.repaint();
-            return;
-        }
-
-        if (nearest == nodes.size())
-        {
-            if (nodes.size() >= static_cast<std::size_t> (ChainMasterProcessor::maximumShapeNodes))
-                return;
-            nodes.push_back ({ snap (x), y, 0.0f });
-            std::sort (nodes.begin(), nodes.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-            processor.setShape (nodes);
-            nodes = processor.getShape();
-            nearest = static_cast<std::size_t> (std::min_element (
-                nodes.begin(), nodes.end(), [x] (const auto& a, const auto& b)
-                { return std::abs (a.x - x) < std::abs (b.x - x); }) - nodes.begin());
-        }
-        selectedNode = nearest;
-        dragNode (x, y);
-    }
-
-    void handleMouseDrag (const juce::MouseEvent& event)
-    {
-        const auto plot = display.getContentBounds().reduced (6.0f, 5.0f);
-        const float x = juce::jlimit (0.0f, 1.0f, (event.position.x - plot.getX()) / plot.getWidth());
-        const float y = juce::jlimit (0.0f, 1.0f, 1.0f - (event.position.y - plot.getY()) / plot.getHeight());
-        dragNode (x, y);
-    }
-
-    void handleMouseWheel (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
-    {
-        auto nodes = processor.getShape();
-        if (selectedNode + 1 >= nodes.size())
-            return;
-        nodes[selectedNode].tension = juce::jlimit (-1.0f, 1.0f,
-            nodes[selectedNode].tension + wheel.deltaY * 0.15f);
-        processor.setShape (nodes);
-        display.repaint();
-    }
-
-    float snap (float x) const
-    {
-        return snapEnabled ? std::round (x * 16.0f) / 16.0f : x;
-    }
-
-    void dragNode (float x, float y)
-    {
-        auto nodes = processor.getShape();
-        if (selectedNode >= nodes.size())
-            return;
-        if (selectedNode != 0 && selectedNode + 1 != nodes.size())
-        {
-            nodes[selectedNode].x = snap (x);
-            nodes[selectedNode].y = y;
-        }
-        else
-        {
-            nodes[selectedNode].y = y;
-        }
-        processor.setShape (nodes);
-        display.repaint();
-    }
-
-    ChainMasterProcessor& processor;
-    mx::MxGlassDisplay& display;
-    std::vector<ChainMasterProcessor::ShapeNode> clipboard;
-    std::size_t selectedNode = 1;
-    bool snapEnabled = true;
-};
-
-class ChainControlPanel final : public juce::Component
-{
-public:
-    explicit ChainControlPanel (ChainMasterProcessor& processor)
-        : processor (processor),
-          depth (processor.parameters, "depth", "DEPTH", mx::KnobSize::M,
-                 mx::ValueFormat::percent),
-          mix (processor.parameters, "mix", "MIX", mx::KnobSize::M,
-               mx::ValueFormat::percent),
-          smoothing (processor.parameters, "smoothing", "SMOOTH", mx::KnobSize::M,
-                     mx::ValueFormat::milliseconds),
-          swing (processor.parameters, "swing", "SWING", mx::KnobSize::M),
-          phaseOffset (processor.parameters, "phase", "PHASE", mx::KnobSize::M),
-          threshold (processor.parameters, "threshold", "THRESH", mx::KnobSize::M,
-                     mx::ValueFormat::decibels),
-          freeRate (processor.parameters, "free_rate", "RATE", mx::KnobSize::M,
-                    mx::ValueFormat::hertz),
-          freePeriod (processor.parameters, "free_period_ms", "PERIOD", mx::KnobSize::M,
-                      mx::ValueFormat::milliseconds),
-          timing ("timing_mode"), division ("division"), loop ("loop_length"),
-          trigger ("trigger"), rateUnit ("free_rate_unit"),
-          bypass (processor.parameters, "bypass", "BYPASS"),
-          snap (processor.parameters, "snap", "SNAP"),
-          modeLabel ("TIME"), divisionLabel ("DIVISION"), loopLabel ("LOOP"),
-          triggerLabel ("TRIGGER"), inputLabel ("IN"), outputLabel ("OUT"),
-          sidechainLabel ("SC"),
-          copy ("COPY"), paste ("PASTE"), invert ("INVERT"), flip ("FLIP"),
-          shift ("SHIFT"), shapeEditor (processor, display)
-    {
-        setName ("chain_master_controls");
-        const auto skin = mx::MxSkin::currentAppTheme();
-        for (auto* knob : { &depth, &mix, &smoothing, &swing, &phaseOffset, &threshold, &freeRate })
-        {
-            knob->setSkin (skin);
-            addAndMakeVisible (*knob);
-        }
-        freePeriod.setSkin (skin);
-        addAndMakeVisible (freePeriod);
-        timing.addItemList (timingNames(), 1);
-        division.addItemList (divisionNames(), 1);
-        loop.addItemList (loopNames(), 1);
-        trigger.addItemList (triggerNames(), 1);
-        rateUnit.addItemList (rateUnitNames(), 1);
-        timing.attachTo (processor.parameters, "time_mode");
-        division.attachTo (processor.parameters, "division");
-        loop.attachTo (processor.parameters, "loop_length");
-        trigger.attachTo (processor.parameters, "trigger");
-        rateUnit.attachTo (processor.parameters, "free_rate_unit");
-        for (auto* combo : { &timing, &division, &loop, &trigger, &rateUnit })
-        {
-            combo->setSkin (skin);
-            addAndMakeVisible (*combo);
-        }
-        bypass.setSkin (skin);
-        snap.setSkin (skin);
-        addAndMakeVisible (bypass);
-        addAndMakeVisible (snap);
-        for (auto* label : { &modeLabel, &divisionLabel, &loopLabel, &triggerLabel, &rateUnitLabel })
-        {
-            label->setSkin (skin);
-            label->setTransparentBackground (true);
-            label->setTextRole (mx::MxValueField::TextRole::Secondary);
-            label->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
-            label->setJustificationType (juce::Justification::centredLeft);
-            addAndMakeVisible (*label);
-        }
-        for (auto* label : { &inputLabel, &outputLabel, &sidechainLabel })
-        {
-            label->setSkin (skin);
-            label->setTransparentBackground (true);
-            label->setTextRole (mx::MxValueField::TextRole::Secondary);
-            label->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
-            label->setJustificationType (juce::Justification::centred);
-            addAndMakeVisible (*label);
-        }
-        inputMeter.setSkin (skin);
-        outputMeter.setSkin (skin);
-        sidechainMeter.setSkin (skin);
-        addAndMakeVisible (inputMeter);
-        addAndMakeVisible (outputMeter);
-        addAndMakeVisible (sidechainMeter);
-        rateUnit.getComboBox().onChange = [this] { updateRateUnitVisibility(); };
-        updateRateUnitVisibility();
-
-        for (auto* button : { &copy, &paste, &invert, &flip, &shift })
-        {
-            button->setSkin (skin);
-            button->setPluginStandardStyle (true);
-            addAndMakeVisible (*button);
-        }
-        copy.onClick = [this] { shapeEditor.setClipboard (this->processor.getShape()); };
-        paste.onClick = [this] { shapeEditor.paste(); };
-        invert.onClick = [this] { shapeEditor.invert(); };
-        flip.onClick = [this] { shapeEditor.flip(); };
-        shift.onClick = [this] { shapeEditor.shift(); };
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (mx::MxLayoutTokens::outerMargin);
-        auto top = area.removeFromTop (96);
-        const int knobWidth = std::max (72, top.getWidth() / 8);
-        mx::MxKnob* knobs[] {
-            &depth, &mix, &smoothing, &swing, &phaseOffset, &threshold, &freeRate, &freePeriod
-        };
-        for (int index = 0; index < 8; ++index)
-            knobs[index]->setBounds (top.removeFromLeft (knobWidth));
-
-        auto choices = area.removeFromTop (52);
-        const int toggleWidth = 82;
-        const int choiceWidth = (choices.getWidth() - 6 * mx::MxLayoutTokens::gap
-                                 - 2 * toggleWidth) / 5;
-        placeChoice (modeLabel, timing, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (divisionLabel, division, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (loopLabel, loop, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (triggerLabel, trigger, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (rateUnitLabel, rateUnit, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        bypass.setBounds (choices.removeFromLeft (toggleWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        snap.setBounds (choices.removeFromLeft (toggleWidth));
-
-        auto actions = area.removeFromTop (mx::MxLayoutTokens::controlHeight + 4);
-        const int width = actions.getWidth() / 5;
-        for (auto* button : { &copy, &paste, &invert, &flip, &shift })
-            button->setBounds (actions.removeFromLeft (width));
-
-        const auto meterColumnWidth = area.getWidth() / 3;
-        mx::MxValueField* captions[] { &inputLabel, &outputLabel, &sidechainLabel };
-        mx::MxMeterBar* meters[] { &inputMeter, &outputMeter, &sidechainMeter };
-        for (int index = 0; index < 3; ++index)
-        {
-            const auto x = area.getX() + index * meterColumnWidth;
-            captions[index]->setBounds (x, area.getY(), meterColumnWidth,
-                                        mx::MxLayoutTokens::groupLabelHeight);
-            meters[index]->setBounds (x + (meterColumnWidth - mx::MxMeterBar::preferredWidth()) / 2,
-                                      area.getY() + mx::MxLayoutTokens::groupLabelHeight,
-                                      mx::MxMeterBar::preferredWidth(),
-                                      std::max (0, area.getHeight() - mx::MxLayoutTokens::groupLabelHeight));
-        }
-    }
-
-    mx::MxGlassDisplay& shapeDisplay() noexcept { return display; }
-    void setSnapEnabled (bool enabled) { shapeEditor.setSnapEnabled (enabled); }
-    void setLevels (float input, float output, float sidechain)
-    {
-        inputMeter.setValue (input);
-        outputMeter.setValue (output);
-        sidechainMeter.setValue (sidechain);
-    }
-
-private:
-    void updateRateUnitVisibility()
-    {
-        const bool period = rateUnit.getSelectedId() == 2;
-        freePeriod.setVisible (period);
-        freeRate.setVisible (! period);
-    }
-
-    static void placeChoice (mx::MxValueField& label, mx::MxComboBox& combo,
-                             juce::Rectangle<int> bounds)
-    {
-        label.setBounds (bounds.removeFromTop (14));
-        combo.setBounds (bounds.removeFromTop (mx::MxLayoutTokens::controlHeight));
-    }
-
-    ChainMasterProcessor& processor;
-    mx::MxKnob depth, mix, smoothing, swing, phaseOffset, threshold, freeRate, freePeriod;
-    mx::MxComboBox timing, division, loop, trigger, rateUnit;
-    mx::MxToggle bypass, snap;
-    mx::MxValueField modeLabel, divisionLabel, loopLabel, triggerLabel, rateUnitLabel { "RATE UNIT" };
-    mx::MxValueField inputLabel { "IN" }, outputLabel { "OUT" }, sidechainLabel { "SC" };
-    mx::MxButton copy, paste, invert, flip, shift;
-    mx::MxMeterBar inputMeter, outputMeter, sidechainMeter;
-    mx::MxGlassDisplay display;
-    ChainShapeEditorController shapeEditor;
-};
-
-class ChainMasterEditor final : public juce::AudioProcessorEditor,
-                                private juce::Timer
-{
-public:
-    explicit ChainMasterEditor (ChainMasterProcessor& processor)
-        : juce::AudioProcessorEditor (processor), chainProcessor (processor),
-          controls (processor)
-    {
-        shell.setTitle ("CHAIN MASTER");
-        shell.setSubtitle ("VOLUME / ENVELOPE SHAPER");
-        shell.setSizeClass (mx::MxSizeClass::L);
-        shell.setDisplay (&controls.shapeDisplay());
-        shell.setBody (controls);
-        shell.setSkin (mx::MxSkin::currentAppTheme());
-        shell.setDisplayHeightOverride (210);
-        shell.setPresetNames (ChainMasterProcessor::factoryPresetNames());
-        shell.setSelectedPresetId (1, juce::dontSendNotification);
-        shell.onPresetChanged = [this] (int index)
-        {
-            chainProcessor.loadFactoryPreset (index);
-            controls.shapeDisplay().repaint();
-        };
-        addAndMakeVisible (shell);
-        setResizable (true, true);
-        setResizeLimits (900, 590, 1500, 1000);
-        setSize (900, 590);
-        startTimerHz (30);
-    }
-
-    ~ChainMasterEditor() override { stopTimer(); }
-
-    void resized() override { shell.setBounds (getLocalBounds()); }
-
-private:
-    void timerCallback() override
-    {
-        controls.setSnapEnabled (
-            chainProcessor.parameters.getRawParameterValue ("snap")->load (std::memory_order_relaxed) >= 0.5f);
-        controls.shapeDisplay().repaint();
-        controls.setLevels (chainProcessor.inputLevel(), chainProcessor.outputLevel(),
-                            chainProcessor.sidechainLevel());
-    }
-
-    ChainMasterProcessor& chainProcessor;
-    ChainControlPanel controls;
-    mx::MxPluginShell shell { "CHAIN MASTER", "VOLUME / ENVELOPE SHAPER", mx::MxSizeClass::L };
-};
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -578,9 +61,9 @@ ChainMasterProcessor::createParameterLayout()
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "bypass", 1 }, "Bypass", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "time_mode", 1 }, "Time Mode", timingNames(), 0));
+        juce::ParameterID { "time_mode", 1 }, "Time Mode", chainMasterOptions::timingNames(), 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "division", 1 }, "Division", divisionNames(), 9));
+        juce::ParameterID { "division", 1 }, "Division", chainMasterOptions::divisionNames(), 9));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "free_rate", 1 }, "Free Rate",
         juce::NormalisableRange<float> (0.01f, 20.0f, 0.0f, 0.35f), 2.0f));
@@ -588,9 +71,9 @@ ChainMasterProcessor::createParameterLayout()
         juce::ParameterID { "free_period_ms", 1 }, "Free Period",
         juce::NormalisableRange<float> (0.1f, 60000.0f, 0.0f, 0.35f), 500.0f));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "free_rate_unit", 1 }, "Free Rate Unit", rateUnitNames(), 0));
+        juce::ParameterID { "free_rate_unit", 1 }, "Free Rate Unit", chainMasterOptions::rateUnitNames(), 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "loop_length", 1 }, "Loop Length", loopNames(), 0));
+        juce::ParameterID { "loop_length", 1 }, "Loop Length", chainMasterOptions::loopNames(), 0));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "swing", 1 }, "Swing",
         juce::NormalisableRange<float> (-0.5f, 0.5f), 0.0f));
@@ -598,7 +81,7 @@ ChainMasterProcessor::createParameterLayout()
         juce::ParameterID { "phase", 1 }, "Phase",
         juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "trigger", 1 }, "Trigger", triggerNames(), 0));
+        juce::ParameterID { "trigger", 1 }, "Trigger", chainMasterOptions::triggerNames(), 0));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "threshold", 1 }, "Threshold",
         juce::NormalisableRange<float> (-60.0f, 0.0f), -24.0f));
@@ -928,5 +411,5 @@ void ChainMasterProcessor::setStateInformation (const void* data, int size)
 
 juce::AudioProcessorEditor* ChainMasterProcessor::createEditor()
 {
-    return new ChainMasterEditor (*this);
+    return createChainMasterEditor (*this);
 }

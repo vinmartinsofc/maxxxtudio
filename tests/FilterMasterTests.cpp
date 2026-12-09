@@ -1,8 +1,11 @@
 #include "FilterMasterProcessor.h"
+#include "MxLayoutTokens.h"
+#include "MxPluginShell.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -182,10 +185,41 @@ TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
 
     REQUIRE (editor != nullptr);
-    CHECK (editor->getWidth() == 760);
-    CHECK (editor->getHeight() == 920);
-    juce::Image image (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
-    juce::Graphics graphics (image);
-    editor->paintEntireComponent (graphics, true);
+    CHECK (editor->getWidth() == mx::MxLayoutTokens::filterSizeMWidth);
+    CHECK (editor->getHeight() == mx::MxLayoutTokens::filterSizeMHeight);
+    auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
+    REQUIRE (shell != nullptr);
+
+    for (const auto size : std::array<juce::Point<int>, 3> {{
+             { mx::MxLayoutTokens::filterSizeSWidth,
+               mx::MxLayoutTokens::filterSizeSHeight },
+             { mx::MxLayoutTokens::filterSizeMWidth,
+               mx::MxLayoutTokens::filterSizeMHeight },
+             { mx::MxLayoutTokens::filterSizeLWidth,
+               mx::MxLayoutTokens::filterSizeLHeight }
+         }})
+    {
+        editor->setSize (size.x, size.y);
+        juce::Image resizedImage (juce::Image::ARGB, size.x, size.y, true);
+        juce::Graphics resizedGraphics (resizedImage);
+        editor->paintEntireComponent (resizedGraphics, true);
+        CHECK (shell->getDisplayBounds().getHeight()
+               >= mx::MxLayoutTokens::filterMinimumDisplayHeight);
+        CHECK (shell->getBodyBounds().getHeight()
+               >= mx::MxLayoutTokens::filterMinimumBodyHeight);
+        CHECK (shell->getDisplayBounds().getBottom()
+               <= shell->getBodyBounds().getY());
+    }
+
+    for (const auto width : std::array<int, 3> {
+             mx::MxLayoutTokens::filterSizeSWidth,
+             mx::MxLayoutTokens::filterSizeMWidth,
+             mx::MxLayoutTokens::filterSizeLWidth
+         })
+    {
+        editor->setSize (width, mx::MxLayoutTokens::filterSizeSHeight);
+        CHECK (shell->getBodyBounds().getHeight()
+               >= mx::MxLayoutTokens::filterMinimumBodyHeight);
+    }
     SUCCEED();
 }

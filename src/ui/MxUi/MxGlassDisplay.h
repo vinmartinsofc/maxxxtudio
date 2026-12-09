@@ -3,6 +3,7 @@
 #include "MxSkin.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace mx
@@ -51,7 +52,11 @@ private:
 
 void drawLavaCurve (juce::Graphics&, juce::Rectangle<float>,
                     const std::vector<float>& samples, const MxSkin&,
-                    float strokeWidth = 2.0f);
+                    float strokeWidth = 2.0f, float opacity = 1.0f);
 void drawLavaSpectrum (juce::Graphics&, juce::Rectangle<float>,
                        const std::vector<float>& samples, const MxSkin&);
+void drawLavaCurveDisplay (juce::Graphics&, juce::Rectangle<float>,
+                           const std::vector<float>& samples, const MxSkin&,
+                           std::optional<juce::Point<float>> marker = std::nullopt,
+                           float opacity = 1.0f);
 }

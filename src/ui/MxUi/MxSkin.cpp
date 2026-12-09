@@ -127,10 +127,48 @@ MxSkin makeSkin (MxTheme::Variant variant, MxTheme::PluginVariant pluginVariant,
     skin.lavaGlowToken = MxSkin::lavaGlow;
     if (isLava)
     {
-        skin.lavaMeterFillImage = MxAssets::getOriginalImage (
-            Asset::lavaMeterFillHighRes);
-        skin.lavaMeterWellImage = MxAssets::getOriginalImage (
-            Asset::lavaMeterWellHighRes);
+        skin.lavaMeterFillImage = MxAssets::getImage (
+            Asset::lavaMeterFill, 8, 174, scaleFactor);
+        skin.lavaMeterWellImage = MxAssets::getImage (
+            Asset::lavaMeterWell, 12, 180, scaleFactor);
+        skin.lavaMeterScaleImage = MxAssets::getImage (
+            Asset::lavaMeterScaleDb, 36, 180, scaleFactor);
+        skin.lavaDisplayScreenFrameImage = MxAssets::getImage (
+            Asset::lavaDisplayScreenFrame, 340, 180, scaleFactor);
+        skin.lavaPanelCardImage = MxAssets::getImage (
+            Asset::lavaPanelCard, 240, 160, scaleFactor);
+        skin.lavaHeaderBarImage = MxAssets::getImage (
+            Asset::lavaHeaderBarBackground, 600, 44, scaleFactor);
+        skin.lavaDropdownNormalImage = MxAssets::getImage (
+            Asset::lavaDropdownNormal, 164, 30, scaleFactor);
+        skin.lavaDropdownHoverImage = MxAssets::getImage (
+            Asset::lavaDropdownHover, 164, 30, scaleFactor);
+        skin.lavaPushButtonNormalImage = MxAssets::getImage (
+            Asset::lavaPushButtonNormal, 56, 22, scaleFactor);
+        skin.lavaPushButtonHoverImage = MxAssets::getImage (
+            Asset::lavaPushButtonHover, 56, 22, scaleFactor);
+        skin.lavaPushButtonActiveImage = MxAssets::getImage (
+            Asset::lavaPushButtonActive, 56, 22, scaleFactor);
+        skin.lavaPushButtonDisabledImage = MxAssets::getImage (
+            Asset::lavaPushButtonDisabled, 56, 22, scaleFactor);
+        skin.lavaToggleOffImage = MxAssets::getImage (
+            Asset::lavaToggleOff, 38, 22, scaleFactor);
+        skin.lavaToggleOnImage = MxAssets::getImage (
+            Asset::lavaToggleOn, 38, 22, scaleFactor);
+        skin.lavaModePillInactiveImage = MxAssets::getImage (
+            Asset::lavaModePillInactive, 112, 32, scaleFactor);
+        skin.lavaModePillActiveImage = MxAssets::getImage (
+            Asset::lavaModePillActive, 112, 32, scaleFactor);
+        skin.lavaTabBarBackgroundImage = MxAssets::getImage (
+            Asset::lavaTabBarBackground, 240, 28, scaleFactor);
+        skin.lavaTabInactiveImage = MxAssets::getImage (
+            Asset::lavaTabInactive, 100, 28, scaleFactor);
+        skin.lavaTabHoverImage = MxAssets::getImage (
+            Asset::lavaTabHover, 100, 28, scaleFactor);
+        skin.lavaTabActiveImage = MxAssets::getImage (
+            Asset::lavaTabActive, 100, 28, scaleFactor);
+        skin.lavaTabDisabledImage = MxAssets::getImage (
+            Asset::lavaTabDisabled, 100, 28, scaleFactor);
     }
     skin.accentWarning = palette.accent_warning.isTransparent()
         ? MxTheme::state_warning : palette.accent_warning;

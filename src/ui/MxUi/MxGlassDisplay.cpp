@@ -72,17 +72,17 @@ void addSubtleNoise (juce::Image& image, float scale)
 
 void drawLavaCurve (juce::Graphics& graphics, juce::Rectangle<float> bounds,
                     const std::vector<float>& samples, const MxSkin& skin,
-                    float strokeWidth)
+                    float strokeWidth, float opacity)
 {
     const auto curve = makeCurvePath (bounds, samples);
     if (curve.isEmpty())
         return;
 
-    graphics.setColour (skin.lavaGlowToken.withAlpha (0.13f));
+    graphics.setColour (skin.lavaGlowToken.withAlpha (0.13f * opacity));
     graphics.strokePath (curve, juce::PathStrokeType (
         strokeWidth + 6.0f, juce::PathStrokeType::curved,
         juce::PathStrokeType::rounded));
-    graphics.setColour (skin.lavaGlowToken.withAlpha (0.26f));
+    graphics.setColour (skin.lavaGlowToken.withAlpha (0.26f * opacity));
     graphics.strokePath (curve, juce::PathStrokeType (
         strokeWidth + 2.5f, juce::PathStrokeType::curved,
         juce::PathStrokeType::rounded));
@@ -90,14 +90,18 @@ void drawLavaCurve (juce::Graphics& graphics, juce::Rectangle<float> bounds,
     const auto start = curve.getPointAlongPath (0.0f);
     const auto end = curve.getPointAlongPath (curve.getLength());
     juce::ColourGradient heat (
-        skin.lavaEmberToken, start.x, start.y,
-        skin.lavaAmberToken, end.x, end.y, false);
-    heat.addColour (0.52, skin.lavaOrangeToken);
+        skin.lavaEmberToken.withAlpha (skin.lavaEmberToken.getFloatAlpha() * opacity),
+        start.x, start.y,
+        skin.lavaAmberToken.withAlpha (skin.lavaAmberToken.getFloatAlpha() * opacity),
+        end.x, end.y, false);
+    heat.addColour (
+        0.52, skin.lavaOrangeToken.withAlpha (
+            skin.lavaOrangeToken.getFloatAlpha() * opacity));
     graphics.setGradientFill (heat);
     graphics.strokePath (curve, juce::PathStrokeType (
         strokeWidth, juce::PathStrokeType::curved,
         juce::PathStrokeType::rounded));
-    graphics.setColour (skin.lavaCoreToken.withAlpha (0.78f));
+    graphics.setColour (skin.lavaCoreToken.withAlpha (0.78f * opacity));
     graphics.strokePath (curve, juce::PathStrokeType (
         juce::jmax (0.65f, strokeWidth * 0.32f),
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -112,20 +116,79 @@ void drawLavaSpectrum (juce::Graphics& graphics, juce::Rectangle<float> bounds,
     const auto backLayerBounds = bounds.translated (0.0f, 2.0f);
     const auto backLayer = makeSpectrumFillPath (backLayerBounds, samples, 1.0f);
     juce::ColourGradient depthFill (
-        juce::Colour (0x28ff5e14), bounds.getCentreX(), bounds.getY(),
+        skin.lavaOrangeToken.withAlpha (0.16f), bounds.getCentreX(), bounds.getY(),
         juce::Colours::transparentBlack, bounds.getCentreX(), bounds.getBottom(), false);
     graphics.setGradientFill (depthFill);
     graphics.fillPath (backLayer);
 
     const auto area = makeSpectrumFillPath (bounds, samples, 1.0f);
     juce::ColourGradient fill (
-        juce::Colour (0x55ff5e14), bounds.getCentreX(), bounds.getY(),
+        skin.lavaOrangeToken.withAlpha (0.33f), bounds.getCentreX(), bounds.getY(),
         juce::Colours::transparentBlack, bounds.getCentreX(), bounds.getBottom(), false);
-    fill.addColour (0.52, juce::Colour (0x30ff5e14));
+    fill.addColour (0.52, skin.lavaOrangeToken.withAlpha (0.19f));
     graphics.setGradientFill (fill);
     graphics.fillPath (area);
 
     drawLavaCurve (graphics, bounds, samples, skin, 1.8f);
+}
+
+void drawLavaCurveDisplay (
+    juce::Graphics& graphics, juce::Rectangle<float> bounds,
+    const std::vector<float>& samples, const MxSkin& skin,
+    std::optional<juce::Point<float>> marker, float opacity)
+{
+    if (bounds.isEmpty() || samples.empty())
+        return;
+
+    juce::Graphics::ScopedSaveState saveState (graphics);
+    graphics.reduceClipRegion (bounds.toNearestInt());
+
+    for (int step = 1; step < 4; ++step)
+    {
+        const auto y = bounds.getY()
+                     + bounds.getHeight() * static_cast<float> (step) / 4.0f;
+        graphics.setColour (skin.textSecondary.withAlpha (0.10f * opacity));
+        graphics.drawHorizontalLine (juce::roundToInt (y),
+                                     bounds.getX(), bounds.getRight());
+    }
+    for (int step = 1; step < 8; ++step)
+    {
+        const auto x = bounds.getX()
+                     + bounds.getWidth() * static_cast<float> (step) / 8.0f;
+        graphics.setColour (skin.textSecondary.withAlpha (0.07f * opacity));
+        graphics.drawVerticalLine (juce::roundToInt (x),
+                                   bounds.getY(), bounds.getBottom());
+    }
+
+    const auto backLayer = makeSpectrumFillPath (
+        bounds.translated (0.0f, 2.0f), samples, 1.0f);
+    juce::ColourGradient depthFill (
+        skin.lavaEmberToken.withAlpha (0.14f * opacity),
+        bounds.getCentreX(), bounds.getY(),
+        juce::Colours::transparentBlack,
+        bounds.getCentreX(), bounds.getBottom(), false);
+    graphics.setGradientFill (depthFill);
+    graphics.fillPath (backLayer);
+
+    const auto area = makeSpectrumFillPath (bounds, samples, 1.0f);
+    juce::ColourGradient fill (
+        skin.lavaOrangeToken.withAlpha (0.25f * opacity),
+        bounds.getCentreX(), bounds.getY(),
+        juce::Colours::transparentBlack,
+        bounds.getCentreX(), bounds.getBottom(), false);
+    fill.addColour (0.52, skin.lavaEmberToken.withAlpha (0.12f * opacity));
+    graphics.setGradientFill (fill);
+    graphics.fillPath (area);
+    drawLavaCurve (graphics, bounds, samples, skin, 1.8f, opacity);
+    if (! marker || ! bounds.contains (*marker))
+        return;
+
+    graphics.setColour (skin.lavaGlowToken.withAlpha (0.16f * opacity));
+    graphics.fillEllipse (juce::Rectangle<float> (*marker, *marker).expanded (9.0f));
+    graphics.setColour (skin.lavaOrangeToken.withAlpha (0.30f * opacity));
+    graphics.fillEllipse (juce::Rectangle<float> (*marker, *marker).expanded (5.0f));
+    graphics.setColour (skin.lavaCoreToken.withAlpha (opacity));
+    graphics.fillEllipse (juce::Rectangle<float> (*marker, *marker).expanded (2.0f));
 }
 
 MxGlassDisplay::MxGlassDisplay()
@@ -214,6 +277,34 @@ void MxGlassDisplay::drawBackground (juce::Graphics& g,
 {
     if (bounds.isEmpty())
         return;
+
+    if (skin.isLava && skin.lavaDisplayScreenFrameImage.isValid())
+    {
+        drawNineSliceImage (
+            g, skin.lavaDisplayScreenFrameImage, bounds,
+            340.0f, 180.0f, { 12.0f, 12.0f, 12.0f, 12.0f });
+        const auto surfaceBounds = bounds.reduced (12.0f);
+        juce::Path surface;
+        surface.addRoundedRectangle (surfaceBounds, 5.0f);
+        juce::Graphics::ScopedSaveState saveState (g);
+        g.reduceClipRegion (surface);
+
+        constexpr float gridSpacing = 40.0f;
+        g.setColour (skin.textPrimary.withAlpha (0.05f));
+        for (int line = 1; line * gridSpacing < surfaceBounds.getWidth(); ++line)
+        {
+            const auto x = surfaceBounds.getX() + static_cast<float> (line) * gridSpacing;
+            g.drawVerticalLine (juce::roundToInt (x),
+                                surfaceBounds.getY(), surfaceBounds.getBottom());
+        }
+        for (int line = 1; line * gridSpacing < surfaceBounds.getHeight(); ++line)
+        {
+            const auto y = surfaceBounds.getY() + static_cast<float> (line) * gridSpacing;
+            g.drawHorizontalLine (juce::roundToInt (y),
+                                  surfaceBounds.getX(), surfaceBounds.getRight());
+        }
+        return;
+    }
 
     if (skin.isLava)
         drawMetalPlate (g, bounds, skin, juce::Image());

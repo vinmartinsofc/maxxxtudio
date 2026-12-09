@@ -1,4 +1,5 @@
 #include "MxButton.h"
+#include "MxComboBox.h"
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxKnobRow.h"
@@ -7,13 +8,21 @@
 #include "MxPluginShell.h"
 #include "MxSkinManager.h"
 #include "MxTabBar.h"
+#include "MxValueField.h"
 #include "Theme.h"
+#include "ChainMasterEditor.h"
+#include "ChorusMasterEditor.h"
+#include "ChorusMasterProcessor.h"
+#include "FilterMasterEditor.h"
+#include "FilterMasterProcessor.h"
+#include "NativeEffectProcessors.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -188,43 +197,15 @@ class DemoDisplay final : public juce::Component
 {
 public:
     DemoDisplay()
+        : waveformSamples (makeWaveformSamples())
     {
         display.setName ("placeholder_graph");
         display.setSkin (mx::MxSkin::current());
-        display.setContentPainter ([] (juce::Graphics& graphics,
-                                       juce::Rectangle<float> bounds)
+        display.setContentPainter ([this] (juce::Graphics& graphics,
+                                           juce::Rectangle<float> bounds)
         {
-            bounds = bounds.reduced (
-                static_cast<float> (mx::MxLayoutTokens::displayInset));
-            const auto skin = mx::MxSkin::current();
-            graphics.setColour (skin.textSecondary.withAlpha (0.25f));
-            for (int line = 1; line < 4; ++line)
-                graphics.drawHorizontalLine (
-                    juce::roundToInt (bounds.getY() + bounds.getHeight() * line / 4.0f),
-                    bounds.getX(), bounds.getRight());
-
-            juce::Path graph;
-            constexpr int samples = 100;
-            for (int sample = 0; sample <= samples; ++sample)
-            {
-                const auto proportion = static_cast<float> (sample) / samples;
-                const auto x = bounds.getX() + proportion * bounds.getWidth();
-                const auto y = bounds.getCentreY()
-                    - std::sin (proportion * juce::MathConstants<float>::twoPi)
-                        * bounds.getHeight() * 0.32f;
-                if (sample == 0)
-                    graph.startNewSubPath (x, y);
-                else
-                    graph.lineTo (x, y);
-            }
-            const auto stroke = [&] (float width, float alpha)
-            {
-                graphics.setColour (skin.accentStart.withAlpha (alpha));
-                graphics.strokePath (graph, juce::PathStrokeType (width));
-            };
-            stroke (6.0f, 0.12f);
-            stroke (3.4f, 0.24f);
-            stroke (2.0f, 0.95f);
+            mx::drawLavaSpectrum (
+                graphics, bounds, waveformSamples, display.getSkin());
         });
         addAndMakeVisible (display);
         meter.setValue (0.68f);
@@ -238,32 +219,116 @@ public:
 
     void resized() override
     {
-        display.setBounds (getLocalBounds());
-        meter.setBounds (getWidth() - mx::MxLayoutTokens::displayInset
-                             - mx::MxLayoutTokens::meterWidth,
-                         mx::MxLayoutTokens::displayInset,
-                         mx::MxLayoutTokens::meterWidth,
-                         juce::jmax (0, getHeight()
-                             - 2 * mx::MxLayoutTokens::displayInset));
+        auto displayBounds = getLocalBounds();
+        auto meterBounds = displayBounds.removeFromRight (
+            mx::MxLayoutTokens::meterWidth);
+        displayBounds.removeFromRight (mx::MxLayoutTokens::gap);
+        meterBounds = meterBounds.withY (mx::MxLayoutTokens::displayInset)
+            .withHeight (juce::jmax (
+                0, getHeight() - 2 * mx::MxLayoutTokens::displayInset));
+        display.setBounds (displayBounds);
+        meter.setBounds (meterBounds);
     }
 
 private:
+    static std::vector<float> makeWaveformSamples()
+    {
+        std::vector<float> samples;
+        samples.reserve (101);
+        for (int index = 0; index <= 100; ++index)
+        {
+            const auto proportion = static_cast<float> (index) / 100.0f;
+            samples.push_back (
+                0.5f + 0.32f * std::sin (
+                    proportion * juce::MathConstants<float>::twoPi));
+        }
+        return samples;
+    }
+
+    std::vector<float> waveformSamples;
     mx::MxGlassDisplay display;
     mx::MxMeterBar meter;
 };
+
+juce::Point<int> previewSizeForClass (int viewId, mx::MxSizeClass sizeClass)
+{
+    if (viewId == 2)
+    {
+        switch (sizeClass)
+        {
+            case mx::MxSizeClass::S:
+                return { mx::MxLayoutTokens::chainSizeSWidth,
+                         mx::MxLayoutTokens::chainSizeSHeight };
+            case mx::MxSizeClass::M:
+                return { mx::MxLayoutTokens::chainSizeMWidth,
+                         mx::MxLayoutTokens::chainSizeMHeight };
+            case mx::MxSizeClass::L:
+                return { mx::MxLayoutTokens::chainSizeLWidth,
+                         mx::MxLayoutTokens::chainSizeLHeight };
+        }
+    }
+
+    if (viewId == 3)
+    {
+        switch (sizeClass)
+        {
+            case mx::MxSizeClass::S:
+                return { mx::MxLayoutTokens::chorusSizeSWidth,
+                         mx::MxLayoutTokens::chorusSizeSHeight };
+            case mx::MxSizeClass::M:
+                return { mx::MxLayoutTokens::chorusSizeMWidth,
+                         mx::MxLayoutTokens::chorusSizeMHeight };
+            case mx::MxSizeClass::L:
+                return { mx::MxLayoutTokens::chorusSizeLWidth,
+                         mx::MxLayoutTokens::chorusSizeLHeight };
+        }
+    }
+
+    if (viewId == 4)
+    {
+        switch (sizeClass)
+        {
+            case mx::MxSizeClass::S:
+                return { mx::MxLayoutTokens::filterSizeSWidth,
+                         mx::MxLayoutTokens::filterSizeSHeight };
+            case mx::MxSizeClass::M:
+                return { mx::MxLayoutTokens::filterSizeMWidth,
+                         mx::MxLayoutTokens::filterSizeMHeight };
+            case mx::MxSizeClass::L:
+                return { mx::MxLayoutTokens::filterSizeLWidth,
+                         mx::MxLayoutTokens::filterSizeLHeight };
+        }
+    }
+
+    return mx::MxPluginShell::sizeForClass (sizeClass);
+}
 
 class MxPluginDemoEditor final : public juce::AudioProcessorEditor
 {
 public:
     MxPluginDemoEditor (MxPluginDemoProcessor& processor,
                        std::function<void (juce::Point<int>)> onSizeChanged,
-                       std::function<void (juce::Colour)> onThemeChanged)
+                       std::function<void (juce::Colour)> onThemeChanged,
+                       int initialView, mx::MxSizeClass initialSizeClass)
         : juce::AudioProcessorEditor (processor),
           shell ("MX PLUGIN SHELL", "Standard controls / three size classes"),
           controls (processor.parameters),
           onSizeChangedCallback (std::move (onSizeChanged)),
           onThemeChangedCallback (std::move (onThemeChanged))
     {
+        viewLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+        viewLabel.setFont (juce::Font (
+            juce::FontOptions (mx::MxLayoutTokens::labelFontSize)));
+        viewLabel.setJustificationType (juce::Justification::centredLeft);
+        viewSelector.addItemList ({ "SHELL", "CHAIN", "CHORUS", "FILTER" }, 1);
+        viewSelector.setSkin (mx::MxSkin::currentAppTheme());
+        viewSelector.getComboBox().onChange = [this]
+        {
+            selectView (viewSelector.getSelectedId());
+        };
+        addAndMakeVisible (viewLabel);
+        addAndMakeVisible (viewSelector);
+
         display.setSizeClass (mx::MxSizeClass::M);
         shell.setDisplay (&display);
         shell.setBody (controls);
@@ -282,16 +347,15 @@ public:
             button->setClickingTogglesState (true);
             button->setActionStyle (true);
             button->setPluginStandardStyle (true);
-            shell.addExtraAction (*button);
+            addAndMakeVisible (*button);
         }
         for (auto* button : { &darkTheme, &silverTheme })
         {
             button->setClickingTogglesState (true);
             button->setActionStyle (true);
             button->setPluginStandardStyle (true);
+            addAndMakeVisible (*button);
         }
-        shell.addExtraAction (darkTheme, 54);
-        shell.addExtraAction (silverTheme, 64);
         darkTheme.onClick = [this]
         {
             setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
@@ -301,30 +365,139 @@ public:
             setThemeVariant (theme::ThemeColors::Variant::silver);
         };
         setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+        viewLabel.setSkin (mx::MxSkin::currentAppTheme());
 
+        chainEditor.reset (chainProcessor.createEditor());
+        chorusEditor.reset (chorusProcessor.createEditor());
+        filterEditor.reset (filterProcessor.createEditor());
+        if (chainEditor != nullptr)
+        {
+            chainEditor->setResizable (false, false);
+            addChildComponent (*chainEditor);
+        }
+        if (chorusEditor != nullptr)
+        {
+            chorusEditor->setResizable (false, false);
+            addChildComponent (*chorusEditor);
+        }
+        if (filterEditor != nullptr)
+        {
+            filterEditor->setResizable (false, false);
+            addChildComponent (*filterEditor);
+        }
         addAndMakeVisible (shell);
-        setSizeClassButtons (mx::MxSizeClass::M);
-        setSize (shell.getWidth(), shell.getHeight());
+        sizeClass = initialSizeClass;
+        setSizeClassButtons (initialSizeClass);
+        viewSelector.setSelectedId (initialView, juce::dontSendNotification);
+        selectView (initialView, false);
+        updateContentSize (false);
     }
 
-    void chooseSizeClass (mx::MxSizeClass sizeClass)
+    void chooseSizeClass (mx::MxSizeClass newSizeClass)
     {
-        shell.setSizeClass (sizeClass);
-        setSizeClassButtons (sizeClass);
-        const auto dimensions = mx::MxPluginShell::sizeForClass (sizeClass);
-        controls.setSizeClass (sizeClass);
-        display.setSizeClass (sizeClass);
-        setSize (dimensions.x, dimensions.y);
-        if (onSizeChangedCallback)
-            onSizeChangedCallback (dimensions);
+        sizeClass = newSizeClass;
+        shell.setSizeClass (newSizeClass);
+        setSizeClassButtons (newSizeClass);
+        const auto dimensions = previewSizeForClass (selectedView, newSizeClass);
+        controls.setSizeClass (newSizeClass);
+        display.setSizeClass (newSizeClass);
+        if (selectedView == 2 && chainEditor != nullptr)
+            chainEditor->setSize (dimensions.x, dimensions.y);
+        if (selectedView == 3 && chorusEditor != nullptr)
+            chorusEditor->setSize (dimensions.x, dimensions.y);
+        if (selectedView == 4 && filterEditor != nullptr)
+            filterEditor->setSize (dimensions.x, dimensions.y);
+        updateContentSize();
+    }
+
+    void selectView (int viewId, bool notifyParent = true)
+    {
+        selectedView = juce::jlimit (1, 4, viewId);
+        if (selectedView == 2)
+        {
+            shell.setSizeClass (sizeClass);
+            controls.setSizeClass (sizeClass);
+            display.setSizeClass (sizeClass);
+            sizeS.setEnabled (true);
+            sizeM.setEnabled (true);
+            setSizeClassButtons (sizeClass);
+            if (chainEditor != nullptr)
+            {
+                const auto dimensions = previewSizeForClass (selectedView, sizeClass);
+                chainEditor->setSize (dimensions.x, dimensions.y);
+            }
+        }
+        else
+        {
+            sizeS.setEnabled (true);
+            sizeM.setEnabled (true);
+            const auto dimensions = previewSizeForClass (selectedView, sizeClass);
+            if (chorusEditor != nullptr)
+                if (selectedView == 3)
+                    chorusEditor->setSize (dimensions.x, dimensions.y);
+            if (filterEditor != nullptr && selectedView == 4)
+                filterEditor->setSize (dimensions.x, dimensions.y);
+        }
+
+        shell.setVisible (selectedView == 1);
+        if (chainEditor != nullptr)
+            chainEditor->setVisible (selectedView == 2);
+        if (chorusEditor != nullptr)
+            chorusEditor->setVisible (selectedView == 3);
+        if (filterEditor != nullptr)
+            filterEditor->setVisible (selectedView == 4);
+        updateContentSize (notifyParent);
     }
 
     void resized() override
     {
-        shell.setBounds (getLocalBounds());
+        auto bounds = getLocalBounds();
+        auto toolbar = bounds.removeFromTop (mx::MxLayoutTokens::headerHeight)
+                            .reduced (mx::MxLayoutTokens::outerMargin, 0);
+        viewLabel.setBounds (toolbar.removeFromLeft (
+            mx::MxLayoutTokens::demoViewLabelWidth));
+        toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
+        viewSelector.setBounds (toolbar.removeFromLeft (
+            mx::MxLayoutTokens::demoViewSelectorWidth));
+        toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
+        for (auto* button : { &sizeS, &sizeM, &sizeL })
+        {
+            button->setBounds (toolbar.removeFromLeft (
+                mx::MxLayoutTokens::demoSizeButtonWidth).withSizeKeepingCentre (
+                    mx::MxLayoutTokens::demoSizeButtonWidth,
+                    mx::MxLayoutTokens::controlHeight));
+            toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
+        }
+        darkTheme.setBounds (toolbar.removeFromLeft (
+            mx::MxLayoutTokens::demoThemeDarkButtonWidth).withSizeKeepingCentre (
+                mx::MxLayoutTokens::demoThemeDarkButtonWidth,
+                mx::MxLayoutTokens::controlHeight));
+        toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
+        silverTheme.setBounds (toolbar.removeFromLeft (
+            mx::MxLayoutTokens::demoThemeSilverButtonWidth).withSizeKeepingCentre (
+                mx::MxLayoutTokens::demoThemeSilverButtonWidth,
+                mx::MxLayoutTokens::controlHeight));
+
+        shell.setBounds (bounds);
+        if (chainEditor != nullptr)
+            chainEditor->setBounds (bounds);
+        if (chorusEditor != nullptr)
+            chorusEditor->setBounds (bounds);
+        if (filterEditor != nullptr)
+            filterEditor->setBounds (bounds);
     }
 
 private:
+    void updateContentSize (bool notifyParent = true)
+    {
+        const auto dimensions = previewSizeForClass (selectedView, sizeClass);
+        const auto windowSize = juce::Point<int> (
+            dimensions.x, dimensions.y + mx::MxLayoutTokens::headerHeight);
+        setSize (windowSize.x, windowSize.y);
+        if (notifyParent && onSizeChangedCallback)
+            onSizeChangedCallback (windowSize);
+    }
+
     void setThemeVariant (theme::ThemeColors::Variant variant)
     {
         theme::ThemeColors::setVariant (variant);
@@ -333,6 +506,7 @@ private:
                 ? mx::MxTheme::PluginVariant::silver
                 : mx::MxTheme::PluginVariant::dark);
         mx::MxSkinManager::getInstance().notifyThemeChanged();
+        viewLabel.setSkin (mx::MxSkin::currentAppTheme());
         darkTheme.setToggleState (
             variant == theme::ThemeColors::Variant::neutralStudioGraphite,
             juce::dontSendNotification);
@@ -343,11 +517,11 @@ private:
             onThemeChangedCallback (theme::ThemeColors::background());
     }
 
-    void setSizeClassButtons (mx::MxSizeClass sizeClass)
+    void setSizeClassButtons (mx::MxSizeClass newSizeClass)
     {
-        sizeS.setToggleState (sizeClass == mx::MxSizeClass::S, juce::dontSendNotification);
-        sizeM.setToggleState (sizeClass == mx::MxSizeClass::M, juce::dontSendNotification);
-        sizeL.setToggleState (sizeClass == mx::MxSizeClass::L, juce::dontSendNotification);
+        sizeS.setToggleState (newSizeClass == mx::MxSizeClass::S, juce::dontSendNotification);
+        sizeM.setToggleState (newSizeClass == mx::MxSizeClass::M, juce::dontSendNotification);
+        sizeL.setToggleState (newSizeClass == mx::MxSizeClass::L, juce::dontSendNotification);
     }
 
     mx::MxPluginShell shell;
@@ -359,6 +533,16 @@ private:
     mx::MxButton sizeS { "S" };
     mx::MxButton sizeM { "M" };
     mx::MxButton sizeL { "L" };
+    mx::MxValueField viewLabel { "VIEW" };
+    mx::MxComboBox viewSelector { "demo_view" };
+    ChainMasterProcessor chainProcessor;
+    ChorusMasterProcessor chorusProcessor;
+    FilterMasterProcessor filterProcessor;
+    std::unique_ptr<juce::AudioProcessorEditor> chainEditor;
+    std::unique_ptr<juce::AudioProcessorEditor> chorusEditor;
+    std::unique_ptr<juce::AudioProcessorEditor> filterEditor;
+    mx::MxSizeClass sizeClass = mx::MxSizeClass::M;
+    int selectedView = 1;
     std::function<void (juce::Point<int>)> onSizeChangedCallback;
     std::function<void (juce::Colour)> onThemeChangedCallback;
 };
@@ -366,7 +550,7 @@ private:
 class MainWindow final : public juce::DocumentWindow
 {
 public:
-    MainWindow()
+    MainWindow (int initialView, mx::MxSizeClass initialSizeClass)
         : juce::DocumentWindow ("Mx Plugin Shell Demo", theme::ThemeColors::background(),
                                 juce::DocumentWindow::allButtons)
     {
@@ -379,9 +563,10 @@ public:
         {
             setColour (juce::ResizableWindow::backgroundColourId, background);
             repaint();
-        }), true);
-        centreWithSize (mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::M),
-                        mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::M));
+        }, initialView, initialSizeClass), true);
+        const auto initialSize = previewSizeForClass (initialView, initialSizeClass);
+        centreWithSize (initialSize.x,
+                        initialSize.y + mx::MxLayoutTokens::headerHeight);
         setVisible (true);
     }
 
@@ -400,9 +585,17 @@ public:
     const juce::String getApplicationName() override { return "Mx Plugin Shell Demo"; }
     const juce::String getApplicationVersion() override { return "1.0"; }
 
-    void initialise (const juce::String&) override
+    void initialise (const juce::String& commandLine) override
     {
-        mainWindow = std::make_unique<MainWindow>();
+        const auto arguments = commandLine.toUpperCase();
+        const auto initialView = arguments.contains ("--VIEW=FILTER") ? 4
+            : arguments.contains ("--VIEW=CHORUS") ? 3
+            : arguments.contains ("--VIEW=CHAIN") ? 2 : 1;
+        const auto initialSizeClass = arguments.contains ("--SIZE=S")
+            ? mx::MxSizeClass::S
+            : arguments.contains ("--SIZE=L") ? mx::MxSizeClass::L
+                                               : mx::MxSizeClass::M;
+        mainWindow = std::make_unique<MainWindow> (initialView, initialSizeClass);
     }
 
     void shutdown() override { mainWindow.reset(); }

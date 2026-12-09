@@ -89,37 +89,48 @@ void MxMeter::paint (juce::Graphics& g)
     g.drawLine (bounds.getX() + 3.0f, bounds.getBottom() - 1.0f,
                 bounds.getRight() - 3.0f, bounds.getBottom() - 1.0f, 1.0f);
 
-    const auto area = bounds.reduced (4);
+    auto area = bounds.reduced (4);
     if (area.isEmpty())
         return;
 
-    g.setColour (skin.meterScale);
-    g.setFont (Fonts::label (10.0f));
-    constexpr std::array<const char*, 11> dbLabels {
-        "0", "-6", "-12", "-18", "-24", "-30",
-        "-36", "-42", "-48", "-54", "-60"
-    };
-    const auto sideLabelWidth = juce::jmin (24, juce::jmax (10, area.getWidth() / 4));
-    for (int index = 0; index < static_cast<int> (dbLabels.size()); ++index)
+    if (skin.isLava && skin.lavaMeterScaleImage.isValid())
     {
-        const auto proportion = static_cast<float> (index)
-                              / static_cast<float> (dbLabels.size() - 1);
-        const auto y = static_cast<float> (area.getY())
-                     + proportion * static_cast<float> (area.getHeight());
-        const auto labelY = juce::roundToInt (y) - 5;
-        if (mode == Mode::stereo)
+        const auto scaleWidth = juce::jmin (
+            36, juce::jmax (22, area.getWidth() * 2 / 3));
+        auto scaleBounds = area.removeFromLeft (scaleWidth);
+        g.drawImage (skin.lavaMeterScaleImage, scaleBounds.reduced (0, 4).toFloat());
+        area.removeFromLeft (2);
+    }
+    else
+    {
+        g.setColour (skin.meterScale);
+        g.setFont (Fonts::label (10.0f));
+        constexpr std::array<const char*, 11> dbLabels {
+            "0", "-6", "-12", "-18", "-24", "-30",
+            "-36", "-42", "-48", "-54", "-60"
+        };
+        const auto sideLabelWidth = juce::jmin (24, juce::jmax (10, area.getWidth() / 4));
+        for (int index = 0; index < static_cast<int> (dbLabels.size()); ++index)
         {
-            g.drawText (dbLabels[index], area.getX() + 1, labelY,
-                        sideLabelWidth, 10, juce::Justification::centredLeft);
-            g.drawText (dbLabels[index], area.getRight() - sideLabelWidth - 1, labelY,
-                        sideLabelWidth, 10, juce::Justification::centredRight);
-        }
-        else
-        {
-            g.drawText (dbLabels[index],
-                        area.getX() + 3, labelY,
-                        juce::jmax (20, area.getWidth() / 4), 10,
-                        juce::Justification::centredLeft);
+            const auto proportion = static_cast<float> (index)
+                                  / static_cast<float> (dbLabels.size() - 1);
+            const auto y = static_cast<float> (area.getY())
+                         + proportion * static_cast<float> (area.getHeight());
+            const auto labelY = juce::roundToInt (y) - 5;
+            if (mode == Mode::stereo)
+            {
+                g.drawText (dbLabels[index], area.getX() + 1, labelY,
+                            sideLabelWidth, 10, juce::Justification::centredLeft);
+                g.drawText (dbLabels[index], area.getRight() - sideLabelWidth - 1, labelY,
+                            sideLabelWidth, 10, juce::Justification::centredRight);
+            }
+            else
+            {
+                g.drawText (dbLabels[index],
+                            area.getX() + 3, labelY,
+                            juce::jmax (20, area.getWidth() / 4), 10,
+                            juce::Justification::centredLeft);
+            }
         }
     }
 
@@ -243,6 +254,20 @@ juce::Rectangle<int> MxMeter::channelBounds (bool rightChannel) const
     auto area = getLocalBounds().reduced (4);
     if (area.isEmpty())
         return {};
+
+    if (skin.isLava && skin.lavaMeterScaleImage.isValid())
+    {
+        const auto scaleWidth = juce::jmin (
+            36, juce::jmax (22, area.getWidth() * 2 / 3));
+        area.removeFromLeft (scaleWidth + 2);
+        const auto channelGap = 2;
+        const auto channelWidth = juce::jmax (
+            1, juce::jmin (5, (area.getWidth() - channelGap) / 2));
+        const auto pairWidth = channelWidth * 2 + channelGap;
+        const auto x = area.getCentreX() - pairWidth / 2
+                     + (rightChannel ? channelWidth + channelGap : 0);
+        return { x, area.getY(), channelWidth, area.getHeight() };
+    }
 
     int channelWidth = juce::jmax (1, juce::jmin (5, area.getWidth()));
     auto x = area.getCentreX() - channelWidth / 2;

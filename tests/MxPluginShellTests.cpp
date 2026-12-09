@@ -68,6 +68,17 @@ TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[m
     CHECK (shell.isFooterVisible());
     CHECK (footer.isVisible());
 
+    shell.setSizeClass (mx::MxSizeClass::L);
+    shell.setSize (900, 560);
+    shell.resized();
+    CHECK (shell.getLocalBounds().contains (shell.getBodyBounds()));
+    CHECK (shell.getDisplayBounds().getHeight()
+           == mx::MxLayoutTokens::displayHeight (mx::MxSizeClass::L));
+    CHECK (shell.getDisplayBounds().getBottom()
+           <= shell.getBodyBounds().getY() - mx::MxLayoutTokens::gap);
+    CHECK (body.getBottom() <= footer.getY() - mx::MxLayoutTokens::gap);
+    CHECK (footer.getBottom() <= shell.getHeight() - mx::MxLayoutTokens::outerMargin);
+
     shell.setSizeClass (mx::MxSizeClass::M);
     shell.setDisplayHeightOverride (160);
     CHECK (shell.getDisplayBounds().getHeight() == 160);

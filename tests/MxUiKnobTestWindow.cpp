@@ -4,6 +4,7 @@
 #include "MxCheckBox.h"
 #include "Fonts.h"
 #include "MxGlassDisplay.h"
+#include "MxLavaKnobControl.h"
 #include "MxCard.h"
 #include "MxPanel.h"
 #include "MxMeter.h"
@@ -235,80 +236,6 @@ mx::MxSkin makeTokenShowcaseSkin()
     return skin;
 }
 
-class DemoKnobCell final : public juce::Component,
-                           private juce::Slider::Listener
-{
-public:
-    DemoKnobCell (juce::AudioProcessorValueTreeState& parameters,
-                  const juce::String& parameterId, const juce::String& label,
-                  mx::MxLavaKnob::Role role, mx::MxValuePill::Unit unit,
-                  double minimum, double maximum)
-        : knob (parameters, parameterId, label, role),
-          valuePill (unit),
-          roleSize (role),
-          minimumValue (minimum),
-          maximumValue (maximum)
-    {
-        addAndMakeVisible (knob);
-        addAndMakeVisible (valuePill);
-        knob.getSlider().addListener (this);
-        updatePill();
-    }
-
-    ~DemoKnobCell() override
-    {
-        knob.getSlider().removeListener (this);
-    }
-
-    void setSkin (mx::MxSkin skin)
-    {
-        knob.setSkin (skin);
-        valuePill.setSkin (std::move (skin));
-        repaint();
-    }
-
-    void resized() override
-    {
-        const auto knobHeight = knob.getPreferredHeight();
-        knob.setBounds (0, 0, getWidth(), knobHeight);
-
-        const auto capDiameter = static_cast<float> (
-            mx::MxLavaKnob::diameterFor (roleSize))
-            * mx::MxSkin::lavaKnobCapDiameterRatio;
-        const auto pillWidth = mx::MxValuePill::preferredWidth (capDiameter);
-        const auto pillHeight = mx::MxValuePill::preferredHeight (capDiameter);
-        valuePill.setBounds ((getWidth() - pillWidth) / 2,
-                             knobHeight + 3, pillWidth, pillHeight);
-    }
-
-    int getPreferredHeight() const noexcept
-    {
-        const auto capDiameter = static_cast<float> (
-            mx::MxLavaKnob::diameterFor (roleSize))
-            * mx::MxSkin::lavaKnobCapDiameterRatio;
-        return knob.getPreferredHeight() + 3
-             + mx::MxValuePill::preferredHeight (capDiameter);
-    }
-
-private:
-    void sliderValueChanged (juce::Slider*) override
-    {
-        updatePill();
-    }
-
-    void updatePill()
-    {
-        const auto proportion = knob.getSlider().getValue();
-        valuePill.setValue (minimumValue + proportion * (maximumValue - minimumValue));
-    }
-
-    mx::MxLavaKnob knob;
-    mx::MxValuePill valuePill;
-    mx::MxLavaKnob::Role roleSize;
-    double minimumValue;
-    double maximumValue;
-};
-
 class DemoModePills final : public juce::Component
 {
 public:
@@ -394,7 +321,7 @@ public:
         auto area = getLocalBounds();
         auto modeBounds = area.removeFromBottom (30);
         area.removeFromBottom (6);
-        auto meterBounds = area.removeFromRight (50).reduced (0, 2);
+        auto meterBounds = area.removeFromRight (60).reduced (0, 2);
         area.removeFromRight (8);
         display.setBounds (area);
         meter.setBounds (meterBounds);
@@ -501,10 +428,10 @@ public:
     KnobShowcase()
         : showcaseSkin (makeTokenShowcaseSkin()),
           heroAlpha (processor.parameters, "hero_alpha", "MACRO ONE",
-                     mx::MxLavaKnob::Role::Hero, mx::MxValuePill::Unit::percent,
+                     mx::MxPluginKnobSize::Hero, mx::MxValuePill::Unit::percent,
                      0.0, 100.0),
           heroBeta (processor.parameters, "hero_beta", "MACRO TWO",
-                    mx::MxLavaKnob::Role::Hero, mx::MxValuePill::Unit::decibels,
+                    mx::MxPluginKnobSize::Hero, mx::MxValuePill::Unit::decibels,
                     -18.0, 18.0),
           displayStack()
     {
@@ -536,9 +463,9 @@ public:
         {
             bottomCards[index] = std::make_unique<mx::MxCard> (cardTitles[index]);
             bottomCards[index]->setSkin (showcaseSkin);
-            bottomKnobs[index] = std::make_unique<DemoKnobCell> (
+            bottomKnobs[index] = std::make_unique<mx::MxLavaKnobControl> (
                 processor.parameters, parameterIds[index], knobLabels[index],
-                mx::MxLavaKnob::Role::Standard, units[index],
+                mx::MxPluginKnobSize::Main, units[index],
                 minima[index], maxima[index]);
             bottomKnobs[index]->setSkin (showcaseSkin);
             bottomCards[index]->addAndMakeVisible (*bottomKnobs[index]);
@@ -863,11 +790,11 @@ private:
 
     MxUiDemoProcessor processor;
     mx::MxSkin showcaseSkin;
-    DemoKnobCell heroAlpha;
-    DemoKnobCell heroBeta;
+    mx::MxLavaKnobControl heroAlpha;
+    mx::MxLavaKnobControl heroBeta;
     DemoDisplayStack displayStack;
     std::array<std::unique_ptr<mx::MxCard>, 4> bottomCards;
-    std::array<std::unique_ptr<DemoKnobCell>, 4> bottomKnobs;
+    std::array<std::unique_ptr<mx::MxLavaKnobControl>, 4> bottomKnobs;
 #if MX_SHOW_SILVER_DEMO
     mx::MxButton silverToggle { "SILVER PREVIEW" };
 #endif

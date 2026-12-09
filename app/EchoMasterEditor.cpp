@@ -144,6 +144,7 @@ public:
         label.setJustificationType (juce::Justification::centredLeft);
 
         value.setName ("tempo_bpm_value");
+        value.setTextRole (mx::MxValueField::TextRole::Value);
         value.setTooltip ("Tempo in BPM");
         value.setEditable (true, true, false);
         value.setHideTextWhileEditing (true);

@@ -3,19 +3,61 @@
 #include "ChorusMasterProcessor.h"
 #include "MxComboBox.h"
 #include "MxGlassDisplay.h"
-#include "MxKnob.h"
 #include "MxLayoutTokens.h"
+#include "MxLavaKnobControl.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace
 {
+int displayHeightFor (mx::MxSizeClass sizeClass)
+{
+    switch (sizeClass)
+    {
+        case mx::MxSizeClass::S: return mx::MxLayoutTokens::chorusCompactDisplayHeight;
+        case mx::MxSizeClass::M: return mx::MxLayoutTokens::chorusMediumDisplayHeight;
+        case mx::MxSizeClass::L: return mx::MxLayoutTokens::chorusLargeDisplayHeight;
+    }
+
+    return mx::MxLayoutTokens::chorusMediumDisplayHeight;
+}
+
+juce::Point<int> sizeForClass (mx::MxSizeClass sizeClass)
+{
+    switch (sizeClass)
+    {
+        case mx::MxSizeClass::S:
+            return { mx::MxLayoutTokens::chorusSizeSWidth,
+                     mx::MxLayoutTokens::chorusSizeSHeight };
+        case mx::MxSizeClass::M:
+            return { mx::MxLayoutTokens::chorusSizeMWidth,
+                     mx::MxLayoutTokens::chorusSizeMHeight };
+        case mx::MxSizeClass::L:
+            return { mx::MxLayoutTokens::chorusSizeLWidth,
+                     mx::MxLayoutTokens::chorusSizeLHeight };
+    }
+
+    return { mx::MxLayoutTokens::chorusSizeMWidth,
+             mx::MxLayoutTokens::chorusSizeMHeight };
+}
+
+mx::MxSizeClass sizeClassForWidth (int width)
+{
+    if (width < mx::MxLayoutTokens::chorusSizeMWidth)
+        return mx::MxSizeClass::S;
+    if (width < mx::MxLayoutTokens::chorusSizeLWidth)
+        return mx::MxSizeClass::M;
+    return mx::MxSizeClass::L;
+}
+
 class LabeledCombo final : public juce::Component
 {
 public:
@@ -42,8 +84,8 @@ public:
     void resized() override
     {
         auto area = getLocalBounds();
-        label.setBounds (area.removeFromTop (16));
-        area.removeFromTop (3);
+        label.setBounds (area.removeFromTop (mx::MxLayoutTokens::controlLabelHeight));
+        area.removeFromTop (mx::MxLayoutTokens::gap / 2);
         combo.setBounds (area.removeFromTop (mx::MxLayoutTokens::controlHeight));
     }
 
@@ -58,18 +100,18 @@ class ChorusMasterEditor::ChorusMasterControls final : public juce::Component
 public:
     explicit ChorusMasterControls (ChorusMasterProcessor& source)
         : processor (source),
-          rate (source.getParameters(), "rate", "RATE", mx::KnobSize::M,
-                mx::ValueFormat::hertz),
-          depth (source.getParameters(), "depth", "DEPTH", mx::KnobSize::M,
-                 mx::ValueFormat::percent),
-          delay (source.getParameters(), "delay", "DELAY", mx::KnobSize::M,
-                 mx::ValueFormat::milliseconds),
-          width (source.getParameters(), "width", "WIDTH", mx::KnobSize::M,
-                 mx::ValueFormat::percent),
-          feedback (source.getParameters(), "feedback", "FEEDBACK", mx::KnobSize::M,
-                    mx::ValueFormat::percent),
-          mix (source.getParameters(), "mix", "MIX", mx::KnobSize::M,
-               mx::ValueFormat::percent),
+          rate (source.getParameters(), "rate", "RATE", mx::MxPluginKnobSize::Main,
+                mx::MxValuePill::Unit::hertz, 0.05, 8.0),
+          depth (source.getParameters(), "depth", "DEPTH", mx::MxPluginKnobSize::Main,
+                 mx::MxValuePill::Unit::percent, 0.0, 100.0),
+          delay (source.getParameters(), "delay", "DELAY", mx::MxPluginKnobSize::Main,
+                 mx::MxValuePill::Unit::milliseconds, 4.0, 30.0),
+          width (source.getParameters(), "width", "WIDTH", mx::MxPluginKnobSize::Main,
+                 mx::MxValuePill::Unit::percent, 0.0, 100.0),
+          feedback (source.getParameters(), "feedback", "FEEDBACK",
+                    mx::MxPluginKnobSize::Main, mx::MxValuePill::Unit::percent, 0.0, 60.0),
+          mix (source.getParameters(), "mix", "MIX", mx::MxPluginKnobSize::Main,
+               mx::MxValuePill::Unit::percent, 0.0, 100.0),
           mode (source.getParameters(), "mode", "CHARACTER",
                 juce::StringArray { "Classic", "Ensemble", "Vibrato" }),
           rateMode (source.getParameters(), "rate_mode", "RATE MODE",
@@ -80,7 +122,7 @@ public:
     {
         setName ("chorus_master_controls");
         display.setName ("chorus_motion_display");
-        display.setSkin (mx::MxSkin::currentAppTheme());
+        display.setSkin (mx::MxSkin::current());
         display.setContentPainter ([this] (juce::Graphics& graphics,
                                             juce::Rectangle<float> bounds)
         {
@@ -88,11 +130,13 @@ public:
         });
         for (auto* knob : { &rate, &depth, &delay, &width, &feedback, &mix })
             addAndMakeVisible (*knob);
+        for (auto* knob : { &depth, &width, &feedback, &mix })
+            knob->getKnob().setOriginMarkerVisible (true);
         for (auto* control : { &mode, &rateMode, &division })
             addAndMakeVisible (*control);
         addAndMakeVisible (bypass);
         addAndMakeVisible (display);
-        applySkin (mx::MxSkin::currentAppTheme());
+        applySkin (mx::MxSkin::current());
     }
 
     ~ChorusMasterControls() override
@@ -114,59 +158,78 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (mx::MxLayoutTokens::outerMargin);
-        auto selectors = area.removeFromTop (49);
-        const int selectorWidth = (selectors.getWidth() - 3 * 10 - 100) / 3;
-        mode.setBounds (selectors.removeFromLeft (selectorWidth));
-        selectors.removeFromLeft (10);
-        rateMode.setBounds (selectors.removeFromLeft (selectorWidth));
-        selectors.removeFromLeft (10);
-        division.setBounds (selectors.removeFromLeft (selectorWidth));
-        bypass.setBounds (selectors.removeFromRight (100).withSizeKeepingCentre (
-            100, mx::MxLayoutTokens::controlHeight));
+        auto area = getLocalBounds().reduced (
+            mx::MxLayoutTokens::chorusControlInsetX,
+            mx::MxLayoutTokens::outerMargin);
+        const auto selectorHeight = mx::MxLayoutTokens::controlLabelHeight
+                                  + mx::MxLayoutTokens::gap / 2
+                                  + mx::MxLayoutTokens::controlHeight;
+        const auto knobHeight = rate.getPreferredHeight();
+        const auto contentHeight = selectorHeight + mx::MxLayoutTokens::gap + knobHeight;
+        area.removeFromTop (juce::jmax (0, (area.getHeight() - contentHeight) / 2));
 
-        area.removeFromTop (6);
-        const int knobWidth = area.getWidth() / 6;
-        mx::MxKnob* knobs[] { &rate, &depth, &delay, &width, &feedback, &mix };
-        for (int index = 0; index < 6; ++index)
-            knobs[index]->setBounds (area.removeFromLeft (knobWidth));
+        auto selectors = area.removeFromTop (selectorHeight);
+        const auto comboWidth = (selectors.getWidth()
+                                 - 3 * mx::MxLayoutTokens::gap
+                                 - mx::MxLayoutTokens::chorusBypassToggleWidth) / 3;
+        mode.setBounds (selectors.removeFromLeft (comboWidth));
+        selectors.removeFromLeft (mx::MxLayoutTokens::gap);
+        rateMode.setBounds (selectors.removeFromLeft (comboWidth));
+        selectors.removeFromLeft (mx::MxLayoutTokens::gap);
+        division.setBounds (selectors.removeFromLeft (comboWidth));
+        selectors.removeFromLeft (mx::MxLayoutTokens::gap);
+        bypass.setBounds (selectors.removeFromRight (
+            mx::MxLayoutTokens::chorusBypassToggleWidth).withSizeKeepingCentre (
+                mx::MxLayoutTokens::chorusBypassToggleWidth,
+                mx::MxLayoutTokens::controlHeight));
+
+        area.removeFromTop (mx::MxLayoutTokens::gap);
+        auto knobRow = area.removeFromTop (knobHeight);
+        const auto knobWidth = knobRow.getWidth() / 6;
+        std::array<mx::MxLavaKnobControl*, 6> knobs {
+            &rate, &depth, &delay, &width, &feedback, &mix
+        };
+        for (auto* knob : knobs)
+            knob->setBounds (knobRow.removeFromLeft (knobWidth));
     }
 
 private:
     void paintMotion (juce::Graphics& graphics, juce::Rectangle<float> bounds)
     {
-        const auto skin = display.getSkin();
-        const auto plot = bounds.reduced (12.0f, 10.0f);
+        const auto& skin = display.getSkin();
+        const auto plot = bounds.reduced (
+            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetX),
+            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetY));
         const auto phase = processor.phase();
-        graphics.setColour (skin.textSecondary.withAlpha (0.12f));
-        graphics.drawHorizontalLine (static_cast<int> (plot.getCentreY()),
-                                     plot.getX(), plot.getRight());
+        constexpr int sampleCount = mx::MxLayoutTokens::chorusWaveSampleCount;
+        std::vector<float> primary;
+        std::vector<float> secondary;
+        primary.reserve (sampleCount + 1);
+        secondary.reserve (sampleCount + 1);
 
-        for (int channel = 0; channel < 2; ++channel)
+        for (int sample = 0; sample <= sampleCount; ++sample)
         {
-            juce::Path wave;
-            for (int point = 0; point <= 160; ++point)
-            {
-                const auto x = static_cast<float> (point) / 160.0f;
-                const auto angle = 2.0f * 3.14159265358979323846f
-                    * (x + phase + (channel == 1 ? 0.25f : 0.0f));
-                const auto y = plot.getCentreY() - std::sin (angle) * plot.getHeight() * 0.34f;
-                if (point == 0)
-                    wave.startNewSubPath (plot.getX() + x * plot.getWidth(), y);
-                else
-                    wave.lineTo (plot.getX() + x * plot.getWidth(), y);
-            }
-            graphics.setColour (channel == 0 ? skin.accent.withAlpha (0.72f)
-                                              : skin.accentGradientEnd.withAlpha (0.72f));
-            graphics.strokePath (wave, juce::PathStrokeType (
-                1.6f, juce::PathStrokeType::curved,
-                juce::PathStrokeType::rounded));
+            const auto proportion = static_cast<float> (sample) / sampleCount;
+            const auto mainAngle = 2.0f * juce::MathConstants<float>::pi
+                                 * (proportion + phase);
+            const auto secondaryAngle = 2.0f * juce::MathConstants<float>::pi
+                                      * (proportion + phase
+                                         + mx::MxLayoutTokens::chorusSecondaryWavePhase);
+            primary.push_back (0.5f + std::sin (mainAngle)
+                              * mx::MxLayoutTokens::chorusPrimaryWaveAmplitude);
+            secondary.push_back (0.5f + std::sin (secondaryAngle)
+                                 * mx::MxLayoutTokens::chorusSecondaryWaveAmplitude);
         }
+
+        mx::drawLavaCurveDisplay (
+            graphics, plot, secondary, skin, std::nullopt,
+            mx::MxLayoutTokens::chorusSecondaryWaveOpacity);
+        mx::drawLavaCurveDisplay (graphics, plot, primary, skin);
     }
 
     ChorusMasterProcessor& processor;
     mx::MxGlassDisplay display;
-    mx::MxKnob rate, depth, delay, width, feedback, mix;
+    mx::MxLavaKnobControl rate, depth, delay, width, feedback, mix;
     LabeledCombo mode, rateMode, division;
     mx::MxToggle bypass;
 };
@@ -176,16 +239,21 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
       processor (effect),
       controls (std::make_unique<ChorusMasterControls> (effect)),
       shell (std::make_unique<mx::MxPluginShell> (
-          "CHORUS MASTER", "STEREO MODULATION", mx::MxSizeClass::L))
+          "CHORUS MASTER", "STEREO MODULATION", mx::MxSizeClass::M))
 {
-    shell->setSkin (mx::MxSkin::currentAppTheme());
+    shell->setSkin (mx::MxSkin::current());
     shell->setDisplay (&controls->motionDisplay());
     shell->setBody (*controls);
-    shell->setDisplayHeightOverride (154);
+    shell->setDisplayHeightOverride (displayHeightFor (mx::MxSizeClass::M));
+    shell->setPresetNames (juce::StringArray { "Init" });
+    shell->setSelectedPresetId (1, juce::dontSendNotification);
     addAndMakeVisible (*shell);
     setResizable (true, true);
-    setResizeLimits (720, 440, 1200, 720);
-    setSize (840, 480);
+    const auto minimumSize = sizeForClass (mx::MxSizeClass::S);
+    const auto defaultSize = sizeForClass (mx::MxSizeClass::M);
+    const auto maximumSize = sizeForClass (mx::MxSizeClass::L);
+    setResizeLimits (minimumSize.x, minimumSize.y, maximumSize.x, maximumSize.y);
+    setSize (defaultSize.x, defaultSize.y);
     startTimerHz (30);
 }
 
@@ -196,6 +264,12 @@ ChorusMasterEditor::~ChorusMasterEditor()
 
 void ChorusMasterEditor::resized()
 {
+    const auto newSizeClass = sizeClassForWidth (getWidth());
+    if (shell->getSizeClass() != newSizeClass)
+    {
+        shell->setSizeClass (newSizeClass);
+        shell->setDisplayHeightOverride (displayHeightFor (newSizeClass));
+    }
     shell->setBounds (getLocalBounds());
 }
 

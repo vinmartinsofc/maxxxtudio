@@ -65,6 +65,7 @@ public:
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
     void setValueFieldVisible (bool);
+    void setOriginMarkerVisible (bool);
     void setModulationRange (float lowerProportion, float upperProportion);
     void setParameterAttachment (juce::AudioProcessorValueTreeState&,
                                  const juce::String& parameterId);
@@ -102,6 +103,7 @@ private:
     juce::String attachedParameterId;
     std::function<juce::String()> valueTextOverride;
     bool labelBelowKnob = false;
+    bool originMarkerVisible = false;
     MxSkin skin;
     RotaryLookAndFeel rotaryLookAndFeel;
     juce::Slider slider;
@@ -121,6 +123,9 @@ public:
 
     MxLavaKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
                 const juce::String& label, Role, ValueFormat = ValueFormat::number);
+    MxLavaKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
+                const juce::String& label, MxPluginKnobSize,
+                ValueFormat = ValueFormat::number);
 
     static constexpr int diameterFor (Role role) noexcept
     {
@@ -132,6 +137,11 @@ public:
         }
 
         return 72;
+    }
+
+    static constexpr int diameterFor (MxPluginKnobSize size) noexcept
+    {
+        return MxLayoutTokens::knobDiameter (size);
     }
 };
 }

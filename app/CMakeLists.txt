@@ -85,6 +85,83 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/surfaces/panel_card_9slice_2x.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters/meter_fill_lava_2x.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters/meter_well_bg_2x.png")
+list(APPEND MAXXXTUDIO_UI_ASSET_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_normal.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_normal_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_hover.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_hover_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_normal.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_normal_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_hover.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_hover_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_active.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_active_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_disabled.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/buttons/push_btn_small_disabled_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/pill_toggle_off.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/pill_toggle_off_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/pill_toggle_on.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/pill_toggle_on_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/mode_pill_inactive.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/mode_pill_inactive_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/mode_pill_active.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/toggles/mode_pill_active_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_bar_bg.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_bar_bg_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_inactive.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_inactive_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_hover.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_hover_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_active.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_active_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_disabled.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/tabs/tab_item_disabled_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/meter_scale_db.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/meter_scale_db_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/display_screen_frame.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/display_screen_frame_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/surfaces/header_bar_bg.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/surfaces/header_bar_bg_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/meter_well_bg.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters_displays/meter_fill_lava.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_prev_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_prev_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_next_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_next_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_link_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_link_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_settings_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_settings_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_select_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_select_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_magnet_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_magnet_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_point_to_point_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_point_to_point_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_linear_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_linear_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_smooth_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_smooth_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_scurve_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_curve_scurve_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_grid_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_grid_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_undo_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_undo_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_redo_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_redo_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_trash_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_trash_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_power_20.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_power_24.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_eq_bell.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_eq_highshelf.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_eq_lowshelf.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_lfo_saw.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_lfo_sine.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_lfo_square.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_lfo_triangle.svg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/icons/icon_stereo_width.svg")
 juce_add_binary_data(MxUiAssets
     NAMESPACE MxUiBinaryData
     HEADER_NAME MxUiBinaryData.h
@@ -98,6 +175,7 @@ add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxComboBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGlassDisplay.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnob.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLavaKnobControl.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnobRow.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLookAndFeel.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeterBar.cpp"
@@ -139,6 +217,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
     ChainMasterProcessor.cpp
+    ChainMasterEditor.cpp
     ChorusMasterProcessor.cpp
     ChorusMasterEditor.cpp
     DelayMasterEditor.cpp
@@ -357,6 +436,7 @@ if(ROLL_BUILD_TESTS)
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
         ChainMasterProcessor.cpp
+        ChainMasterEditor.cpp
         ChorusMasterProcessor.cpp
         ChorusMasterEditor.cpp
         DelayMasterEditor.cpp
@@ -437,7 +517,15 @@ if(ROLL_BUILD_TESTS)
         PRODUCT_NAME "Mx Plugin Shell Demo"
         COMPANY_NAME "rjc"
         VERSION ${PROJECT_VERSION})
-    target_sources(MxPluginDemoWindow PRIVATE ../tests/MxPluginDemoWindow.cpp)
+    target_sources(MxPluginDemoWindow PRIVATE
+        ../tests/MxPluginDemoWindow.cpp
+        ChainMasterProcessor.cpp
+        ChainMasterEditor.cpp
+        ChorusMasterProcessor.cpp
+        ChorusMasterEditor.cpp
+        FilterMasterProcessor.cpp
+        FilterMasterEditor.cpp)
+    target_include_directories(MxPluginDemoWindow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(MxPluginDemoWindow PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)
@@ -446,6 +534,7 @@ if(ROLL_BUILD_TESTS)
             MxUi
             juce::juce_audio_utils
             juce::juce_audio_processors
+            juce::juce_dsp
             juce::juce_gui_basics
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)

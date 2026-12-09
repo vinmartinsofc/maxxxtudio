@@ -22,6 +22,8 @@ public:
     std::function<void (int)> onTabChanged;
 
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
@@ -30,5 +32,6 @@ private:
     juce::StringArray tabs;
     MxSkin skin;
     int selectedIndex = 0;
+    int hoveredIndex = -1;
 };
 }

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <juce_graphics/juce_graphics.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <memory>
 
 namespace mx
 {
@@ -35,7 +36,72 @@ enum class Asset
     lavaPanelCard,
     lavaPanelCardHighRes,
     lavaMeterFillHighRes,
-    lavaMeterWellHighRes
+    lavaMeterWellHighRes,
+    lavaMeterFill,
+    lavaMeterWell,
+    lavaDropdownNormal,
+    lavaDropdownNormalHighRes,
+    lavaDropdownHover,
+    lavaDropdownHoverHighRes,
+    lavaPushButtonNormal,
+    lavaPushButtonNormalHighRes,
+    lavaPushButtonHover,
+    lavaPushButtonHoverHighRes,
+    lavaPushButtonActive,
+    lavaPushButtonActiveHighRes,
+    lavaPushButtonDisabled,
+    lavaPushButtonDisabledHighRes,
+    lavaToggleOff,
+    lavaToggleOffHighRes,
+    lavaToggleOn,
+    lavaToggleOnHighRes,
+    lavaModePillInactive,
+    lavaModePillInactiveHighRes,
+    lavaModePillActive,
+    lavaModePillActiveHighRes,
+    lavaTabBarBackground,
+    lavaTabBarBackgroundHighRes,
+    lavaTabInactive,
+    lavaTabInactiveHighRes,
+    lavaTabHover,
+    lavaTabHoverHighRes,
+    lavaTabActive,
+    lavaTabActiveHighRes,
+    lavaTabDisabled,
+    lavaTabDisabledHighRes,
+    lavaMeterScaleDb,
+    lavaMeterScaleDbHighRes,
+    lavaDisplayScreenFrame,
+    lavaDisplayScreenFrameHighRes,
+    lavaHeaderBarBackground,
+    lavaHeaderBarBackgroundHighRes
+};
+
+enum class MxSvgIcon
+{
+    previous,
+    next,
+    link,
+    settings,
+    select,
+    magnet,
+    pointToPoint,
+    curveLinear,
+    curveSmooth,
+    curveSCurve,
+    grid,
+    undo,
+    redo,
+    trash,
+    power,
+    eqBell,
+    eqHighShelf,
+    eqLowShelf,
+    lfoSaw,
+    lfoSine,
+    lfoSquare,
+    lfoTriangle,
+    stereoWidth
 };
 
 class MxAssets final
@@ -44,6 +110,8 @@ public:
     static juce::Image getOriginalImage (Asset asset);
     static juce::Image getImage (Asset asset, int width, int height,
                                  float scaleFactor = 1.0f);
+    static std::unique_ptr<juce::Drawable> createSvgIcon (
+        MxSvgIcon icon, juce::Colour colour, int size = 24);
     static void clearCache();
 };
 }
