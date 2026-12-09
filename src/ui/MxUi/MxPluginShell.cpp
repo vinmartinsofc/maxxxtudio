@@ -82,6 +82,17 @@ public:
         resized();
     }
 
+    void setResetControlVisible (bool shouldBeVisible)
+    {
+        resetControlVisible = shouldBeVisible;
+        resized();
+    }
+
+    bool isResetControlVisible() const noexcept
+    {
+        return resetControlVisible;
+    }
+
     bool arePresetControlsVisible() const noexcept
     {
         return presetControlsVisible;
@@ -218,7 +229,7 @@ public:
         };
 
         auto showPresets = presetControlsVisible;
-        auto showReset = true;
+        auto showReset = resetControlVisible;
         auto visibleActionCount = actionWidths.size();
         auto identityWidth = widthFor (
             showPresets, visibleActionCount, showReset);
@@ -360,6 +371,7 @@ private:
     juce::Array<int> actionWidths;
     MxSkin skin;
     bool presetControlsVisible = true;
+    bool resetControlVisible = true;
 };
 
 MxPluginShell::MxPluginShell (juce::String title, juce::String subtitle,
@@ -441,6 +453,16 @@ void MxPluginShell::setPresetControlsVisible (bool shouldBeVisible)
 bool MxPluginShell::arePresetControlsVisible() const noexcept
 {
     return header->arePresetControlsVisible();
+}
+
+void MxPluginShell::setResetControlVisible (bool shouldBeVisible)
+{
+    header->setResetControlVisible (shouldBeVisible);
+}
+
+bool MxPluginShell::isResetControlVisible() const noexcept
+{
+    return header->isResetControlVisible();
 }
 
 juce::Point<int> MxPluginShell::sizeForClass (MxSizeClass sizeClass) noexcept

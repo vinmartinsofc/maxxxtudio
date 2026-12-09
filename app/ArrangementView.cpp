@@ -2846,6 +2846,8 @@ public:
     {
         const bool ctrl = k.getModifiers().isCtrlDown() || k.getModifiers().isCommandDown();
         const auto key = juce::CharacterFunctions::toUpperCase (static_cast<juce::juce_wchar> (k.getKeyCode()));
+        const bool computerMidiKeyboardEnabled = owner.computerMidiKeyboardEnabledProvider
+            && owner.computerMidiKeyboardEnabledProvider();
         auto* t = project.selectedTrack();
         const auto modifiers = k.getModifiers();
         const bool shift = modifiers.isShiftDown();
@@ -2891,8 +2893,7 @@ public:
             return true;
         }
 
-        if ((! owner.computerMidiKeyboardEnabledProvider
-             || ! owner.computerMidiKeyboardEnabledProvider())
+        if (! computerMidiKeyboardEnabled
             && ! ctrl && ! k.getModifiers().isAltDown() && ! k.getModifiers().isShiftDown()
             && key == 'A')
         {
@@ -2928,7 +2929,7 @@ public:
                           icons::Icon::Pointer, false, 700);
             return true;
         }
-        if (! ctrl && ! shift && ! alt && key == 'Z')
+        if (! computerMidiKeyboardEnabled && ! ctrl && ! shift && ! alt && key == 'Z')
         {
             if (hasRangeSelection)
                 owner.zoomToTimeSelection (std::min (rangeStartBeat, rangeEndBeat),
@@ -2937,12 +2938,12 @@ public:
                 owner.zoomToProject();
             return true;
         }
-        if (! ctrl && ! shift && ! alt && key == 'X')
+        if (! computerMidiKeyboardEnabled && ! ctrl && ! shift && ! alt && key == 'X')
         {
             owner.undoZoom();
             return true;
         }
-        if (! ctrl && ! shift && ! alt && key == 'W')
+        if (! computerMidiKeyboardEnabled && ! ctrl && ! shift && ! alt && key == 'W')
         {
             owner.zoomToProject();
             return true;

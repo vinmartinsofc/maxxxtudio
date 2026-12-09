@@ -86,6 +86,21 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters/meter_fill_lava_2x.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/meters/meter_well_bg_2x.png")
 list(APPEND MAXXXTUDIO_UI_ASSET_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_empty.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_empty_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_loaded.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_loaded_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_hover.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_hover_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_selected.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_selected_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_pressed.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_pressed_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_selected_rim_mask.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_selected_rim_mask_2x.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_led_mask.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/pads/pad_led_mask_2x.png")
+list(APPEND MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_normal.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_normal_2x.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/lava/dropdowns/dropdown_bg_hover.png"

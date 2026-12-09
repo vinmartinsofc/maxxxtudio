@@ -12,16 +12,29 @@ MxToggle::MxToggle (juce::AudioProcessorValueTreeState& state,
     : label (toggleLabel),
       skin (MxSkin::current())
 {
-    button.setName (parameterId);
+    initialise (parameterId);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        state, parameterId, button);
+    MxSkinManager::getInstance().addChangeListener (this);
+}
+
+MxToggle::MxToggle (const juce::String& toggleLabel)
+    : label (toggleLabel),
+      skin (MxSkin::current())
+{
+    initialise (toggleLabel);
+    MxSkinManager::getInstance().addChangeListener (this);
+}
+
+void MxToggle::initialise (const juce::String& toggleName)
+{
+    setName (toggleName);
+    button.setName (toggleName);
     button.setButtonText ({});
     button.setLookAndFeel (&lookAndFeel);
     button.setClickingTogglesState (true);
     button.addListener (this);
     addAndMakeVisible (button);
-
-    attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        state, parameterId, button);
-    MxSkinManager::getInstance().addChangeListener (this);
 }
 
 MxToggle::~MxToggle()
@@ -45,6 +58,8 @@ void MxToggle::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void MxToggle::buttonClicked (juce::Button*)
 {
+    if (onStateChange)
+        onStateChange (button.getToggleState());
     repaint();
 }
 
@@ -56,6 +71,22 @@ void MxToggle::buttonStateChanged (juce::Button*)
 void MxToggle::setTooltip (const juce::String& tooltip)
 {
     button.setTooltip (tooltip);
+}
+
+void MxToggle::setToggleState (bool shouldBeOn, juce::NotificationType notification)
+{
+    button.setToggleState (shouldBeOn, notification);
+}
+
+bool MxToggle::getToggleState() const noexcept
+{
+    return button.getToggleState();
+}
+
+void MxToggle::setToggleEnabled (bool shouldBeEnabled)
+{
+    setEnabled (shouldBeEnabled);
+    button.setEnabled (shouldBeEnabled);
 }
 
 void MxToggle::setPairLeftAligned (bool shouldAlignLeft)
@@ -193,7 +224,8 @@ juce::Rectangle<float> MxToggle::getTrackBounds() const
     const auto switchWidth = skin.isLava ? 38 : 30;
     constexpr int labelGap = 8;
     const auto pairWidth = switchWidth + labelGap + textWidth;
-    const auto pairX = pairLeftAligned ? 0
+    constexpr int pairLeftInset = 3;
+    const auto pairX = pairLeftAligned ? pairLeftInset
                                        : juce::jmax (0, (getWidth() - pairWidth) / 2);
     const auto switchHeight = skin.isLava ? 22.0f : 16.0f;
     const auto centreY = static_cast<float> (getHeight()) * 0.5f;

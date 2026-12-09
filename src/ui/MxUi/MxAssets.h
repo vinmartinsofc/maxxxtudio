@@ -74,7 +74,21 @@ enum class Asset
     lavaDisplayScreenFrame,
     lavaDisplayScreenFrameHighRes,
     lavaHeaderBarBackground,
-    lavaHeaderBarBackgroundHighRes
+    lavaHeaderBarBackgroundHighRes,
+    lavaPadEmpty,
+    lavaPadEmptyHighRes,
+    lavaPadLoaded,
+    lavaPadLoadedHighRes,
+    lavaPadHover,
+    lavaPadHoverHighRes,
+    lavaPadSelected,
+    lavaPadSelectedHighRes,
+    lavaPadPressed,
+    lavaPadPressedHighRes,
+    lavaPadSelectedRimMask,
+    lavaPadSelectedRimMaskHighRes,
+    lavaPadLedMask,
+    lavaPadLedMaskHighRes
 };
 
 enum class MxSvgIcon

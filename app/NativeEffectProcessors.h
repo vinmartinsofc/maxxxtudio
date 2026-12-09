@@ -252,3 +252,9 @@ private:
     std::array<std::atomic<float>, analyzerBufferSize> analyzerPre {}, analyzerPost {};
     std::atomic<int> analyzerWritePosition { 0 };
 };
+
+inline constexpr const char* nativePadEffectFormatName = "MaXXXtudio Native";
+std::unique_ptr<juce::AudioProcessor> createNativeAudioEffectProcessor (
+    const juce::String& identifier);
+juce::PluginDescription createNativeAudioEffectDescription (
+    const juce::String& identifier, const juce::AudioProcessor& processor);

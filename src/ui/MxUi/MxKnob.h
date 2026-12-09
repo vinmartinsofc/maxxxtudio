@@ -60,6 +60,8 @@ public:
     MxKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
             const juce::String& label, int diameter,
             ValueFormat = ValueFormat::number);
+    MxKnob (const juce::String& parameterId, const juce::String& label,
+            MxPluginKnobSize, ValueFormat = ValueFormat::number);
     ~MxKnob() override;
 
     void setSkin (MxSkin);
@@ -79,7 +81,7 @@ public:
     void resized() override;
 
 private:
-    MxKnob (juce::AudioProcessorValueTreeState&, const juce::String&, const juce::String&,
+    MxKnob (juce::AudioProcessorValueTreeState*, const juce::String&, const juce::String&,
             int diameter, ValueFormat, bool standardPluginStyle);
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     class RotaryLookAndFeel final : public juce::LookAndFeel_V4
@@ -126,6 +128,8 @@ public:
     MxLavaKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
                 const juce::String& label, MxPluginKnobSize,
                 ValueFormat = ValueFormat::number);
+    MxLavaKnob (const juce::String& parameterId, const juce::String& label,
+                MxPluginKnobSize, ValueFormat = ValueFormat::number);
 
     static constexpr int diameterFor (Role role) noexcept
     {

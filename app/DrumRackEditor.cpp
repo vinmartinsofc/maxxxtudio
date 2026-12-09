@@ -1,7 +1,10 @@
 #include "DrumRackEditor.h"
 #include "AppModalDialog.h"
-#include "NativePluginUi.h"
-#include "Theme.h"
+#include "Fonts.h"
+#include "MxAssets.h"
+#include "MxLayoutTokens.h"
+#include "MxSkin.h"
+#include "MxSkinManager.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -43,27 +46,42 @@ bool isSharpPad (int pad)
 {
     return pad == 1 || pad == 3 || pad == 6 || pad == 8 || pad == 10 || pad == 13;
 }
-}
 
-void DrumRackEffectButton::paintButton (juce::Graphics& graphics, bool mouseOver,
-                                        bool buttonDown)
+juce::Image tintMask (const juce::Image& mask, juce::Colour colour, float opacity)
 {
-    getLookAndFeel().drawButtonBackground (
-        graphics, *this, findColour (buttonColourId), mouseOver, buttonDown);
-    const bool active = getToggleState() || buttonDown;
-    graphics.setColour (findColour (active ? textColourOnId : textColourOffId)
-                            .withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f));
-    graphics.setFont (theme::fontOptions (11.0f));
-    graphics.drawFittedText (getButtonText(), getLocalBounds().reduced (3, 0),
-                             juce::Justification::centred, 1, 1.0f);
+    if (mask.isNull())
+        return {};
+
+    juce::Image tinted (juce::Image::ARGB, mask.getWidth(), mask.getHeight(), true);
+    juce::Image::BitmapData source (mask, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData destination (tinted, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < mask.getHeight(); ++y)
+        for (int x = 0; x < mask.getWidth(); ++x)
+        {
+            const auto alpha = source.getPixelColour (x, y).getAlpha() / 255.0f * opacity;
+            destination.setPixelColour (x, y, colour.withAlpha (alpha));
+        }
+
+    return tinted;
+}
 }
 
 class DrumRackEditor::PadButton final : public juce::TextButton,
                                         public juce::DragAndDropTarget,
-                                        public juce::FileDragAndDropTarget
+                                        public juce::FileDragAndDropTarget,
+                                        private juce::ChangeListener
 {
 public:
-    PadButton (DrumRackEditor& ownerToUse, int padToUse) : owner (ownerToUse), pad (padToUse) {}
+    PadButton (DrumRackEditor& ownerToUse, int padToUse)
+        : owner (ownerToUse), pad (padToUse), skin (mx::MxSkin::current())
+    {
+        mx::MxSkinManager::getInstance().addChangeListener (this);
+    }
+
+    ~PadButton() override
+    {
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
 
     void setContent (juce::String keyText, juce::String sampleText, bool sampleLoaded,
                      bool isSharp, bool isSelected, float newTriggerAlpha, bool isDropTarget,
@@ -75,7 +93,6 @@ public:
         sharp = isSharp;
         selected = isSelected;
         triggerAlpha = newTriggerAlpha;
-        triggered = triggerAlpha > 0.0f;
         dropTarget = isDropTarget;
         dropAllowed = isDropAllowed;
         setName ("Drum pad " + this->key);
@@ -85,47 +102,65 @@ public:
     void paintButton (juce::Graphics& graphics, bool mouseOver, bool) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-        auto fill = sharp ? juce::Colour (0xff151519) : nativePluginUi::well;
-        if (mouseOver || selected || triggered)
-            fill = juce::Colour (0xff222229);
-        if (dropTarget)
-            fill = juce::Colour (0xff242329);
+        const auto asset = ! isEnabled() ? (hasSample ? mx::Asset::lavaPadLoaded
+                                                      : mx::Asset::lavaPadEmpty)
+            : triggerAlpha > 0.0f ? mx::Asset::lavaPadPressed
+            : selected ? mx::Asset::lavaPadSelected
+            : mouseOver ? mx::Asset::lavaPadHover
+            : hasSample ? mx::Asset::lavaPadLoaded : mx::Asset::lavaPadEmpty;
+        const auto texture = mx::MxAssets::getImage (
+            asset, getWidth(), getHeight(), getDesktopScaleFactor());
+        if (texture.isValid())
+            graphics.drawImage (texture, bounds);
+        else
+        {
+            graphics.setColour (skin.panelBottom);
+            graphics.fillRoundedRectangle (bounds, 5.0f);
+        }
 
-        graphics.setColour (fill);
-        graphics.fillRoundedRectangle (bounds, 5.0f);
-        graphics.setColour (selected ? theme::accent() : nativePluginUi::wellBorder);
-        graphics.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f,
-                                       selected ? 1.4f : 1.0f);
+        if (sharp)
+        {
+            graphics.setColour (skin.windowBackground.withAlpha (0.12f));
+            graphics.fillRoundedRectangle (bounds, 5.0f);
+        }
+        if (selected && rimGlowCache.isValid())
+            graphics.drawImage (rimGlowCache, bounds);
+        if (triggerAlpha > 0.0f && rimGlowCache.isValid())
+        {
+            graphics.setOpacity (triggerAlpha);
+            graphics.drawImageWithin (rimGlowCache, 0, 0, getWidth(), getHeight(),
+                                      juce::RectanglePlacement::stretchToFit, false);
+            graphics.setOpacity (1.0f);
+        }
         if (dropTarget)
         {
-            graphics.setColour (dropAllowed ? theme::recording().withAlpha (0.72f)
-                                            : juce::Colour (0xffe6a23c).withAlpha (0.62f));
+            graphics.setColour ((dropAllowed ? skin.accent : skin.accentWarning)
+                                    .withAlpha (0.72f));
             graphics.drawRoundedRectangle (bounds.reduced (1.5f), 5.0f, 1.35f);
         }
-        if (triggered)
-        {
-            graphics.setColour (theme::recording().withAlpha (triggerAlpha));
-            graphics.drawRoundedRectangle (bounds.reduced (1.2f), 5.0f, 1.4f);
-        }
 
-        graphics.setColour (nativePluginUi::title);
-        graphics.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+        const auto& led = hasSample ? ledOnCache : ledOffCache;
+        if (led.isValid())
+            graphics.drawImage (led, bounds);
+
+        graphics.setColour (skin.textPrimary.withAlpha (isEnabled() ? 1.0f : 0.42f));
+        graphics.setFont (juce::Font (Fonts::label (mx::MxLayoutTokens::labelFontSize))
+                              .withStyle (juce::Font::bold));
         graphics.drawText (key, juce::Rectangle<float> (bounds.getX() + 6.0f,
                            bounds.getY() + 4.0f, bounds.getWidth() - 20.0f, 15.0f),
                            juce::Justification::centredLeft, true);
 
-        graphics.setColour (hasSample ? theme::emerald() : nativePluginUi::wellBorder);
-        graphics.fillEllipse (bounds.getRight() - 12.0f, bounds.getY() + 7.0f, 5.0f, 5.0f);
-
-        graphics.setColour (hasSample ? nativePluginUi::parameterValue
-                                      : nativePluginUi::subtitle);
-        graphics.setFont (theme::fontOptions (8.0f));
-        graphics.drawText (sample, juce::Rectangle<int> (
-            juce::roundToInt (bounds.getX() + 5.0f),
-            juce::roundToInt (bounds.getBottom() - 20.0f),
-            juce::roundToInt (bounds.getWidth() - 10.0f), 13),
-            juce::Justification::centredLeft, true);
+        const auto sampleBounds = juce::Rectangle<float> (
+            bounds.getX() + 5.0f, bounds.getBottom() - 20.0f,
+            bounds.getWidth() - 10.0f, 13.0f);
+        const auto sampleFont = juce::Font (Fonts::label (Fonts::TextTokens::minimumText));
+        graphics.setColour (skin.textSecondary.withAlpha (isEnabled() ? 1.0f : 0.42f));
+        graphics.setFont (sampleFont);
+        graphics.drawText (elideSampleName (sample, sampleFont, sampleBounds.getWidth()),
+                           sampleBounds, juce::Justification::centredLeft, true);
     }
+
+    void resized() override { rebuildCaches(); }
 
     void mouseDown (const juce::MouseEvent& event) override
     {
@@ -196,6 +231,38 @@ public:
     }
 
 private:
+    static juce::String elideSampleName (juce::String text, const juce::Font& font,
+                                         float maxWidth)
+    {
+        const auto original = text;
+        while (text.isNotEmpty()
+               && juce::GlyphArrangement::getStringWidthInt (font, text + "...") > maxWidth)
+            text = text.substring (0, text.length() - 1);
+        return text.length() == original.length() ? original : text + "...";
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        skin = mx::MxSkin::current (getWidth(), getHeight(), getDesktopScaleFactor());
+        rebuildCaches();
+        repaint();
+    }
+
+    void rebuildCaches()
+    {
+        if (getWidth() <= 0 || getHeight() <= 0)
+            return;
+
+        const auto scale = getDesktopScaleFactor();
+        const auto rimMask = mx::MxAssets::getImage (
+            mx::Asset::lavaPadSelectedRimMask, getWidth(), getHeight(), scale);
+        const auto ledMask = mx::MxAssets::getImage (
+            mx::Asset::lavaPadLedMask, getWidth(), getHeight(), scale);
+        rimGlowCache = tintMask (rimMask, skin.accent, 0.85f);
+        ledOnCache = tintMask (ledMask, skin.accentActive, 1.0f);
+        ledOffCache = tintMask (ledMask, skin.grooveDark, 0.8f);
+    }
+
     void updateDragPreview (const SourceDetails& details)
     {
         const auto description = details.description.toString();
@@ -225,90 +292,128 @@ private:
     const int pad;
     juce::String key, sample;
     bool hasSample = false, sharp = false, selected = false;
-    bool triggered = false, dropTarget = false, dragStarted = false;
+    bool dropTarget = false, dragStarted = false;
     float triggerAlpha = 0.0f;
     bool dropAllowed = true;
+    mx::MxSkin skin;
+    juce::Image rimGlowCache, ledOnCache, ledOffCache;
 };
+
+DrumRackEditor::Body::Body (DrumRackEditor& editor) : owner (editor) {}
+
+void DrumRackEditor::Body::resized()
+{
+    owner.resizedBody();
+}
 
 DrumRackEditor::~DrumRackEditor() = default;
 
 DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
-    : juce::AudioProcessorEditor (owner), processor (owner)
+    : juce::AudioProcessorEditor (owner),
+      processor (owner),
+      body (*this),
+      shell ("Drum Master", "DRUM RACK / 14 MIDI KEYS", mx::MxSizeClass::M)
 {
     setResizable (false, false);
-    nativePluginUi::styleParameterLabel (selectedPadLabel);
-    selectedPadLabel.setFont (theme::fontOptions (10.0f, juce::Font::bold));
-    nativePluginUi::styleParameterLabel (padTitle);
-    padTitle.setFont (theme::fontOptions (9.0f, juce::Font::bold));
-    padTitle.setJustificationType (juce::Justification::centredLeft);
-    nativePluginUi::styleParameterLabel (effectsLabel);
-    effectsLabel.setColour (juce::Label::textColourId, nativePluginUi::subtitle);
-    effectsLabel.setFont (theme::fontOptions (8.0f, juce::Font::bold));
-    for (auto* label : { &gainLabel, &pitchLabel, &startLabel, &endLabel })
-        nativePluginUi::styleParameterLabel (*label);
-    for (auto* label : { &gainValue, &pitchValue, &startValue, &endValue })
-        nativePluginUi::styleParameterValue (*label);
+    body.setName ("drum_master_body");
+    padPanel.setName ("drum_pad_panel");
+    inspectorPanel.setName ("drum_pad_inspector");
+    shell.setPresetControlsVisible (false);
+    shell.setResetControlVisible (false);
+    shell.setSkin (mx::MxSkin::current());
+    shell.addExtraAction (keyButton, 116);
+    shell.addExtraAction (undoButton, 48);
+    shell.addExtraAction (redoButton, 48);
+    shell.addExtraAction (clearButton, 52);
+    shell.setBody (body);
+    addAndMakeVisible (shell);
+    setSize (mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M).x,
+             mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M).y);
 
-    addAndMakeVisible (clearButton);
-    addAndMakeVisible (undoButton);
-    addAndMakeVisible (redoButton);
-    addAndMakeVisible (selectedPadLabel);
-    addAndMakeVisible (padTitle);
-    addAndMakeVisible (loadButton);
-    addAndMakeVisible (clearSelectedButton);
-    addAndMakeVisible (effectsLabel);
-    addAndMakeVisible (effectBox);
-    addAndMakeVisible (editEffectButton);
-    addAndMakeVisible (removeEffectButton);
-    addAndMakeVisible (bypassEffectButton);
-    addAndMakeVisible (moveEffectUpButton);
-    addAndMakeVisible (moveEffectDownButton);
-    addAndMakeVisible (gainLabel);
-    addAndMakeVisible (pitchLabel);
-    addAndMakeVisible (startLabel);
-    addAndMakeVisible (endLabel);
-    addAndMakeVisible (gainSlider);
-    addAndMakeVisible (pitchSlider);
-    addAndMakeVisible (startSlider);
-    addAndMakeVisible (endSlider);
-    addAndMakeVisible (reverseButton);
-    addAndMakeVisible (loopButton);
-    addAndMakeVisible (modeBox);
-    addAndMakeVisible (gainValue);
-    addAndMakeVisible (pitchValue);
-    addAndMakeVisible (startValue);
-    addAndMakeVisible (endValue);
+    body.addChildComponent (padPanel);
+    padPanel.setVisible (true);
+    body.addChildComponent (inspectorPanel);
+    inspectorPanel.setVisible (true);
+    inspectorPanel.addChildComponent (effectsSection);
+    effectsSection.setVisible (true);
+
+    const auto addPanelChild = [] (juce::Component& parent, juce::Component& child)
+    {
+        parent.addChildComponent (child);
+        child.setVisible (true);
+    };
+
+    addPanelChild (inspectorPanel, padTitle);
+    addPanelChild (inspectorPanel, loadButton);
+    addPanelChild (inspectorPanel, clearSelectedButton);
+    addPanelChild (inspectorPanel, modeBox);
+    addPanelChild (inspectorPanel, effectsLabel);
+    addPanelChild (inspectorPanel, effectBox);
+    for (auto* button : { &editEffectButton, &removeEffectButton, &bypassEffectButton,
+                          &moveEffectUpButton, &moveEffectDownButton })
+        addPanelChild (inspectorPanel, *button);
+    for (auto* control : { &gainSlider, &pitchSlider, &startSlider, &endSlider })
+        addPanelChild (inspectorPanel, *control);
+    addPanelChild (inspectorPanel, reverseButton);
+    addPanelChild (inspectorPanel, loopButton);
+
+    padTitle.setTransparentBackground (true);
+    padTitle.setTextRole (mx::MxValueField::TextRole::Primary);
+    padTitle.setFont (juce::Font (Fonts::label (mx::MxLayoutTokens::labelFontSize))
+                          .withStyle (juce::Font::bold));
+    padTitle.setJustificationType (juce::Justification::centredLeft);
+    effectsLabel.setTransparentBackground (true);
+    effectsLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+    effectsLabel.setFont (juce::Font (Fonts::label (mx::MxLayoutTokens::groupLabelHeight)));
+    keyButton.setActionStyle (true);
+    keyButton.setPluginStandardStyle (true);
+    keyButton.setEnabled (false);
 
     modeBox.addItem ("One-Shot", 1);
     modeBox.addItem ("Classic", 2);
-    modeBox.setTooltip ("One-Shot ignores note-off; Classic can sustain loops while the note is held.");
-    nativePluginUi::styleComboBox (modeBox);
-    nativePluginUi::styleComboBox (effectBox);
-    const std::array<juce::TextButton*, 10> buttons {{
+    modeBox.getComboBox().setTooltip (
+        "One-Shot ignores note-off; Classic can sustain loops while the note is held.");
+    const std::array<mx::MxButton*, 10> buttons {{
         &clearButton, &undoButton, &redoButton, &loadButton, &clearSelectedButton,
         &editEffectButton, &removeEffectButton, &bypassEffectButton,
         &moveEffectUpButton, &moveEffectDownButton
     }};
     for (auto* button : buttons)
-        nativePluginUi::styleButton (*button);
-    nativePluginUi::styleToggle (reverseButton);
-    nativePluginUi::styleToggle (loopButton);
-    gainSlider.setRange (0.0, 4.0, 0.01);
-    pitchSlider.setRange (-48.0, 48.0, 1.0);
-    startSlider.setRange (0.0, 1000.0, 1.0);
-    endSlider.setRange (0.0, 1000.0, 1.0);
-    gainSlider.setDoubleClickReturnValue (true, 1.0);
-    pitchSlider.setDoubleClickReturnValue (true, 0.0);
-    startSlider.setDoubleClickReturnValue (true, 0.0);
-    endSlider.setDoubleClickReturnValue (true, 1000.0);
-    for (auto* slider : { &gainSlider, &pitchSlider, &startSlider, &endSlider })
     {
-        slider->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        nativePluginUi::styleRotarySlider (*slider);
+        button->setActionStyle (true);
+        button->setPluginStandardStyle (true);
     }
     bypassEffectButton.setClickingTogglesState (true);
     moveEffectUpButton.setTooltip ("Move the selected effect up one position in the chain.");
     moveEffectDownButton.setTooltip ("Move the selected effect down one position in the chain.");
+    reverseButton.setName ("reverse");
+    loopButton.setName ("loop");
+    reverseButton.setPairLeftAligned (true);
+    loopButton.setPairLeftAligned (true);
+
+    gainSlider.getSlider().setRange (0.0, 4.0, 0.01);
+    pitchSlider.getSlider().setRange (-48.0, 48.0, 1.0);
+    startSlider.getSlider().setRange (0.0, 1000.0, 1.0);
+    endSlider.getSlider().setRange (0.0, 1000.0, 1.0);
+    gainSlider.getSlider().setDoubleClickReturnValue (true, 1.0);
+    pitchSlider.getSlider().setDoubleClickReturnValue (true, 0.0);
+    startSlider.getSlider().setDoubleClickReturnValue (true, 0.0);
+    endSlider.getSlider().setDoubleClickReturnValue (true, 1000.0);
+    gainSlider.setValueTextOverride ([] (double value)
+    {
+        return value > 0.000001
+            ? juce::String (juce::Decibels::gainToDecibels (value), 1) + " dB"
+            : juce::String ("-inf dB");
+    });
+    pitchSlider.setValueTextOverride ([] (double value)
+    {
+        return juce::String (static_cast<int> (std::lround (value))) + " st";
+    });
+    for (auto* control : { &startSlider, &endSlider })
+        control->setValueTextOverride ([] (double value)
+        {
+            return juce::String (juce::roundToInt (value)) + "%";
+        });
 
     clearButton.onClick = [this]
     {
@@ -349,7 +454,7 @@ DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
     };
     loadButton.onClick = [this] { chooseSample(); };
     clearSelectedButton.onClick = [this] { clearSelectedPad(); };
-    effectBox.onChange = [this]
+    effectBox.getComboBox().onChange = [this]
     {
         if (updatingEffectSelection)
             return;
@@ -413,7 +518,7 @@ DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
             processor.triggerPad (pad);
         };
         button->setMouseClickGrabsKeyboardFocus (false);
-        addAndMakeVisible (*button);
+        addPanelChild (padPanel, *button);
         pads[static_cast<std::size_t> (index)] = std::move (button);
     }
 
@@ -421,29 +526,16 @@ DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
     pitchSlider.onValueChange = [this] { applyPadSettings(); };
     startSlider.onValueChange = [this] { applyPadSettings(); };
     endSlider.onValueChange = [this] { applyPadSettings(); };
-    reverseButton.onClick = [this] { applyPadSettings(); };
-    loopButton.onClick = [this] { applyPadSettings(); };
-    modeBox.onChange = [this] { applyPadSettings(); };
+    reverseButton.onStateChange = [this] (bool) { applyPadSettings(); };
+    loopButton.onStateChange = [this] (bool) { applyPadSettings(); };
+    modeBox.getComboBox().onChange = [this] { applyPadSettings(); };
 
     refreshPadLabels();
     refreshPadControls();
     refreshHistoryButtons();
-    setSize (540, 334);
+    resizedBody();
     addKeyListenerRecursively (*this);
     startTimerHz (30);
-}
-
-void DrumRackEditor::paint (juce::Graphics& graphics)
-{
-    nativePluginUi::drawChassis (graphics, getLocalBounds());
-    nativePluginUi::drawHeader (graphics, headerBounds.withWidth (190),
-                                "DRUM MASTER", "DRUM RACK  /  14 MIDI KEYS");
-    nativePluginUi::drawWell (graphics, headerBadgeBounds);
-    nativePluginUi::drawWell (graphics, padGridBounds);
-    nativePluginUi::drawWell (graphics, padInfoBounds);
-    nativePluginUi::drawWell (graphics, padEffectsBounds);
-    nativePluginUi::drawWell (graphics, padKnobsBounds);
-    nativePluginUi::drawWell (graphics, padTogglesBounds);
 }
 
 void DrumRackEditor::paintOverChildren (juce::Graphics& graphics)
@@ -456,124 +548,116 @@ void DrumRackEditor::paintOverChildren (juce::Graphics& graphics)
         0.5 + 0.5 * std::sin (elapsed * 0.006));
     const float radius = 5.0f + 4.0f * pulse;
     const auto centre = dropCursorPosition;
-    const auto red = theme::recording();
-    graphics.setColour (red.withAlpha (0.18f + 0.16f * pulse));
+    const auto skin = mx::MxSkin::current();
+    const auto accent = skin.accentClip;
+    graphics.setColour (accent.withAlpha (0.18f + 0.16f * pulse));
     graphics.fillEllipse (centre.x - radius, centre.y - radius,
                           radius * 2.0f, radius * 2.0f);
-    graphics.setColour (red.withAlpha (0.75f));
+    graphics.setColour (accent.withAlpha (0.75f));
     graphics.drawEllipse (centre.x - radius, centre.y - radius,
                           radius * 2.0f, radius * 2.0f, 1.4f);
-    graphics.setColour (red);
+    graphics.setColour (accent);
     graphics.fillEllipse (centre.x - 2.0f, centre.y - 2.0f, 4.0f, 4.0f);
 }
 
 void DrumRackEditor::resized()
 {
-    auto content = getLocalBounds().reduced (12);
-    headerBounds = content.removeFromTop (36);
-    content.removeFromTop (8);
-    padGridBounds = content.removeFromLeft (196);
-    content.removeFromLeft (8);
-    auto right = content;
-    padInfoBounds = right.removeFromTop (50);
-    right.removeFromTop (6);
-    padEffectsBounds = right.removeFromTop (68);
-    right.removeFromTop (6);
-    padKnobsBounds = right.removeFromTop (96);
-    right.removeFromTop (6);
-    padTogglesBounds = right;
+    shell.setBounds (getLocalBounds());
+}
 
-    auto header = headerBounds;
-    const int buttonY = header.getY() + 6;
-    clearButton.setBounds (header.removeFromRight (44).withY (buttonY).withHeight (24));
-    header.removeFromRight (4);
-    redoButton.setBounds (header.removeFromRight (42).withY (buttonY).withHeight (24));
-    header.removeFromRight (4);
-    undoButton.setBounds (header.removeFromRight (42).withY (buttonY).withHeight (24));
-    header.removeFromRight (6);
-    headerBadgeBounds = header.removeFromRight (112).withY (buttonY).withHeight (24);
-    selectedPadLabel.setBounds (headerBadgeBounds);
+void DrumRackEditor::resizedBody()
+{
+    auto content = body.getLocalBounds().reduced (4);
+    constexpr int panelGap = 8;
+    const int padWidth = juce::jlimit (
+        258, 284, (content.getWidth() - panelGap) * 46 / 100);
+    padPanel.setBounds (content.removeFromLeft (padWidth));
+    content.removeFromLeft (panelGap);
+    inspectorPanel.setBounds (content);
 
-    auto info = padInfoBounds.reduced (8, 4);
-    padTitle.setBounds (info.removeFromTop (16));
-    info.removeFromTop (2);
-    loadButton.setBounds (info.removeFromLeft (48));
-    info.removeFromLeft (4);
-    clearSelectedButton.setBounds (info.removeFromLeft (44));
-    info.removeFromLeft (4);
-    modeBox.setBounds (info);
-
-    effectsLabel.setBounds (padEffectsBounds.getX() + 8, padEffectsBounds.getY() + 2, 54, 11);
-    auto effectControls = padEffectsBounds.reduced (8, 2);
-    effectControls.removeFromTop (12);
-    effectBox.setBounds (effectControls.removeFromTop (20));
-    effectControls.removeFromTop (4);
-    auto effectButtons = effectControls.removeFromTop (22);
-    const std::array<std::pair<DrumRackEffectButton*, int>, 5> effectButtonWidths {{
-        { &editEffectButton, 52 }, { &removeEffectButton, 58 },
-        { &bypassEffectButton, 58 }, { &moveEffectUpButton, 42 },
-        { &moveEffectDownButton, 50 }
-    }};
-    constexpr int effectButtonGap = 4;
-    constexpr int effectButtonRowWidth = 52 + 58 + 58 + 42 + 50 + effectButtonGap * 4;
-    effectButtons.removeFromLeft ((effectButtons.getWidth() - effectButtonRowWidth) / 2);
-    for (const auto& [button, width] : effectButtonWidths)
-    {
-        button->setBounds (effectButtons.removeFromLeft (width));
-        effectButtons.removeFromLeft (effectButtonGap);
-    }
-
-    const std::array<std::pair<juce::Label*, ThemeKnobSlider*>, 4> knobs {{
-        { &gainLabel, &gainSlider }, { &pitchLabel, &pitchSlider },
-        { &startLabel, &startSlider }, { &endLabel, &endSlider }
-    }};
-    const std::array<juce::Label*, 4> values {
-        &gainValue, &pitchValue, &startValue, &endValue
-    };
-    auto knobArea = padKnobsBounds.reduced (5, 4);
-    const int knobCellWidth = knobArea.getWidth() / 4;
-    for (std::size_t index = 0; index < knobs.size(); ++index)
-    {
-        const int x = knobArea.getX() + static_cast<int> (index) * knobCellWidth;
-        const int width = index + 1 == knobs.size()
-            ? knobArea.getRight() - x : knobCellWidth;
-        auto cell = knobArea.withX (x).withWidth (width);
-        knobs[index].first->setBounds (cell.removeFromTop (16));
-        values[index]->setBounds (cell.removeFromBottom (17));
-        knobs[index].second->setBounds (
-            cell.withSizeKeepingCentre (nativePluginUi::kKnobDrum,
-                                        nativePluginUi::kKnobDrum));
-    }
-
-    auto toggles = padTogglesBounds.reduced (8, 3);
-    reverseButton.setBounds (toggles.removeFromLeft (92));
-    toggles.removeFromLeft (6);
-    loopButton.setBounds (toggles.removeFromLeft (72));
-
-    const auto grid = padGridBounds.reduced (6);
+    const auto grid = padPanel.getLocalBounds().reduced (8);
     constexpr std::array<int, 4> rowCounts { 4, 4, 3, 3 };
+    constexpr int columnsPerPad = 4;
+    constexpr int padGap = 4;
+    const int uniformPadWidth = (grid.getWidth() - padGap * (columnsPerPad - 1))
+                              / columnsPerPad;
     const int rowHeight = grid.getHeight() / static_cast<int> (rowCounts.size());
     int padIndex = 0;
     for (int row = 0; row < static_cast<int> (rowCounts.size()); ++row)
     {
         const int count = rowCounts[static_cast<std::size_t> (row)];
-        const int gap = 4;
-        const int cellWidth = (grid.getWidth() - gap * (count - 1)) / count;
-        const int rowWidth = cellWidth * count + gap * (count - 1);
+        const int rowWidth = uniformPadWidth * count + padGap * (count - 1);
         const int startX = grid.getX() + (grid.getWidth() - rowWidth) / 2;
         for (int column = 0; column < count; ++column, ++padIndex)
         {
             const int pad = DrumRackProcessor::visiblePadIndices[
                 static_cast<std::size_t> (padIndex)];
-            pads[static_cast<std::size_t> (padIndex)]->setBounds (
-                startX + column * (cellWidth + gap),
-                grid.getY() + row * rowHeight + 2,
-                cellWidth, rowHeight - 4);
-            pads[static_cast<std::size_t> (padIndex)]->setTooltip (
+            auto* padButton = pads[static_cast<std::size_t> (padIndex)].get();
+            if (padButton == nullptr)
+                continue;
+            padButton->setBounds (
+                startX + column * (uniformPadWidth + padGap),
+                grid.getY() + row * rowHeight + 2, uniformPadWidth, rowHeight - 4);
+            padButton->setTooltip (
                 "Key " + padKeyboardKey (pad) + " - MIDI "
                     + juce::String (DrumRackProcessor::firstMidiNote + pad));
         }
     }
+
+    auto inspector = inspectorPanel.getLocalBounds().reduced (8, 6);
+    padTitle.setBounds (inspector.removeFromTop (18));
+    inspector.removeFromTop (3);
+    auto selectedControls = inspector.removeFromTop (24);
+    loadButton.setBounds (selectedControls.removeFromLeft (48));
+    selectedControls.removeFromLeft (4);
+    clearSelectedButton.setBounds (selectedControls.removeFromLeft (48));
+    selectedControls.removeFromLeft (4);
+    modeBox.setBounds (selectedControls);
+
+    inspector.removeFromTop (6);
+    const int effectsTop = inspector.getY();
+    effectsLabel.setBounds (inspector.removeFromTop (13));
+    inspector.removeFromTop (2);
+    effectBox.setBounds (inspector.removeFromTop (22));
+    inspector.removeFromTop (4);
+    auto effectButtons = inspector.removeFromTop (22);
+    const std::array<std::pair<mx::MxButton*, int>, 5> effectButtonWidths {{
+        { &editEffectButton, 46 }, { &removeEffectButton, 50 },
+        { &bypassEffectButton, 54 }, { &moveEffectUpButton, 38 },
+        { &moveEffectDownButton, 44 }
+    }};
+    constexpr int effectButtonGap = 3;
+    constexpr int effectButtonRowWidth = 46 + 50 + 54 + 38 + 44 + effectButtonGap * 4;
+    effectButtons.removeFromLeft (juce::jmax (
+        0, (effectButtons.getWidth() - effectButtonRowWidth) / 2));
+    for (const auto& [button, width] : effectButtonWidths)
+    {
+        button->setBounds (effectButtons.removeFromLeft (width));
+        effectButtons.removeFromLeft (effectButtonGap);
+    }
+    effectsSection.setBounds (0, effectsTop - 2, inspectorPanel.getWidth(),
+                              13 + 2 + 22 + 4 + 22 + 4);
+
+    inspector.removeFromTop (6);
+    const auto knobHeight = gainSlider.getPreferredHeight();
+    auto knobRow = inspector.removeFromTop (knobHeight);
+    const int knobCellWidth = knobRow.getWidth() / 4;
+    const std::array<mx::MxLavaKnobControl*, 4> knobs {
+        &gainSlider, &pitchSlider, &startSlider, &endSlider
+    };
+    for (std::size_t index = 0; index < knobs.size(); ++index)
+    {
+        const int x = knobRow.getX() + static_cast<int> (index) * knobCellWidth;
+        const int width = index + 1 == knobs.size()
+            ? knobRow.getRight() - x : knobCellWidth;
+        knobs[index]->setBounds (x, knobRow.getY(), width, knobHeight);
+    }
+
+    inspector.removeFromTop (3);
+    auto toggles = inspector.removeFromTop (26);
+    reverseButton.setBounds (toggles.removeFromLeft (132));
+    toggles.removeFromLeft (10);
+    loopButton.setBounds (toggles.removeFromLeft (100));
 }
 
 bool DrumRackEditor::isInterestedInDragSource (const SourceDetails& details)
@@ -796,8 +880,12 @@ void DrumRackEditor::clearSelectedPad()
 int DrumRackEditor::padAt (juce::Point<int> position) const
 {
     for (int index = 0; index < DrumRackProcessor::visiblePadCount; ++index)
-        if (pads[static_cast<std::size_t> (index)]->getBounds().contains (position))
+    {
+        const auto* pad = pads[static_cast<std::size_t> (index)].get();
+        const auto padBounds = getLocalArea (pad->getParentComponent(), pad->getBounds());
+        if (padBounds.contains (position))
             return DrumRackProcessor::visiblePadIndices[static_cast<std::size_t> (index)];
+    }
     return -1;
 }
 
@@ -1041,16 +1129,24 @@ void DrumRackEditor::refreshPadControls()
     const auto settings = processor.padSettings (selectedPad);
     const int sampleLength = processor.padSampleLength (selectedPad);
     refreshPadInspectorText();
-    gainSlider.setValue (settings.gain, juce::dontSendNotification);
-    pitchSlider.setValue (settings.pitchSemitones, juce::dontSendNotification);
-    startSlider.setValue (sampleLength > 0
+    gainSlider.getSlider().setValue (settings.gain, juce::dontSendNotification);
+    pitchSlider.getSlider().setValue (settings.pitchSemitones, juce::dontSendNotification);
+    startSlider.getSlider().setValue (sampleLength > 0
         ? 1000.0 * settings.startSample / sampleLength : 0.0, juce::dontSendNotification);
-    endSlider.setValue (sampleLength > 0
+    endSlider.getSlider().setValue (sampleLength > 0
         ? 1000.0 * (settings.endSample > 0 ? settings.endSample : sampleLength) / sampleLength
         : 1000.0, juce::dontSendNotification);
+    for (auto* control : { &gainSlider, &pitchSlider, &startSlider, &endSlider })
+    {
+        control->getSlider().setName ("pad_" + juce::String (selectedPad + 1)
+            + (control == &gainSlider ? "_volume"
+               : control == &pitchSlider ? "_transpose"
+               : control == &startSlider ? "_start" : "_end"));
+        control->refreshValue();
+    }
     reverseButton.setToggleState (settings.reverse, juce::dontSendNotification);
     loopButton.setToggleState (settings.loop, juce::dontSendNotification);
-    loopButton.setEnabled (settings.mode == DrumRackProcessor::PlaybackMode::Classic);
+    loopButton.setToggleEnabled (settings.mode == DrumRackProcessor::PlaybackMode::Classic);
     modeBox.setSelectedId (settings.mode == DrumRackProcessor::PlaybackMode::Classic ? 2 : 1,
                            juce::dontSendNotification);
     clearSelectedButton.setEnabled (sampleLength > 0);
@@ -1064,26 +1160,17 @@ void DrumRackEditor::refreshPadInspectorText()
     const auto midiNote = juce::String (DrumRackProcessor::firstMidiNote + selectedPad);
     const auto sampleName = processor.padSampleLength (selectedPad) > 0
         ? processor.padName (selectedPad) : juce::String ("Empty");
-    const auto padIdentity = "KEY " + key + " - MIDI " + midiNote;
     const auto inspectorText = "Selected pad: " + key + " - MIDI " + midiNote
                              + " - " + sampleName;
-    selectedPadLabel.setText (padIdentity, juce::dontSendNotification);
+    keyButton.setButtonText ("KEY " + key + " - MIDI " + midiNote);
     padTitle.setText (inspectorText, juce::dontSendNotification);
     padTitle.setTooltip (inspectorText);
 }
 
 void DrumRackEditor::updatePadValueLabels()
 {
-    const auto gain = gainSlider.getValue();
-    gainValue.setText (gain > 0.000001
-        ? juce::String (juce::Decibels::gainToDecibels (gain), 1) + " dB"
-        : "-inf dB", juce::dontSendNotification);
-    pitchValue.setText (juce::String (static_cast<int> (std::lround (pitchSlider.getValue())))
-                            + " st", juce::dontSendNotification);
-    startValue.setText (juce::String (startSlider.getValue() * 0.1, 0) + "%",
-                        juce::dontSendNotification);
-    endValue.setText (juce::String (endSlider.getValue() * 0.1, 0) + "%",
-                      juce::dontSendNotification);
+    for (auto* control : { &gainSlider, &pitchSlider, &startSlider, &endSlider })
+        control->refreshValue();
 }
 
 void DrumRackEditor::refreshPadEffects (bool selectLast)
@@ -1091,7 +1178,7 @@ void DrumRackEditor::refreshPadEffects (bool selectLast)
     const auto effects = processor.padEffects (selectedPad);
     const int previousSelection = selectedEffect;
     updatingEffectSelection = true;
-    effectBox.clear (juce::dontSendNotification);
+    effectBox.clear();
     for (int index = 0; index < static_cast<int> (effects.size()); ++index)
         effectBox.addItem (juce::String (index + 1) + ": "
                                + effects[static_cast<std::size_t> (index)].name
@@ -1134,8 +1221,9 @@ void DrumRackEditor::refreshHistoryButtons()
 void DrumRackEditor::applyPadSettings()
 {
     auto settings = processor.padSettings (selectedPad);
-    settings.gain = static_cast<float> (gainSlider.getValue());
-    settings.pitchSemitones = static_cast<int> (std::lround (pitchSlider.getValue()));
+    settings.gain = static_cast<float> (gainSlider.getSlider().getValue());
+    settings.pitchSemitones = static_cast<int> (
+        std::lround (pitchSlider.getSlider().getValue()));
     settings.reverse = reverseButton.getToggleState();
     settings.loop = loopButton.getToggleState();
     settings.mode = modeBox.getSelectedId() == 2 ? DrumRackProcessor::PlaybackMode::Classic
@@ -1145,11 +1233,12 @@ void DrumRackEditor::applyPadSettings()
     if (sampleLength > 0)
     {
         settings.startSample = std::clamp (static_cast<int> (std::lround (
-            startSlider.getValue() * sampleLength / 1000.0)), 0, sampleLength - 1);
+            startSlider.getSlider().getValue() * sampleLength / 1000.0)), 0, sampleLength - 1);
         settings.endSample = std::clamp (static_cast<int> (std::lround (
-            endSlider.getValue() * sampleLength / 1000.0)), settings.startSample + 1, sampleLength);
+            endSlider.getSlider().getValue() * sampleLength / 1000.0)),
+            settings.startSample + 1, sampleLength);
     }
     processor.setPadSettings (selectedPad, settings);
-    loopButton.setEnabled (settings.mode == DrumRackProcessor::PlaybackMode::Classic);
+    loopButton.setToggleEnabled (settings.mode == DrumRackProcessor::PlaybackMode::Classic);
     updatePadValueLabels();
 }

@@ -406,6 +406,9 @@ public:
                          bool allowDuplicate = false);
     void addPadEffect (int trackId, int rackDeviceId, int pad,
                        const juce::PluginDescription&, std::function<void (const juce::String&)> onDone);
+    void addNativePadEffect (int trackId, int rackDeviceId, int pad,
+                             const juce::String& identifier,
+                             std::function<void (const juce::String&)> onDone);
     std::unique_ptr<juce::AudioProcessorEditor> createPadEffectEditor (int trackId, int rackDeviceId,
                                                                        int pad, int effectIndex);
     void loadAudioFileAsync (

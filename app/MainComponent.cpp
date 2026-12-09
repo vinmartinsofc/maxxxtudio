@@ -7785,6 +7785,29 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
                 const auto alive = token.lock();
                 if (alive == nullptr || ! alive->load())
                     return;
+                if (AudioEngine::isNativeEffectIdentifier (identifier))
+                {
+                    engine.addNativePadEffect (
+                        trackId, deviceId, pad, identifier,
+                        [this, token, safeEditor] (const juce::String& error)
+                        {
+                            const auto callbackAlive = token.lock();
+                            if (callbackAlive == nullptr || ! callbackAlive->load())
+                                return;
+                            if (error.isNotEmpty())
+                            {
+                                AppModalDialog::show (
+                                    *this, "Pad Effect", error, AppModalDialog::Icon::Warning,
+                                    { { "OK", 1, AppModalDialog::ButtonStyle::Primary } });
+                                return;
+                            }
+                            if (safeEditor != nullptr)
+                                safeEditor->refreshPadEffects (true);
+                            browser.setStatus ("Effect added to the pad.");
+                        });
+                    return;
+                }
+
                 auto description = scanner.list().getTypeForIdentifierString (identifier);
                 if (description == nullptr || description->isInstrument)
                 {

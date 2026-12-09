@@ -3023,6 +3023,65 @@ void AudioEngine::addPadEffect (int trackId, int rackDeviceId, int pad,
     });
 }
 
+void AudioEngine::addNativePadEffect (int trackId, int rackDeviceId, int pad,
+                                      const juce::String& identifier,
+                                      std::function<void (const juce::String&)> onDone)
+{
+    auto* track = find (trackId);
+    DrumRackProcessor* rack = nullptr;
+    if (track != nullptr)
+        for (auto& device : track->devices)
+            if (device.id == rackDeviceId)
+                rack = dynamic_cast<DrumRackProcessor*> (device.node->getProcessor());
+
+    if (! isNativeEffectIdentifier (identifier) || rack == nullptr
+        || ! juce::isPositiveAndBelow (pad, DrumRackProcessor::numPads))
+    {
+        onDone ("Select a valid effect and a Drum Master pad.");
+        return;
+    }
+
+    auto instance = std::make_shared<std::unique_ptr<juce::AudioProcessor>>();
+    auto description = std::make_shared<juce::PluginDescription>();
+    auto loadError = std::make_shared<juce::String>();
+    audioLoadPool.addJob ([this, trackId, rackDeviceId, pad, identifier, onDone,
+                           instance, description, loadError]
+    {
+        *instance = createNativeAudioEffectProcessor (identifier);
+        if (*instance != nullptr)
+            *description = createNativeAudioEffectDescription (identifier, **instance);
+        else
+            *loadError = "Select a valid audio effect.";
+
+        if (! juce::MessageManager::callAsync (
+                [this, trackId, rackDeviceId, pad, onDone, instance, description, loadError]
+        {
+            auto* targetTrack = find (trackId);
+            DrumRackProcessor* targetRack = nullptr;
+            if (targetTrack != nullptr)
+                for (auto& device : targetTrack->devices)
+                    if (device.id == rackDeviceId)
+                        targetRack = dynamic_cast<DrumRackProcessor*> (device.node->getProcessor());
+
+            if (*instance == nullptr || targetRack == nullptr)
+            {
+                onDone (loadError->isNotEmpty() ? *loadError
+                                               : "The Drum Master is no longer available.");
+                return;
+            }
+
+            juce::String addError;
+            if (! targetRack->addPadEffect (pad, *description, std::move (*instance), addError))
+            {
+                onDone (addError);
+                return;
+            }
+            onDone ({});
+        }))
+            juce::Logger::writeToLog ("AudioEngine: Could not publish the native pad effect.");
+    });
+}
+
 std::unique_ptr<juce::AudioProcessorEditor> AudioEngine::createPadEffectEditor (
     int trackId, int rackDeviceId, int pad, int effectIndex)
 {

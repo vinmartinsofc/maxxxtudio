@@ -1,8 +1,10 @@
 #include "MxLayoutTokens.h"
 #include "MxKnobRow.h"
+#include "MxLavaKnobControl.h"
 #include "MxMeterBar.h"
 #include "MxPluginShell.h"
 #include "MxTabBar.h"
+#include "MxToggle.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 
@@ -17,12 +19,37 @@ TEST_CASE ("MxPluginShell provides the three standard size classes", "[mx-plugin
     CHECK_FALSE (shell.arePresetControlsVisible());
     shell.setPresetControlsVisible (true);
     CHECK (shell.arePresetControlsVisible());
+    shell.setResetControlVisible (false);
+    CHECK_FALSE (shell.isResetControlVisible());
+    shell.setResetControlVisible (true);
+    CHECK (shell.isResetControlVisible());
     CHECK (mx::MxLayoutTokens::mainKnob == 48);
     CHECK (mx::MxLayoutTokens::secondaryKnob == 36);
     CHECK (mx::MxLayoutTokens::tabButtonHeight >= 24);
     CHECK (mx::MxLayoutTokens::tabButtonHeight <= 26);
     CHECK (mx::MxLayoutTokens::meterWidth >= 8);
     CHECK (mx::MxLayoutTokens::meterWidth <= 10);
+}
+
+TEST_CASE ("MxUi supports manually controlled lava knobs and toggles", "[mx-plugin-shell]")
+{
+    mx::MxLavaKnobControl gain ("manual_gain", "GAIN", mx::MxPluginKnobSize::Main,
+                                mx::MxValuePill::Unit::decibels, 0.0, 4.0);
+    gain.getSlider().setRange (0.0, 4.0, 0.01);
+    gain.setValueTextOverride ([] (double value)
+    {
+        return value <= 0.0 ? juce::String ("-inf dB")
+                            : juce::String (value, 1) + " dB";
+    });
+    gain.getSlider().setValue (1.0, juce::dontSendNotification);
+    gain.refreshValue();
+    CHECK (gain.getSlider().getValue() == 1.0);
+
+    mx::MxToggle loop ("Loop");
+    loop.setToggleState (true, juce::dontSendNotification);
+    CHECK (loop.getToggleState());
+    loop.setToggleEnabled (false);
+    CHECK_FALSE (loop.isEnabled());
 }
 
 TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[mx-plugin-shell]")

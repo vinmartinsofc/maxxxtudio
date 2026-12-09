@@ -15,7 +15,25 @@ MxLavaKnobControl::MxLavaKnobControl (
       minimumValue (minimum),
       maximumValue (maximum)
 {
-    setName (parameterId);
+    initialise();
+}
+
+MxLavaKnobControl::MxLavaKnobControl (
+    const juce::String& parameterId, const juce::String& label,
+    MxPluginKnobSize knobSize, MxValuePill::Unit unit,
+    double minimum, double maximum)
+    : knob (parameterId, label, knobSize),
+      valuePill (unit),
+      size (knobSize),
+      minimumValue (minimum),
+      maximumValue (maximum)
+{
+    initialise();
+}
+
+void MxLavaKnobControl::initialise()
+{
+    setName (knob.getName());
     addAndMakeVisible (knob);
     addAndMakeVisible (valuePill);
     knob.getSlider().addListener (this);
@@ -50,6 +68,19 @@ int MxLavaKnobControl::getPreferredHeight() const noexcept
          + MxValuePill::preferredHeight (capDiameter);
 }
 
+void MxLavaKnobControl::setValueTextOverride (
+    std::function<juce::String(double)> formatter)
+{
+    valuePill.setTextOverride (std::move (formatter));
+    resized();
+}
+
+void MxLavaKnobControl::refreshValue()
+{
+    refreshValuePill();
+    resized();
+}
+
 void MxLavaKnobControl::resized()
 {
     const auto knobHeight = knob.getPreferredHeight();
@@ -68,6 +99,8 @@ void MxLavaKnobControl::sliderValueChanged (juce::Slider*)
 {
     refreshValuePill();
     resized();
+    if (onValueChange)
+        onValueChange();
 }
 
 void MxLavaKnobControl::refreshValuePill()

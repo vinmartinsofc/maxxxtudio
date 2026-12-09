@@ -1,14 +1,13 @@
 #pragma once
 
 #include "DrumRackProcessor.h"
-#include "ThemeKnobSlider.h"
-
-class DrumRackEffectButton final : public juce::TextButton
-{
-public:
-    explicit DrumRackEffectButton (const juce::String& text) : juce::TextButton (text) {}
-    void paintButton (juce::Graphics&, bool mouseOver, bool buttonDown) override;
-};
+#include "MxButton.h"
+#include "MxComboBox.h"
+#include "MxLavaKnobControl.h"
+#include "MxPanel.h"
+#include "MxPluginShell.h"
+#include "MxToggle.h"
+#include "MxValueField.h"
 
 class DrumRackEditor final : public juce::AudioProcessorEditor,
                              public juce::DragAndDropContainer,
@@ -26,7 +25,6 @@ public:
     std::function<void (int, int)> onPadEffectEditorRequested;
     std::function<void (int)> onPadEffectsChanged;
 
-    void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void refreshPadEffects (bool selectLast = false);
@@ -49,6 +47,15 @@ public:
 
 private:
     class PadButton;
+    class Body final : public juce::Component
+    {
+    public:
+        explicit Body (DrumRackEditor&);
+        void resized() override;
+
+    private:
+        DrumRackEditor& owner;
+    };
     void chooseSample();
     void selectPad (int pad);
     int padAt (juce::Point<int> position) const;
@@ -73,26 +80,39 @@ private:
     void refreshPadEffectButtons();
     void applyPadSettings();
     void updatePadValueLabels();
+    void resizedBody();
 
     DrumRackProcessor& processor;
-    juce::Rectangle<int> headerBounds, headerBadgeBounds, padGridBounds, padInfoBounds,
-                         padEffectsBounds, padKnobsBounds, padTogglesBounds;
-    juce::Label selectedPadLabel, padTitle;
-    juce::TextButton clearButton { "Clear" };
-    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" };
-    juce::TextButton loadButton { "Load" }, clearSelectedButton { "Clear" };
-    DrumRackEffectButton editEffectButton { "Open" }, removeEffectButton { "Remove" },
-                         bypassEffectButton { "Bypass" }, moveEffectUpButton { "Up" },
-                         moveEffectDownButton { "Down" };
-    juce::Label modeLabel { {}, "Playback Mode" };
-    juce::Label effectsLabel { {}, "Pad Effects" };
-    juce::Label gainLabel { {}, "Volume" }, pitchLabel { {}, "Transpose" };
-    juce::Label startLabel { {}, "Start (%)" }, endLabel { {}, "End (%)" };
-    juce::Label gainValue, pitchValue, startValue, endValue;
-    ThemeKnobSlider gainSlider, pitchSlider, startSlider, endSlider;
-    juce::ToggleButton reverseButton { "Reverse" }, loopButton { "Loop" };
-    juce::ComboBox modeBox;
-    juce::ComboBox effectBox;
+    Body body;
+    mx::MxPanel padPanel { {}, {} }, inspectorPanel { {}, {} };
+    mx::MxInsetSection effectsSection;
+    mx::MxPluginShell shell;
+    mx::MxValueField padTitle, effectsLabel { "Pad Effects" };
+    mx::MxButton keyButton { "KEY A - MIDI 60" };
+    mx::MxButton clearButton { "Clear" }, undoButton { "Undo" }, redoButton { "Redo" };
+    mx::MxButton loadButton { "Load" }, clearSelectedButton { "Clear" };
+    mx::MxButton editEffectButton { "Open" }, removeEffectButton { "Remove" },
+                 bypassEffectButton { "Bypass" }, moveEffectUpButton { "Up" },
+                 moveEffectDownButton { "Down" };
+    mx::MxLavaKnobControl gainSlider {
+        "pad_1_volume", "Volume", mx::MxPluginKnobSize::Main,
+        mx::MxValuePill::Unit::decibels, 0.0, 4.0
+    };
+    mx::MxLavaKnobControl pitchSlider {
+        "pad_1_transpose", "Transpose", mx::MxPluginKnobSize::Main,
+        mx::MxValuePill::Unit::number, -48.0, 48.0
+    };
+    mx::MxLavaKnobControl startSlider {
+        "pad_1_start", "Start (%)", mx::MxPluginKnobSize::Main,
+        mx::MxValuePill::Unit::percent, 0.0, 100.0
+    };
+    mx::MxLavaKnobControl endSlider {
+        "pad_1_end", "End (%)", mx::MxPluginKnobSize::Main,
+        mx::MxValuePill::Unit::percent, 0.0, 100.0
+    };
+    mx::MxToggle reverseButton { "Reverse" }, loopButton { "Loop" };
+    mx::MxComboBox modeBox { "playback_mode" };
+    mx::MxComboBox effectBox { "pad_effects" };
     std::array<std::unique_ptr<PadButton>, DrumRackProcessor::visiblePadCount> pads;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::array<double, DrumRackProcessor::numPads> padFlashUntil {};

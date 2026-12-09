@@ -166,14 +166,14 @@ void drawKnobModulationRange (juce::Graphics& graphics, juce::Point<float> centr
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
                 const juce::String& parameterId, const juce::String& label,
                 KnobSize knobSize, ValueFormat format)
-    : MxKnob (state, parameterId, label, diameterFor (knobSize), format, false)
+    : MxKnob (&state, parameterId, label, diameterFor (knobSize), format, false)
 {
 }
 
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
                 const juce::String& parameterId, const juce::String& label,
                 MxPluginKnobSize knobSize, ValueFormat format)
-    : MxKnob (state, parameterId, label, MxLayoutTokens::knobDiameter (knobSize),
+    : MxKnob (&state, parameterId, label, MxLayoutTokens::knobDiameter (knobSize),
               format, true)
 {
 }
@@ -181,11 +181,18 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
                 const juce::String& parameterId, const juce::String& label,
                 int knobDiameter, ValueFormat format)
-    : MxKnob (state, parameterId, label, knobDiameter, format, false)
+    : MxKnob (&state, parameterId, label, knobDiameter, format, false)
 {
 }
 
-MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
+MxKnob::MxKnob (const juce::String& parameterId, const juce::String& label,
+                MxPluginKnobSize knobSize, ValueFormat format)
+    : MxKnob (nullptr, parameterId, label, MxLayoutTokens::knobDiameter (knobSize),
+              format, true)
+{
+}
+
+MxKnob::MxKnob (juce::AudioProcessorValueTreeState* state,
                 const juce::String& parameterId, const juce::String& label,
                 int knobDiameter, ValueFormat format, bool useStandardPluginStyle)
     : diameter (juce::jmax (1, knobDiameter)),
@@ -225,8 +232,9 @@ MxKnob::MxKnob (juce::AudioProcessorValueTreeState& state,
     valueField.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (valueField);
 
-    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
-        state, parameterId, slider);
+    if (state != nullptr)
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            *state, parameterId, slider);
     MxSkinManager::getInstance().addChangeListener (this);
     refreshValue();
 }
@@ -251,6 +259,14 @@ MxLavaKnob::MxLavaKnob (juce::AudioProcessorValueTreeState& state,
                          const juce::String& label, MxPluginKnobSize size,
                          ValueFormat format)
     : MxKnob (state, parameterId, label, diameterFor (size), format)
+{
+    setValueFieldVisible (false);
+}
+
+MxLavaKnob::MxLavaKnob (const juce::String& parameterId,
+                         const juce::String& label, MxPluginKnobSize size,
+                         ValueFormat format)
+    : MxKnob (parameterId, label, size, format)
 {
     setValueFieldVisible (false);
 }

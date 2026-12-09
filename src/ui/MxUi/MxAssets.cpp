@@ -85,6 +85,20 @@ const char* resourceName (mx::Asset asset)
         case mx::Asset::lavaDisplayScreenFrameHighRes: return "display_screen_frame_2x_png";
         case mx::Asset::lavaHeaderBarBackground: return "header_bar_bg_png";
         case mx::Asset::lavaHeaderBarBackgroundHighRes: return "header_bar_bg_2x_png";
+        case mx::Asset::lavaPadEmpty: return "pad_empty_png";
+        case mx::Asset::lavaPadEmptyHighRes: return "pad_empty_2x_png";
+        case mx::Asset::lavaPadLoaded: return "pad_loaded_png";
+        case mx::Asset::lavaPadLoadedHighRes: return "pad_loaded_2x_png";
+        case mx::Asset::lavaPadHover: return "pad_hover_png";
+        case mx::Asset::lavaPadHoverHighRes: return "pad_hover_2x_png";
+        case mx::Asset::lavaPadSelected: return "pad_selected_png";
+        case mx::Asset::lavaPadSelectedHighRes: return "pad_selected_2x_png";
+        case mx::Asset::lavaPadPressed: return "pad_pressed_png";
+        case mx::Asset::lavaPadPressedHighRes: return "pad_pressed_2x_png";
+        case mx::Asset::lavaPadSelectedRimMask: return "pad_selected_rim_mask_png";
+        case mx::Asset::lavaPadSelectedRimMaskHighRes: return "pad_selected_rim_mask_2x_png";
+        case mx::Asset::lavaPadLedMask: return "pad_led_mask_png";
+        case mx::Asset::lavaPadLedMaskHighRes: return "pad_led_mask_2x_png";
     }
 
     return "";
@@ -151,6 +165,14 @@ mx::Asset highResolutionAsset (mx::Asset asset)
         case mx::Asset::lavaMeterScaleDb: return mx::Asset::lavaMeterScaleDbHighRes;
         case mx::Asset::lavaDisplayScreenFrame: return mx::Asset::lavaDisplayScreenFrameHighRes;
         case mx::Asset::lavaHeaderBarBackground: return mx::Asset::lavaHeaderBarBackgroundHighRes;
+        case mx::Asset::lavaPadEmpty: return mx::Asset::lavaPadEmptyHighRes;
+        case mx::Asset::lavaPadLoaded: return mx::Asset::lavaPadLoadedHighRes;
+        case mx::Asset::lavaPadHover: return mx::Asset::lavaPadHoverHighRes;
+        case mx::Asset::lavaPadSelected: return mx::Asset::lavaPadSelectedHighRes;
+        case mx::Asset::lavaPadPressed: return mx::Asset::lavaPadPressedHighRes;
+        case mx::Asset::lavaPadSelectedRimMask:
+            return mx::Asset::lavaPadSelectedRimMaskHighRes;
+        case mx::Asset::lavaPadLedMask: return mx::Asset::lavaPadLedMaskHighRes;
         case mx::Asset::lavaMeterFill: return mx::Asset::lavaMeterFillHighRes;
         case mx::Asset::lavaMeterWell: return mx::Asset::lavaMeterWellHighRes;
         default: return asset;

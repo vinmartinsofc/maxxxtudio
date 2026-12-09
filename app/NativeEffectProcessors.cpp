@@ -1,5 +1,12 @@
 #include "NativeEffectProcessors.h"
 #include "NativePluginUi.h"
+#include "PanMasterProcessor.h"
+#include "HarmonicMasterProcessor.h"
+#include "ChorusMasterProcessor.h"
+#include "DelayMasterProcessor.h"
+#include "EchoMasterProcessor.h"
+#include "ScopeMasterProcessor.h"
+#include "FilterMasterProcessor.h"
 #include "ThemeKnobSlider.h"
 #include "Theme.h"
 #include "WaveformDisplay.h"
@@ -2810,4 +2817,49 @@ void EqMasterProcessor::setStateInformation (const void* data, int size)
 void EqMasterProcessor::selectABState (int slot)
 {
     ::selectABState (*this, abState, activeAB, slot);
+}
+
+std::unique_ptr<juce::AudioProcessor> createNativeAudioEffectProcessor (
+    const juce::String& identifier)
+{
+    if (identifier == UtilityProcessor::pluginIdentifier)
+        return std::make_unique<UtilityProcessor>();
+    if (identifier == PanMasterProcessor::pluginIdentifier)
+        return std::make_unique<PanMasterProcessor>();
+    if (identifier == HarmonicMasterProcessor::pluginIdentifier)
+        return std::make_unique<HarmonicMasterProcessor>();
+    if (identifier == CompMasterProcessor::pluginIdentifier)
+        return std::make_unique<CompMasterProcessor>();
+    if (identifier == ChainMasterProcessor::pluginIdentifier)
+        return std::make_unique<ChainMasterProcessor>();
+    if (identifier == ChorusMasterProcessor::pluginIdentifier)
+        return std::make_unique<ChorusMasterProcessor>();
+    if (identifier == EqMasterProcessor::pluginIdentifier)
+        return std::make_unique<EqMasterProcessor>();
+    if (identifier == DelayMasterProcessor::pluginIdentifier)
+        return std::make_unique<DelayMasterProcessor>();
+    if (identifier == EchoMasterProcessor::pluginIdentifier)
+        return std::make_unique<EchoMasterProcessor>();
+    if (identifier == ScopeMasterProcessor::pluginIdentifier)
+        return std::make_unique<ScopeMasterProcessor>();
+    if (identifier == FilterMasterProcessor::pluginIdentifier)
+        return std::make_unique<FilterMasterProcessor>();
+    return {};
+}
+
+juce::PluginDescription createNativeAudioEffectDescription (
+    const juce::String& identifier, const juce::AudioProcessor& processor)
+{
+    juce::PluginDescription description;
+    description.name = processor.getName();
+    description.descriptiveName = description.name;
+    description.pluginFormatName = nativePadEffectFormatName;
+    description.category = "Effect";
+    description.manufacturerName = "MaXXXtudio";
+    description.version = "1";
+    description.fileOrIdentifier = identifier;
+    description.uniqueId = identifier.hashCode();
+    description.numInputChannels = processor.getTotalNumInputChannels();
+    description.numOutputChannels = processor.getTotalNumOutputChannels();
+    return description;
 }

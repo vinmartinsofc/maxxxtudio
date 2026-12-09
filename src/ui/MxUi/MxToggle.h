@@ -2,6 +2,7 @@
 
 #include "MxSkin.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
 
 namespace mx
 {
@@ -12,11 +13,16 @@ class MxToggle final : public juce::Component,
 public:
     MxToggle (juce::AudioProcessorValueTreeState&, const juce::String& parameterId,
               const juce::String& label);
+    explicit MxToggle (const juce::String& label);
     ~MxToggle() override;
 
     void setSkin (MxSkin);
     void setTooltip (const juce::String&);
     void setPairLeftAligned (bool);
+    void setToggleState (bool, juce::NotificationType = juce::sendNotificationSync);
+    bool getToggleState() const noexcept;
+    void setToggleEnabled (bool);
+    std::function<void(bool)> onStateChange;
     bool isPairLeftAligned() const noexcept { return pairLeftAligned; }
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -41,5 +47,6 @@ private:
     juce::Image glowCache;
     juce::Rectangle<float> glowBounds;
     bool pairLeftAligned = false;
+    void initialise (const juce::String& toggleName);
 };
 }

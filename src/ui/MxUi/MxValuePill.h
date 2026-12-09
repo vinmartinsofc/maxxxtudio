@@ -2,6 +2,7 @@
 
 #include "MxSkin.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <functional>
 
 namespace mx
 {
@@ -23,6 +24,7 @@ public:
 
     void setSkin (MxSkin);
     void setValue (double);
+    void setTextOverride (std::function<juce::String(double)>);
     double getValue() const noexcept { return value; }
     juce::String getFormattedText() const;
     static juce::String formatValue (double, Unit);
@@ -37,6 +39,7 @@ private:
 
     Unit unit;
     double value;
+    std::function<juce::String(double)> textOverride;
     MxSkin skin;
 };
 }

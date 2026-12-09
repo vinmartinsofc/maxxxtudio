@@ -3,6 +3,7 @@
 #include "MxKnob.h"
 #include "MxValuePill.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
 
 namespace mx
 {
@@ -14,6 +15,9 @@ public:
                        const juce::String& parameterId, const juce::String& label,
                        MxPluginKnobSize, MxValuePill::Unit,
                        double minimumValue, double maximumValue);
+    MxLavaKnobControl (const juce::String& parameterId, const juce::String& label,
+                       MxPluginKnobSize, MxValuePill::Unit,
+                       double minimumValue, double maximumValue);
     ~MxLavaKnobControl() override;
 
     void setSkin (MxSkin);
@@ -22,12 +26,16 @@ public:
     MxLavaKnob& getKnob() noexcept { return knob; }
     juce::Slider& getSlider() noexcept { return knob.getSlider(); }
     int getPreferredHeight() const noexcept;
+    void setValueTextOverride (std::function<juce::String(double)>);
+    void refreshValue();
+    std::function<void()> onValueChange;
 
     void resized() override;
 
 private:
     void sliderValueChanged (juce::Slider*) override;
     void refreshValuePill();
+    void initialise();
 
     MxLavaKnob knob;
     MxValuePill valuePill;

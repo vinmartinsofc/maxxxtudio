@@ -24,6 +24,8 @@ public:
     void clearDisplayHeightOverride();
     void setPresetControlsVisible (bool);
     bool arePresetControlsVisible() const noexcept;
+    void setResetControlVisible (bool);
+    bool isResetControlVisible() const noexcept;
     static juce::Point<int> sizeForClass (MxSizeClass) noexcept;
 
     void setDisplay (juce::Component*);

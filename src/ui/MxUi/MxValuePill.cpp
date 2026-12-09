@@ -38,9 +38,15 @@ void MxValuePill::setValue (double newValue)
     repaint();
 }
 
+void MxValuePill::setTextOverride (std::function<juce::String(double)> formatter)
+{
+    textOverride = std::move (formatter);
+    repaint();
+}
+
 juce::String MxValuePill::getFormattedText() const
 {
-    return formatValue (value, unit);
+    return textOverride ? textOverride (value) : formatValue (value, unit);
 }
 
 juce::String MxValuePill::formatValue (double number, Unit valueUnit)

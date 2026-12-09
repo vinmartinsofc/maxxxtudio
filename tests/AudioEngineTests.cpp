@@ -288,6 +288,33 @@ bool hasEditableKnobEntry (const juce::Component& component)
             return true;
     return false;
 }
+
+template <typename ComponentType, typename Predicate>
+ComponentType* findDescendant (juce::Component& parent, Predicate predicate)
+{
+    for (int index = 0; index < parent.getNumChildComponents(); ++index)
+    {
+        auto* child = parent.getChildComponent (index);
+        if (auto* typedChild = dynamic_cast<ComponentType*> (child);
+            typedChild != nullptr && predicate (*typedChild))
+            return typedChild;
+        if (auto* nested = findDescendant<ComponentType> (*child, predicate))
+            return nested;
+    }
+    return nullptr;
+}
+
+template <typename ComponentType>
+void collectDescendants (juce::Component& parent, std::vector<ComponentType*>& found)
+{
+    for (int index = 0; index < parent.getNumChildComponents(); ++index)
+    {
+        auto* child = parent.getChildComponent (index);
+        if (auto* typedChild = dynamic_cast<ComponentType*> (child))
+            found.push_back (typedChild);
+        collectDescendants<ComponentType> (*child, found);
+    }
+}
 }
 
 TEST_CASE ("MaXXXtudio exposes two dark palettes")
@@ -1282,6 +1309,113 @@ TEST_CASE ("Drum Master exposes stable automatable parameters for every pad")
         }));
 }
 
+TEST_CASE ("Drum Master migration preserves parameter IDs and serialized state")
+{
+        TemporarySampleFile sample;
+        DrumRackProcessor original;
+        juce::String error;
+        REQUIRE (original.loadPadFromFile (0, sample.file, error));
+
+        auto settings = original.padSettings (0);
+        settings.gain = 2.25f;
+        settings.pitchSemitones = -7;
+        settings.startSample = 10;
+        settings.endSample = 100;
+        settings.reverse = true;
+        settings.loop = true;
+        settings.mode = DrumRackProcessor::PlaybackMode::Classic;
+        original.setPadSettings (0, settings);
+
+        juce::MemoryBlock originalState;
+        original.getStateInformation (originalState);
+        DrumRackProcessor restored;
+        restored.setStateInformation (originalState.getData(),
+                                      static_cast<int> (originalState.getSize()));
+        REQUIRE (restored.stateRestoreSucceeded());
+
+        juce::MemoryBlock roundTripState;
+        restored.getStateInformation (roundTripState);
+        CHECK (juce::String::fromUTF8 (static_cast<const char*> (originalState.getData()),
+                                       static_cast<int> (originalState.getSize()))
+               == juce::String::fromUTF8 (static_cast<const char*> (roundTripState.getData()),
+                                          static_cast<int> (roundTripState.getSize())));
+
+        std::vector<juce::String> actualIds;
+        for (auto* parameter : restored.getParameters())
+        {
+            const auto* identified = dynamic_cast<const juce::AudioProcessorParameterWithID*> (
+                parameter);
+            REQUIRE (identified != nullptr);
+            actualIds.push_back (identified->paramID);
+        }
+
+        std::vector<juce::String> expectedIds;
+        constexpr std::array<const char*, DrumRackProcessor::automatablePadParameterCount> suffixes {{
+            "volume", "transpose", "start", "end", "reverse", "loop", "classic"
+        }};
+        for (int pad = 1; pad <= DrumRackProcessor::numPads; ++pad)
+            for (const auto* suffix : suffixes)
+                expectedIds.push_back ("pad_" + juce::String (pad) + "_" + suffix);
+        std::sort (actualIds.begin(), actualIds.end());
+        std::sort (expectedIds.begin(), expectedIds.end());
+        CHECK (actualIds == expectedIds);
+}
+
+TEST_CASE ("Drum Master keeps Loop disabled in One-Shot without clearing its state")
+{
+        juce::ScopedJuceInitialiser_GUI juceInitialiser;
+        DrumRackProcessor processor;
+        auto settings = processor.padSettings (0);
+        settings.loop = true;
+        settings.mode = DrumRackProcessor::PlaybackMode::Classic;
+        processor.setPadSettings (0, settings);
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+        REQUIRE (editor != nullptr);
+
+        auto* loop = findDescendant<mx::MxToggle> (*editor, [] (const auto& toggle)
+        {
+            return toggle.getName() == "loop";
+        });
+        auto* mode = findDescendant<mx::MxComboBox> (*editor, [] (const auto& combo)
+        {
+            return combo.getName() == "playback_mode";
+        });
+        REQUIRE (loop != nullptr);
+        REQUIRE (mode != nullptr);
+        CHECK (loop->isEnabled());
+        CHECK (loop->getToggleState());
+
+        mode->setSelectedId (1, juce::sendNotificationSync);
+        CHECK_FALSE (loop->isEnabled());
+        CHECK (loop->getToggleState());
+        CHECK (processor.padSettings (0).loop);
+        CHECK (processor.padSettings (0).mode == DrumRackProcessor::PlaybackMode::OneShot);
+}
+
+TEST_CASE ("Drum Master clear, undo, and redo preserve loaded and empty pad states")
+{
+        TemporarySampleFile sample;
+        DrumRackProcessor processor;
+        processor.clearPads();
+        CHECK_FALSE (processor.canUndo());
+        CHECK_FALSE (processor.canRedo());
+
+        juce::String error;
+        REQUIRE (processor.loadPadFromFile (0, sample.file, error));
+        CHECK (processor.padSampleLength (0) > 0);
+        CHECK (processor.undo());
+        CHECK (processor.padSampleLength (0) == 0);
+        CHECK (processor.redo());
+        CHECK (processor.padSampleLength (0) > 0);
+
+        processor.clearPads();
+        CHECK (processor.padSampleLength (0) == 0);
+        CHECK (processor.undo());
+        CHECK (processor.padSampleLength (0) > 0);
+        CHECK (processor.redo());
+        CHECK (processor.padSampleLength (0) == 0);
+}
+
 TEST_CASE ("Drum Rack triggers loaded samples from its MIDI pad notes")
 {
     TemporarySampleFile sample;
@@ -1311,8 +1445,20 @@ TEST_CASE ("Drum Rack editor initializes its pad controls before resizing")
 
     REQUIRE (editor != nullptr);
     REQUIRE (DrumRackProcessor::visiblePadCount == 14);
-    REQUIRE (editor->getWidth() == 540);
-    REQUIRE (editor->getHeight() == 334);
+    REQUIRE (editor->getWidth() == 640);
+    REQUIRE (editor->getHeight() == 360);
+    std::vector<juce::TextButton*> pads;
+    collectDescendants (*editor, pads);
+    pads.erase (std::remove_if (pads.begin(), pads.end(), [] (const auto* button)
+    {
+        return ! button->getName().startsWith ("Drum pad ");
+    }), pads.end());
+    REQUIRE (pads.size() == DrumRackProcessor::visiblePadCount);
+    for (const auto* pad : pads)
+    {
+        CHECK (pad->getWidth() == pads.front()->getWidth());
+        CHECK (pad->getHeight() == pads.front()->getHeight());
+    }
     CHECK_FALSE (hasEditableKnobEntry (*editor));
 }
 
@@ -1326,22 +1472,17 @@ TEST_CASE ("Drum Master knob double-click restores each pad default")
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
 
+    std::vector<juce::Slider*> foundKnobs;
+    collectDescendants (*editor, foundKnobs);
     std::array<juce::Slider*, 4> knobs {};
     int knobCount = 0;
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
-        if (auto* slider = dynamic_cast<juce::Slider*> (editor->getChildComponent (index));
-            slider != nullptr
-            && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
+    for (auto* slider : foundKnobs)
+        if (slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
         {
             REQUIRE (knobCount < static_cast<int> (knobs.size()));
             knobs[static_cast<std::size_t> (knobCount++)] = slider;
         }
     REQUIRE (knobCount == static_cast<int> (knobs.size()));
-    for (const auto* knob : knobs)
-    {
-        CHECK (knob->getWidth() == nativePluginUi::kKnobDrum);
-        CHECK (knob->getHeight() == nativePluginUi::kKnobDrum);
-    }
     REQUIRE (knobs[0]->isDoubleClickReturnEnabled());
     REQUIRE (knobs[1]->isDoubleClickReturnEnabled());
     REQUIRE (knobs[2]->isDoubleClickReturnEnabled());
@@ -1413,6 +1554,71 @@ TEST_CASE ("Drum Rack effects process only their assigned pad")
     REQUIRE (output.getSample (1, 0) == 0.5f);
     REQUIRE (processor.removePadEffect (0, 0));
     REQUIRE (processor.padEffects (0).empty());
+}
+
+TEST_CASE ("Drum Rack accepts and restores native MaXXXtudio effects per pad")
+{
+    DrumRackProcessor processor;
+    auto effect = createNativeAudioEffectProcessor (AudioEngine::eqMasterPluginIdentifier);
+    REQUIRE (effect != nullptr);
+    REQUIRE (effect->getParameters().size() > 0);
+    effect->getParameters()[0]->setValue (0.25f);
+    const auto expectedParameterValue = effect->getParameters()[0]->getValue();
+    const auto description = createNativeAudioEffectDescription (
+        AudioEngine::eqMasterPluginIdentifier, *effect);
+    juce::String error;
+    REQUIRE (processor.addPadEffect (0, description, std::move (effect), error));
+    REQUIRE (processor.padEffects (0).size() == 1);
+    CHECK (processor.padEffects (0).front().name == "EQ Master");
+    CHECK (processor.padEffects (1).empty());
+
+    auto state = juce::XmlDocument::parse (processor.stateXml());
+    REQUIRE (state != nullptr);
+    DrumRackProcessor restored;
+    REQUIRE (restored.restoreStateXml (*state));
+    REQUIRE (restored.padEffects (0).size() == 1);
+    CHECK (restored.padEffects (0).front().name == "EQ Master");
+    CHECK (restored.padEffects (1).empty());
+    auto restoredEffect = restored.padEffectProcessor (0, 0);
+    auto* restoredEq = dynamic_cast<EqMasterProcessor*> (restoredEffect.get());
+    REQUIRE (restoredEq != nullptr);
+    CHECK (restoredEq->getParameters()[0]->getValue() == expectedParameterValue);
+}
+
+TEST_CASE ("AudioEngine adds a native effect to the requested Drum Master pad")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Midi);
+    const auto rackDeviceId = engine.addDrumRack (1);
+    REQUIRE (rackDeviceId > 0);
+
+    bool completed = false;
+    juce::String error;
+    engine.addNativePadEffect (1, rackDeviceId, 0, AudioEngine::eqMasterPluginIdentifier,
+                               [&] (const juce::String& result)
+                               {
+                                   error = result;
+                                   completed = true;
+                               });
+
+    auto* messageManager = juce::MessageManager::getInstance();
+    const auto startTime = juce::Time::getMillisecondCounter();
+    while (! completed
+           && juce::Time::getMillisecondCounter() - startTime < 5000)
+        messageManager->runDispatchLoopUntil (10);
+    REQUIRE (completed);
+    CHECK (error.isEmpty());
+
+    auto editor = engine.createDeviceEditor (1, rackDeviceId);
+    REQUIRE (editor != nullptr);
+    auto* effects = findDescendant<mx::MxComboBox> (*editor, [] (const auto& combo)
+    {
+        return combo.getName() == "pad_effects";
+    });
+    REQUIRE (effects != nullptr);
+    REQUIRE (effects->getComboBox().getNumItems() == 1);
+    CHECK (effects->getComboBox().getItemText (0).contains ("EQ Master"));
 }
 
 TEST_CASE ("Drum Rack pad effects can be reordered without removing them")
@@ -1517,13 +1723,12 @@ TEST_CASE ("Drum Rack pad targets accept browser drops, pad swaps, and plugin dr
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
 
-    const auto findPad = [&] (const juce::String& key) -> juce::TextButton*
+    const auto findPad = [&] (const juce::String& key)
     {
-        for (int index = 0; index < editor->getNumChildComponents(); ++index)
-            if (auto* button = dynamic_cast<juce::TextButton*> (editor->getChildComponent (index));
-                button != nullptr && button->getName() == "Drum pad " + key)
-                return button;
-        return nullptr;
+        return findDescendant<juce::TextButton> (*editor, [&] (const auto& button)
+        {
+            return button.getName() == "Drum pad " + key;
+        });
     };
 
     auto* padA = findPad ("A");
@@ -1609,18 +1814,14 @@ TEST_CASE ("Drum Rack pad clicks trigger samples and update the inspector")
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
 
-    juce::TextButton* padA = nullptr;
-    juce::Label* padInspector = nullptr;
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+    auto* padA = findDescendant<juce::TextButton> (*editor, [] (const auto& button)
     {
-        auto* child = editor->getChildComponent (index);
-        if (auto* button = dynamic_cast<juce::TextButton*> (child);
-            button != nullptr && button->getName() == "Drum pad A")
-            padA = button;
-        if (auto* label = dynamic_cast<juce::Label*> (child);
-            label != nullptr && label->getText().startsWith ("Selected pad:"))
-            padInspector = label;
-    }
+        return button.getName() == "Drum pad A";
+    });
+    auto* padInspector = findDescendant<juce::Label> (*editor, [] (const auto& label)
+    {
+        return label.getText().startsWith ("Selected pad:");
+    });
     REQUIRE (padA != nullptr);
     REQUIRE (padA->onClick != nullptr);
     padA->onClick();

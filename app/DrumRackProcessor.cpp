@@ -1,5 +1,6 @@
 #include "DrumRackProcessor.h"
 #include "DrumRackEditor.h"
+#include "NativeEffectProcessors.h"
 #include "RemotePluginProcessor.h"
 #include <algorithm>
 #include <cmath>
@@ -733,8 +734,12 @@ bool DrumRackProcessor::restoreStateXml (const juce::XmlElement& xml)
             }
 
             juce::String error;
-            auto instance = RemotePluginProcessor::create (description, outputSampleRate,
-                                                           maximumBlockSize, error);
+            std::unique_ptr<juce::AudioProcessor> instance;
+            if (description.pluginFormatName == nativePadEffectFormatName)
+                instance = createNativeAudioEffectProcessor (description.fileOrIdentifier);
+            else
+                instance = RemotePluginProcessor::create (description, outputSampleRate,
+                                                          maximumBlockSize, error);
             if (instance == nullptr)
             {
                 effectsRestored = false;
