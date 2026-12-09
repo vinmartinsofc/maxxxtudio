@@ -9,6 +9,43 @@ juce::Colour toolbarActiveColour()
 }
 }
 
+void BpmValueLabel::mouseDown (const juce::MouseEvent& event)
+{
+    dragStartPosition = event.getScreenPosition();
+    dragStartBpm = getText().getDoubleValue();
+    dragging = false;
+    juce::Label::mouseDown (event);
+}
+
+void BpmValueLabel::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! dragging
+        && std::abs (event.getScreenPosition().y - dragStartPosition.y) >= 3)
+    {
+        dragging = true;
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    }
+
+    if (dragging)
+    {
+        constexpr double bpmPerPixel = 0.25;
+        const double delta = static_cast<double> (dragStartPosition.y - event.getScreenPosition().y)
+                           * bpmPerPixel;
+        if (onVerticalDrag)
+            onVerticalDrag (dragStartBpm + delta);
+        return;
+    }
+
+    juce::Label::mouseDrag (event);
+}
+
+void BpmValueLabel::mouseUp (const juce::MouseEvent& event)
+{
+    dragging = false;
+    setMouseCursor (juce::MouseCursor::NormalCursor);
+    juce::Label::mouseUp (event);
+}
+
 void ToolbarVolumeSliderLookAndFeel::drawLinearSlider (
     juce::Graphics& graphics, int x, int y, int width, int height,
     float sliderPosition, float minSliderPosition, float maxSliderPosition,
@@ -232,6 +269,8 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     bpmLabel.setColour (juce::Label::outlineColourId, theme::control().withAlpha (0.0f));
     bpmLabel.setColour (juce::Label::textColourId, theme::text());
     bpmLabel.setFont (Fonts::mono (theme::toolbarBpmFontSize));
+    bpmLabel.setTooltip ("Drag up or down to adjust BPM. Double-click to enter a value, then press Enter.");
+    bpmLabel.onVerticalDrag = [this] (double bpm) { setBpm (bpm); };
     bpmLabel.onEditorShow = [this]
     {
         if (auto* editor = bpmLabel.getCurrentTextEditor())

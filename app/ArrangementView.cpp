@@ -1378,7 +1378,7 @@ public:
             return;
         }
 
-        if (! (e.mods.isCtrlDown() && hasRangeSelection))
+        if (! (hasRangeSelection && (e.mods.isCtrlDown() || e.mods.isPopupMenu())))
             hasRangeSelection = false;
 
         if (row == static_cast<int> (project.tracks.size()))
@@ -1628,7 +1628,7 @@ public:
     void showContextMenu (const Hit& h, int trackId)
     {
         juce::Component::SafePointer<Lanes> safeThis (this);
-        juce::PopupMenu menu, gridMenu;
+        juce::PopupMenu menu;
         const bool isAudio = h.audioClip != nullptr;
         const int clipId = isAudio ? h.audioClip->id : (h.clip != nullptr ? h.clip->id : -1);
         const bool hasSelection = ! selectedClips.empty() || hasRangeSelection;
@@ -1647,11 +1647,12 @@ public:
             const auto currentColour = isAudio
                 ? (audioClip != nullptr ? audioClip->colour : 0u)
                 : (midiClip != nullptr ? midiClip->colour : 0u);
-            juce::PopupMenu clipColourMenu;
-            clipColourMenu.addItem (
-                juce::PopupMenu::Item (theme::ui ("Automatic"))
+            const bool canChangeClipColour = audioClip != nullptr || midiClip != nullptr;
+            menu.addItem (
+                juce::PopupMenu::Item (theme::ui ("Clip Color: Automatic"))
                     .setID (20)
                     .setTicked (currentColour == 0)
+                    .setEnabled (canChangeClipColour)
                     .setAction ([safeThis, trackId, clipId, isAudio]
                     {
                         if (safeThis != nullptr)
@@ -1663,10 +1664,11 @@ public:
             for (std::size_t i = 0; i < trackColourNames.size(); ++i)
             {
                 const auto colour = trackColours[i];
-                clipColourMenu.addItem (
-                    juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+                menu.addItem (
+                    juce::PopupMenu::Item (theme::ui ("Clip Color: ") + theme::ui (trackColourNames[i]))
                         .setID (21 + static_cast<int> (i))
                         .setTicked (currentColour == colour)
+                        .setEnabled (canChangeClipColour)
                         .setAction ([safeThis, trackId, clipId, isAudio, colour]
                         {
                             if (safeThis != nullptr)
@@ -1676,8 +1678,6 @@ public:
                             }
                         }));
             }
-            menu.addSubMenu (theme::ui ("Clip Color"), clipColourMenu,
-                             audioClip != nullptr || midiClip != nullptr);
             const bool enabled = isAudio ? (audioClip != nullptr && audioClip->enabled)
                                          : (midiClip != nullptr && midiClip->enabled);
             menu.addItem (4, theme::ui (enabled ? "Disable Clip (0)" : "Enable Clip (0)"));
@@ -1744,10 +1744,12 @@ public:
         static constexpr const char* gridLabels[] { "1/4", "1/8", "1/16", "1/32", "1/64",
                                                      "1/4T", "1/8T", "1/16T", "1/32T", "1 bar" };
         for (int i = 0; i < 10; ++i)
-            gridMenu.addItem (100 + i, theme::ui (gridLabels[i]), true,
-                              std::abs (owner.gridBeats() - gridValues[i]) < 1.0e-9);
-        gridMenu.addItem (110, theme::ui ("No Grid"), true, owner.gridBeats() <= 0.0);
-        menu.addSubMenu (theme::ui ("Editing Grid"), gridMenu);
+            menu.addItem (100 + i, theme::ui ("Grid: ") + theme::ui (gridLabels[i]), true,
+                          std::abs (owner.gridBeats() - gridValues[i]) < 1.0e-9);
+        menu.addItem (110, theme::ui ("Grid: No Grid"), true, owner.gridBeats() <= 0.0);
+        menu.addItem (111, theme::ui ("Adaptive Grid"), true, owner.adaptiveGridEnabled);
+        menu.addItem (112, theme::ui ("Narrow Grid"));
+        menu.addItem (113, theme::ui ("Widen Grid"));
 
         const double splitBeat = owner.playhead;
         const auto* selectedTrack = project.track (trackId);
@@ -1774,6 +1776,21 @@ public:
             if (result == 110)
             {
                 safeThis->owner.setGridBeat (0.0);
+                return;
+            }
+            if (result == 111)
+            {
+                safeThis->owner.setAdaptiveGrid (! safeThis->owner.adaptiveGridEnabled);
+                return;
+            }
+            if (result == 112)
+            {
+                safeThis->owner.setGridBeat (std::max (1.0 / 64.0, safeThis->owner.gridBeats() * 0.5));
+                return;
+            }
+            if (result == 113)
+            {
+                safeThis->owner.setGridBeat (std::min (4.0, safeThis->owner.gridBeats() * 2.0));
                 return;
             }
             if (result == 6)
@@ -2776,7 +2793,6 @@ public:
                 if (selectionAnchor.trackId < 0)
                     selectionAnchor = selectedClips.front();
                 setProjectSelection (selectedClips.back());
-                updateRangeFromSelection (true);
             }
             clipMarqueeSelection = false;
         }
@@ -4415,8 +4431,9 @@ private:
     void duplicateSelectedClips()
     {
         double start = 0.0, end = 0.0;
-        const bool duplicateRange = selectedClips.empty();
-        std::vector<ClipSelection> sources = selectedClips;
+        const bool duplicateRange = hasRangeSelection;
+        std::vector<ClipSelection> sources = duplicateRange
+            ? std::vector<ClipSelection>() : selectedClips;
         std::vector<int> selectedTrackIds;
 
         if (duplicateRange)
@@ -6914,13 +6931,13 @@ public:
     void showTrackMenu()
     {
         juce::PopupMenu m;
-        juce::PopupMenu colourMenu;
         const auto* selected = project.track (trackId);
         juce::Component::SafePointer<Header> safeThis (this);
-        colourMenu.addItem (
-            juce::PopupMenu::Item (theme::ui ("Automatic"))
+        m.addItem (
+            juce::PopupMenu::Item (theme::ui ("Track Color: Automatic"))
                 .setID (10)
                 .setTicked (selected != nullptr && selected->colour == 0)
+                .setEnabled (selected != nullptr)
                 .setAction ([safeThis, trackId = trackId]
                 {
                     if (safeThis != nullptr)
@@ -6933,10 +6950,11 @@ public:
         for (std::size_t i = 0; i < trackColourNames.size(); ++i)
         {
             const auto colour = trackColours[i];
-            colourMenu.addItem (
-                juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+            m.addItem (
+                juce::PopupMenu::Item (theme::ui ("Track Color: ") + theme::ui (trackColourNames[i]))
                     .setID (11 + static_cast<int> (i))
                     .setTicked (selected != nullptr && selected->colour == colour)
+                    .setEnabled (selected != nullptr)
                     .setAction ([safeThis, trackId = trackId, colour]
                     {
                         if (safeThis != nullptr)
@@ -6947,7 +6965,6 @@ public:
                         }
                     }));
         }
-        m.addSubMenu (theme::ui ("Track Color"), colourMenu, selected != nullptr);
         m.addItem (1, theme::ui ("New MIDI Track"));
         m.addItem (3, theme::ui ("New Audio Track"));
         const bool canGroup = project.selectedTrackIds.size() >= 2
@@ -7465,13 +7482,14 @@ public:
 private:
     void showTrackMenu()
     {
-        juce::PopupMenu colourMenu;
+        juce::PopupMenu menu;
         const auto* selected = project.masterTrack.get();
         juce::Component::SafePointer<MasterHeader> safeThis (this);
-        colourMenu.addItem (
-            juce::PopupMenu::Item (theme::ui ("Automatic"))
+        menu.addItem (
+            juce::PopupMenu::Item (theme::ui ("Track Color: Automatic"))
                 .setID (10)
                 .setTicked (selected != nullptr && selected->colour == 0)
+                .setEnabled (selected != nullptr)
                 .setAction ([safeThis]
                 {
                     if (safeThis != nullptr)
@@ -7483,10 +7501,11 @@ private:
         for (std::size_t i = 0; i < trackColourNames.size(); ++i)
         {
             const auto colour = trackColours[i];
-            colourMenu.addItem (
-                juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
+            menu.addItem (
+                juce::PopupMenu::Item (theme::ui ("Track Color: ") + theme::ui (trackColourNames[i]))
                     .setID (11 + static_cast<int> (i))
                     .setTicked (selected != nullptr && selected->colour == colour)
+                    .setEnabled (selected != nullptr)
                     .setAction ([safeThis, colour]
                     {
                         if (safeThis != nullptr)
@@ -7497,8 +7516,6 @@ private:
                     }));
         }
 
-        juce::PopupMenu menu;
-        menu.addSubMenu (theme::ui ("Track Color"), colourMenu, selected != nullptr);
         menu.showMenuAsync ({}, [] (int) {});
     }
 

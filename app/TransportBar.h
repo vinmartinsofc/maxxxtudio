@@ -14,6 +14,20 @@ public:
                            juce::Slider::SliderStyle, juce::Slider&) override;
 };
 
+class BpmValueLabel final : public juce::Label
+{
+public:
+    std::function<void (double)> onVerticalDrag;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::Point<int> dragStartPosition;
+    double dragStartBpm = 120.0;
+    bool dragging = false;
+};
+
 // Transport bar: play/pause, stop, loop, BPM, and position (bar.beat.sixteenth).
 class TransportBar : public juce::Component, private juce::Timer
 {
@@ -92,7 +106,8 @@ private:
     ToolbarIconButton pianoRollButton { icons::IconId::PianoRoll, "Piano Roll" },
                       computerKeyboardButton { icons::IconId::MidiKeyboard, "Computer MIDI Keyboard" };
     ToolbarIconButton followButton { icons::IconId::Follow, "Follow Arrangement" };
-    juce::Label bpmLabel, positionLabel, bpmCaption { {}, "BPM" };
+    BpmValueLabel bpmLabel;
+    juce::Label positionLabel, bpmCaption { {}, "BPM" };
     juce::Rectangle<int> bpmDisplayBounds;
     juce::Rectangle<int> cpuMeterBounds;
     juce::Rectangle<int> midiStatusBounds;

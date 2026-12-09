@@ -9,6 +9,7 @@ void RollModel::setClip (roll::Clip* c)
 {
     clipPtr = (c != nullptr) ? c : &dummyClip;
     selection.clear();
+    clearSelectionTimeRange();
     history.clear();
     insertBeat = 0.0;
     rebuildRows();
@@ -100,6 +101,7 @@ void RollModel::redo()
 
 void RollModel::selectAll()
 {
+    clearSelectionTimeRange();
     selection.clear();
     for (const auto& n : clip().notes()) selection.insert (n.id);
     sendChangeMessage();
@@ -107,6 +109,7 @@ void RollModel::selectAll()
 
 void RollModel::selectNotesAtPitch (int pitch, bool additive)
 {
+    clearSelectionTimeRange();
     if (! additive)
         selection.clear();
 
@@ -117,9 +120,30 @@ void RollModel::selectNotesAtPitch (int pitch, bool additive)
     sendChangeMessage();
 }
 
+void RollModel::setSelectionTimeRange (double startBeat, double endBeat)
+{
+    const double start = std::clamp (std::min (startBeat, endBeat), 0.0, clip().length());
+    const double end = std::clamp (std::max (startBeat, endBeat), 0.0, clip().length());
+    if (end - start <= 1.0e-9)
+        clearSelectionTimeRange();
+    else
+        selectionTimeRange = std::make_pair (start, end);
+}
+
+std::optional<double> RollModel::firstSelectedNoteStartBeat() const
+{
+    std::optional<double> earliest;
+    for (const int id : selection)
+        if (const auto* note = clip().find (id);
+            note != nullptr && (! earliest.has_value() || note->startBeats < *earliest))
+            earliest = note->startBeats;
+    return earliest;
+}
+
 void RollModel::deleteSelected()
 {
     if (selection.empty()) return;
+    clearSelectionTimeRange();
     beginEdit();
     for (int id : selection) clip().removeNote (id);
     selection.clear();
@@ -136,7 +160,10 @@ void RollModel::duplicateSelected()
     for (int id : selection)
         if (auto* n = clip().find (id)) { minStart = std::min (minStart, n->startBeats); maxEnd = std::max (maxEnd, n->endBeats()); }
 
-    const double shift = std::max (gridBeats, std::ceil ((maxEnd - minStart) / gridBeats - 1.0e-9) * gridBeats);
+    const auto sourceTimeRange = selectionTimeRange;
+    const double shift = sourceTimeRange.has_value()
+        ? sourceTimeRange->second - sourceTimeRange->first
+        : std::max (gridBeats, std::ceil ((maxEnd - minStart) / gridBeats - 1.0e-9) * gridBeats);
 
     beginEdit();
     std::set<int> newSelection;
@@ -149,12 +176,17 @@ void RollModel::duplicateSelected()
             newSelection.insert (clip().addNote (copy));
         }
 
-    double newEnd = 0.0;
+    double newEnd = sourceTimeRange.has_value()
+        ? sourceTimeRange->second + shift : 0.0;
     for (int id : newSelection) if (auto* n = clip().find (id)) newEnd = std::max (newEnd, n->endBeats());
     extendToFit (newEnd);
 
     selection = newSelection;
     resolveOverlaps (selection);
+    if (sourceTimeRange.has_value())
+        setSelectionTimeRange (sourceTimeRange->second, sourceTimeRange->second + shift);
+    else
+        clearSelectionTimeRange();
     notify (true);
     endEdit();
 }
@@ -255,6 +287,7 @@ void RollModel::copySelected (bool cut)
 void RollModel::paste()
 {
     if (clipboard.empty()) return;
+    clearSelectionTimeRange();
     beginEdit();
     std::set<int> pasted;
     double newEnd = 0.0;

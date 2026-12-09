@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "Arrangement.h"
 #include "Theme.h"
 #include "PanelCard.h"
 #include "IconActionButton.h"
@@ -17,12 +18,17 @@ public:
     explicit AudioFileBrowser (const juce::AudioFormatManager&);
     ~AudioFileBrowser() override;
     std::function<void (const juce::File&)> onPreviewRequested;
+    std::function<void()> onPreviewToggleRequested;
+    std::function<void (double)> onPreviewSeekRequested;
     std::function<void()> onPreviewStopRequested;
     std::function<void (float)> onPreviewGainChanged;
     std::function<bool (const juce::File&)> canDeleteFile;
     void setFavoritesMode (bool);
     void stopPreview();
     void revealFile (const juce::File&);
+    void setPreviewWaveform (const std::vector<roll::WaveformRange>&);
+    void setPreviewPlaybackState (bool loaded, bool playing);
+    void setPreviewPosition (double normalizedPosition);
     void setStatus (const juce::String& text) { status.setText (text, juce::dontSendNotification); }
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -76,6 +82,9 @@ private:
     bool isAudioFile (const juce::File&) const;
     void timerCallback() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void seekPreviewAt (float x);
 
     juce::Label title { {}, "Audio Files" };
     juce::Label status { {}, "Select an audio file to preview" };
@@ -87,6 +96,10 @@ private:
     juce::ToggleButton autoPreviewButton { "Auto" };
     juce::Label previewGainLabel { {}, "Volume" };
     juce::Slider previewGain;
+    std::vector<roll::WaveformRange> previewWaveform;
+    juce::Rectangle<int> previewWaveformBounds;
+    double previewPosition = 0.0;
+    bool previewLoaded = false, previewPlaying = false, waveformDragging = false;
     juce::File selectedFile;
     juce::File searchDirectory;
     std::vector<juce::File> searchResults;

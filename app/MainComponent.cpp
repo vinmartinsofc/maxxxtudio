@@ -1912,7 +1912,6 @@ MainComponent::MainComponent (
             transportPaused = false;
             pendingArrangementSeek = true;
             pendingArrangementSeekBeat = g;
-            transport.togglePlay();
         }
         else
             pendingArrangementSeek = false;
@@ -2392,6 +2391,8 @@ MainComponent::MainComponent (
     audioBrowser.onPreviewRequested = [this] (const juce::File& file)
     {
         stopGroovePreview();
+        currentAudioPreview.reset();
+        audioPreviewPaused = false;
         const int request = ++previewLoadToken;
         ++pendingPreviewLoads;
         updateActionIndicator();
@@ -2408,16 +2409,57 @@ MainComponent::MainComponent (
                 return;
             if (error.isNotEmpty() || data == nullptr)
             {
+                currentAudioPreview.reset();
+                audioBrowser.setPreviewPlaybackState (false, false);
                 audioBrowser.setStatus ("Preview error: " + error);
                 return;
             }
-            engine.previewAudio (std::move (data));
+            currentAudioPreview = data;
+            audioPreviewPaused = false;
+            audioBrowser.setPreviewWaveform (data->waveform);
+            engine.previewAudio (currentAudioPreview);
+            audioBrowser.setPreviewPlaybackState (true, true);
             audioBrowser.setStatus ("Tocando: " + file.getFileName());
         });
+    };
+    audioBrowser.onPreviewToggleRequested = [this]
+    {
+        if (currentAudioPreview == nullptr)
+            return;
+
+        if (engine.isAudioPreviewPlaying())
+        {
+            engine.pauseAudioPreview();
+            audioPreviewPaused = true;
+        }
+        else if (audioPreviewPaused)
+        {
+            engine.resumeAudioPreview();
+            audioPreviewPaused = false;
+        }
+        else
+        {
+            engine.previewAudio (currentAudioPreview);
+        }
+        audioBrowser.setPreviewPlaybackState (true, engine.isAudioPreviewPlaying());
+    };
+    audioBrowser.onPreviewSeekRequested = [this] (double normalizedPosition)
+    {
+        if (currentAudioPreview == nullptr || currentAudioPreview->durationSeconds <= 0.0)
+            return;
+
+        const double position = std::clamp (normalizedPosition, 0.0, 1.0)
+            * currentAudioPreview->durationSeconds;
+        engine.seekAudioPreview (position);
+        if (! engine.isAudioPreviewPlaying() && ! audioPreviewPaused)
+            engine.previewAudio (currentAudioPreview, position);
+        audioBrowser.setPreviewPlaybackState (true, engine.isAudioPreviewPlaying());
     };
     audioBrowser.onPreviewStopRequested = [this]
     {
         ++previewLoadToken;
+        currentAudioPreview.reset();
+        audioPreviewPaused = false;
         stopGroovePreview();
         engine.stopAudioPreview();
     };
@@ -2452,6 +2494,17 @@ MainComponent::MainComponent (
             engine.graph().seek (seekBeat);
             arrangement.setPlayhead (seekBeat);
             editor.setPlayhead (seekBeat - model.clipStartBeats);
+            return;
+        }
+        if (const auto selectedNoteStart = model.firstSelectedNoteStartBeat())
+        {
+            const double seekBeat = model.clipStartBeats + *selectedNoteStart;
+            suppressSongStartOnce = false;
+            transportPaused = false;
+            transportPosition = seekBeat;
+            engine.graph().seek (seekBeat);
+            arrangement.setPlayhead (seekBeat);
+            editor.setPlayhead (*selectedNoteStart);
             return;
         }
         if (transportPaused && ! pendingArrangementSeek)
@@ -2671,6 +2724,7 @@ MainComponent::MainComponent (
             referenceMasterWindow->onPlayRequested = [this]
                 (std::shared_ptr<const AudioFileData> data, double startPositionSeconds)
             {
+                audioBrowser.stopPreview();
                 engine.previewAudio (std::move (data), startPositionSeconds);
             };
             referenceMasterWindow->onPauseRequested = [this] { engine.pauseAudioPreview(); };
@@ -6963,6 +7017,7 @@ void MainComponent::previewGroove (const roll::GrooveTemplate& groove)
         return;
     }
 
+    audioBrowser.stopPreview();
     const double bpm = engine.graph().getBpm();
     auto preview = std::isfinite (bpm) && bpm > 0.0
         ? createGroovePreviewAudio (groove, bpm) : nullptr;
@@ -7123,6 +7178,12 @@ void MainComponent::timerCallback()
 {
     updateComputerMidiKeyboard();
     updatePluginWindowNavigator();
+    if (currentAudioPreview != nullptr && currentAudioPreview->durationSeconds > 0.0)
+    {
+        audioBrowser.setPreviewPosition (engine.getAudioPreviewPositionSeconds()
+                                         / currentAudioPreview->durationSeconds);
+        audioBrowser.setPreviewPlaybackState (true, engine.isAudioPreviewPlaying());
+    }
     std::array<float, SequencerGraph::visualizationSampleCount> leftSamples {};
     std::array<float, SequencerGraph::visualizationSampleCount> rightSamples {};
     double sampleRate = 44100.0;

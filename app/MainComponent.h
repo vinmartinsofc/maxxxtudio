@@ -274,6 +274,8 @@ private:
     int pluginWindowScrollOffset = 0, pluginWindowScrollRange = 0;
     std::uintptr_t pluginNavigatorForegroundWindow = 0;
     int previewLoadToken = 0;
+    std::shared_ptr<const AudioFileData> currentAudioPreview;
+    bool audioPreviewPaused = false;
     int pendingAudioLoads = 0, pendingPreviewLoads = 0;
     bool scanningPlugins = false;
     bool projectFileOperationInProgress = false;

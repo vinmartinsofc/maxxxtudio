@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "PianoRollEditor.h"
+#include <algorithm>
+#include <vector>
 
 TEST_CASE ("Piano Roll locators move independently and remain ordered")
 {
@@ -59,6 +61,68 @@ TEST_CASE ("Piano keys select notes by pitch and Ctrl+D duplicates the selection
     const juce::KeyPress duplicate ('D', juce::ModifierKeys::ctrlModifier, 'D');
     REQUIRE (grid.keyPressed (duplicate));
     REQUIRE (clip.notes().size() == 6);
+}
+
+TEST_CASE ("Piano Roll playback start and duplication preserve selected-note timing")
+{
+    roll::Clip clip (8.0);
+    const int later = clip.addNote ({ 64, 2.0, 0.5, 100 });
+    const int earlier = clip.addNote ({ 60, 1.0, 0.5, 100 });
+
+    RollModel model;
+    model.setClip (&clip);
+    model.selection = { later, earlier };
+    REQUIRE (model.firstSelectedNoteStartBeat() == 1.0);
+
+    model.duplicateSelected();
+
+    REQUIRE (model.selection.size() == 2);
+    const auto findSelectedStart = [&] (int pitch)
+    {
+        for (const int id : model.selection)
+            if (const auto* note = clip.find (id); note != nullptr && note->pitch == pitch)
+                return note->startBeats;
+        return -1.0;
+    };
+    CHECK (findSelectedStart (60) == 2.5);
+    CHECK (findSelectedStart (64) == 3.5);
+    CHECK (model.firstSelectedNoteStartBeat() == 2.5);
+}
+
+TEST_CASE ("Piano Roll duplication anchors selected notes to the selected time range")
+{
+    roll::Clip clip (8.0);
+    const int first = clip.addNote ({ 60, 2.0, 0.25, 100 });
+    const int second = clip.addNote ({ 64, 2.5, 0.25, 100 });
+
+    RollModel model;
+    model.setClip (&clip);
+    model.selection = { first, second };
+    model.setSelectionTimeRange (2.0, 3.0);
+    REQUIRE (model.selectedTimeRange().has_value());
+    CHECK (model.selectedTimeRange()->first == 2.0);
+    CHECK (model.selectedTimeRange()->second == 3.0);
+
+    model.duplicateSelected();
+
+    REQUIRE (model.selection.size() == 2);
+    const auto selectedStarts = [&]
+    {
+        std::vector<double> starts;
+        for (const int id : model.selection)
+            if (const auto* note = clip.find (id))
+                starts.push_back (note->startBeats);
+        std::sort (starts.begin(), starts.end());
+        return starts;
+    }();
+    const std::vector<double> expectedStarts { 3.0, 3.5 };
+    CHECK (selectedStarts == expectedStarts);
+    CHECK (clip.find (first)->startBeats == 2.0);
+    CHECK (clip.find (second)->startBeats == 2.5);
+    CHECK (clip.notes().size() == 4);
+    REQUIRE (model.selectedTimeRange().has_value());
+    CHECK (model.selectedTimeRange()->first == 3.0);
+    CHECK (model.selectedTimeRange()->second == 4.0);
 }
 
 TEST_CASE ("Scale Fold shows only pitches in the selected scale")

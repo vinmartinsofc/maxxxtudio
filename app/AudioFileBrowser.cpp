@@ -1,6 +1,7 @@
 #include "AudioFileBrowser.h"
 #include "FavoriteColorPalette.h"
 #include "AppModalDialog.h"
+#include "WaveformDisplay.h"
 #if defined(_WIN32)
  #ifndef NOMINMAX
   #define NOMINMAX
@@ -9,6 +10,7 @@
 #endif
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <set>
 #include <utility>
@@ -432,16 +434,20 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
 
     previewButton.onClick = [this]
     {
-        if (selectedFile.existsAsFile() && onPreviewRequested)
+        if (previewLoaded && onPreviewToggleRequested)
+        {
+            onPreviewToggleRequested();
+        }
+        else if (selectedFile.existsAsFile() && onPreviewRequested)
         {
             setStatus ("Loading preview...");
             onPreviewRequested (selectedFile);
         }
     };
+    previewButton.setTooltip ("Play or pause the selected audio preview");
     stopButton.onClick = [this]
     {
-        if (onPreviewStopRequested)
-            onPreviewStopRequested();
+        stopPreview();
         setStatus ("Preview stopped");
     };
     autoPreviewButton.setClickingTogglesState (true);
@@ -553,20 +559,82 @@ void AudioFileBrowser::updateHistoryButtons()
 
 void AudioFileBrowser::mouseDown (const juce::MouseEvent& event)
 {
+    if (event.eventComponent == this && event.mods.isLeftButtonDown()
+        && previewLoaded && previewWaveformBounds.contains (event.position.toInt()))
+    {
+        waveformDragging = true;
+        seekPreviewAt (event.position.x);
+        return;
+    }
+
     auto* target = event.eventComponent;
     if (target != this && (target == nullptr || ! isParentOf (target)))
         stopPreview();
 }
 
+void AudioFileBrowser::mouseDrag (const juce::MouseEvent& event)
+{
+    if (waveformDragging)
+        seekPreviewAt (event.position.x);
+}
+
+void AudioFileBrowser::mouseUp (const juce::MouseEvent&)
+{
+    waveformDragging = false;
+}
+
+void AudioFileBrowser::seekPreviewAt (float x)
+{
+    const auto area = previewWaveformBounds.reduced (5);
+    if (area.isEmpty())
+        return;
+
+    const double position = std::clamp (
+        static_cast<double> (x - area.getX()) / std::max (1, area.getWidth()), 0.0, 1.0);
+    setPreviewPosition (position);
+    if (onPreviewSeekRequested)
+        onPreviewSeekRequested (position);
+}
+
 void AudioFileBrowser::stopPreview()
 {
+    waveformDragging = false;
     if (onPreviewStopRequested)
         onPreviewStopRequested();
+    setPreviewWaveform ({});
+    setPreviewPlaybackState (false, false);
+    setPreviewPosition (0.0);
 }
 
 void AudioFileBrowser::paint (juce::Graphics& g)
 {
     PanelCard::paint (g);
+    if (previewWaveformBounds.isEmpty())
+        return;
+
+    auto area = previewWaveformBounds.toFloat().reduced (1.0f);
+    g.setColour (theme::panelLight());
+    g.fillRoundedRectangle (area, 4.0f);
+    g.setColour (theme::border());
+    g.drawRoundedRectangle (area, 4.0f, 1.0f);
+    area = area.reduced (5.0f);
+    if (previewWaveform.empty())
+    {
+        g.setColour (theme::textDim());
+        g.setFont (theme::fontOptions (11.0f));
+        g.drawText ("Preview waveform", area, juce::Justification::centred);
+        return;
+    }
+
+    drawWaveformEnvelope (g, area, previewWaveform, theme::accent(),
+                          std::max (0.0f, area.getHeight() * 0.42f));
+    if (previewLoaded)
+    {
+        const float playheadX = area.getX() + static_cast<float> (previewPosition) * area.getWidth();
+        g.setColour (theme::playhead());
+        g.drawVerticalLine (static_cast<int> (std::lround (playheadX)),
+                            area.getY(), area.getBottom());
+    }
 }
 
 void AudioFileBrowser::resized()
@@ -590,8 +658,39 @@ void AudioFileBrowser::resized()
     previewGainLabel.setBounds (volume.removeFromLeft (48));
     previewGain.setBounds (volume);
     area.removeFromTop (4);
+    previewWaveformBounds = area.removeFromTop (44);
+    area.removeFromTop (4);
     tree.setBounds (area.removeFromTop (std::max (0, area.getHeight() - 30)));
     status.setBounds (area);
+}
+
+void AudioFileBrowser::setPreviewWaveform (const std::vector<roll::WaveformRange>& waveform)
+{
+    previewWaveform = waveform;
+    repaint (previewWaveformBounds);
+}
+
+void AudioFileBrowser::setPreviewPlaybackState (bool loaded, bool playing)
+{
+    const bool newPlaying = loaded && playing;
+    if (previewLoaded == loaded && previewPlaying == newPlaying)
+        return;
+
+    previewLoaded = loaded;
+    previewPlaying = newPlaying;
+    previewButton.setButtonText (previewPlaying ? "Pause" : previewLoaded ? "Play" : "Preview");
+    previewButton.setEnabled (selectedFile.existsAsFile());
+    repaint (previewWaveformBounds);
+}
+
+void AudioFileBrowser::setPreviewPosition (double normalizedPosition)
+{
+    const double position = std::clamp (normalizedPosition, 0.0, 1.0);
+    if (std::abs (previewPosition - position) < 1.0e-4)
+        return;
+
+    previewPosition = position;
+    repaint (previewWaveformBounds);
 }
 
 void AudioFileBrowser::setFavoritesMode (bool showing)
@@ -652,8 +751,7 @@ void AudioFileBrowser::selectFile (const juce::File& file)
 {
     selectedFile = file.existsAsFile() && isAudioFile (file) ? file : juce::File();
     previewButton.setEnabled (selectedFile.existsAsFile());
-    if (onPreviewStopRequested)
-        stopPreview();
+    stopPreview();
     setStatus (selectedFile.existsAsFile()
                    ? "Selected: " + selectedFile.getFileName()
                    : "Select an audio file to preview");

@@ -67,34 +67,33 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
 {
     const bool hasSelection = ! model.selection.empty();
     const bool canSelectNotes = ! model.clip().notes().empty();
-    juce::PopupMenu editMenu, noteMenu, gridMenu, viewMenu, menu;
-    editMenu.addItem (1, "Undo", model.canGlobalUndo ? model.canGlobalUndo() : model.history.canUndo());
-    editMenu.addItem (2, "Redo", model.canGlobalRedo ? model.canGlobalRedo() : model.history.canRedo());
-    editMenu.addSeparator();
-    editMenu.addItem (3, "Recortar", hasSelection);
-    editMenu.addItem (4, "Copy", hasSelection);
-    editMenu.addItem (5, "Paste", model.hasClipboardContents());
-    editMenu.addItem (6, "Duplicate", hasSelection);
-    editMenu.addItem (7, "Delete", hasSelection);
-    editMenu.addItem (8, "Quantizar", hasSelection);
-    editMenu.addItem (9, "Select All Notes", canSelectNotes);
+    juce::PopupMenu menu;
+    menu.addItem (1, "Undo", model.canGlobalUndo ? model.canGlobalUndo() : model.history.canUndo());
+    menu.addItem (2, "Redo", model.canGlobalRedo ? model.canGlobalRedo() : model.history.canRedo());
+    menu.addSeparator();
+    menu.addItem (3, "Recortar", hasSelection);
+    menu.addItem (4, "Copy", hasSelection);
+    menu.addItem (5, "Paste", model.hasClipboardContents());
+    menu.addItem (6, "Duplicate", hasSelection);
+    menu.addItem (7, "Delete", hasSelection);
+    menu.addItem (8, "Quantizar", hasSelection);
+    menu.addItem (9, "Select All Notes", canSelectNotes);
+    menu.addSeparator();
+    menu.addItem (20, "Mute / Unmute", hasSelection);
+    menu.addItem (21, "Move Left", hasSelection);
+    menu.addItem (22, "Move Right", hasSelection);
+    menu.addItem (23, "Raise by one semitone", hasSelection);
+    menu.addItem (24, "Lower by one semitone", hasSelection);
+    menu.addItem (25, "Raise by one octave", hasSelection);
+    menu.addItem (26, "Lower by one octave", hasSelection);
+    menu.addItem (27, "Increase Duration", hasSelection);
+    menu.addItem (28, "Decrease Duration", hasSelection);
+    menu.addSeparator();
 
-    noteMenu.addItem (20, "Mute / Unmute", hasSelection);
-    noteMenu.addSeparator();
-    noteMenu.addItem (21, "Move Left", hasSelection);
-    noteMenu.addItem (22, "Move Right", hasSelection);
-    noteMenu.addItem (23, "Raise by one semitone", hasSelection);
-    noteMenu.addItem (24, "Lower by one semitone", hasSelection);
-    noteMenu.addItem (25, "Raise by one octave", hasSelection);
-    noteMenu.addItem (26, "Lower by one octave", hasSelection);
-    noteMenu.addSeparator();
-    noteMenu.addItem (27, "Increase Duration", hasSelection);
-    noteMenu.addItem (28, "Decrease Duration", hasSelection);
-
-    const auto addGridChoice = [&gridMenu, this] (int id, const juce::String& label, double beats, bool triplet)
+    const auto addGridChoice = [&menu, this] (int id, const juce::String& label, double beats, bool triplet)
     {
         const bool selected = std::abs (model.baseGrid - beats) < 1.0e-9 && model.triplet == triplet;
-        gridMenu.addItem (id, label, true, selected);
+        menu.addItem (id, label, true, selected);
     };
     addGridChoice (101, "1/1", 4.0, false);
     addGridChoice (102, "1/2", 2.0, false);
@@ -103,27 +102,22 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
     addGridChoice (105, "1/16", 0.25, false);
     addGridChoice (106, "1/32", 0.125, false);
     addGridChoice (107, "1/64", 0.0625, false);
-    gridMenu.addSeparator();
     addGridChoice (108, "1/4T", 1.0, true);
     addGridChoice (109, "1/8T", 0.5, true);
     addGridChoice (110, "1/16T", 0.25, true);
     addGridChoice (111, "1/32T", 0.125, true);
     addGridChoice (112, "1/64T", 0.0625, true);
-
-    viewMenu.addItem (30, "Draw Mode", true, model.drawMode);
-    viewMenu.addItem (31, "Highlight Scale", true, model.highlight);
-    viewMenu.addItem (32, "Scale Mode", true, model.scaleOn);
-    viewMenu.addItem (33, "Fold", true, model.fold);
-    viewMenu.addItem (34, "Scale Fold", true, model.foldScale);
-    viewMenu.addItem (35, "Note Preview", true, model.previewOn);
-    viewMenu.addSeparator();
-    viewMenu.addItem (36, "Snap to Grid", true, model.snap);
-
-    menu.addSubMenu ("Edit Notes", editMenu);
-    menu.addSubMenu ("Note Actions", noteMenu);
-    menu.addSubMenu ("Grid", gridMenu);
+    menu.addSeparator();
+    menu.addItem (113, "Narrow Grid", model.baseGrid > 1.0 / 16.0);
+    menu.addItem (114, "Widen Grid", model.baseGrid < 4.0);
     menu.addItem (10, "Triplet Grid", true, model.triplet);
-    menu.addSubMenu ("Visualizacao", viewMenu);
+    menu.addItem (30, "Draw Mode", true, model.drawMode);
+    menu.addItem (31, "Highlight Scale", true, model.highlight);
+    menu.addItem (32, "Scale Mode", true, model.scaleOn);
+    menu.addItem (33, "Fold", true, model.fold);
+    menu.addItem (34, "Scale Fold", true, model.foldScale);
+    menu.addItem (35, "Note Preview", true, model.previewOn);
+    menu.addItem (36, "Snap to Grid", true, model.snap);
 
     juce::Component::SafePointer<NoteGrid> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (
@@ -178,6 +172,8 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
                 case 110: m.setGrid (0.25, true); break;
                 case 111: m.setGrid (0.125, true); break;
                 case 112: m.setGrid (0.0625, true); break;
+                case 113: m.narrowGrid(); break;
+                case 114: m.widenGrid(); break;
                 default: break;
             }
         });
@@ -247,6 +243,20 @@ void NoteGrid::paint (juce::Graphics& g)
         g.drawRoundedRectangle (r, 2.0f, 1.0f);
     }
 
+    if (const auto range = model.selectedTimeRange())
+    {
+        const auto bounds = juce::Rectangle<float> (
+            beatsToX (range->first), 0.0f,
+            static_cast<float> ((range->second - range->first) * model.pixelsPerBeat),
+            static_cast<float> (getHeight()));
+        g.setColour (theme::accent().withAlpha (0.06f));
+        g.fillRect (bounds);
+        g.setColour (theme::accent().withAlpha (0.5f));
+        g.drawRect (bounds, 1.0f);
+        g.drawVerticalLine (static_cast<int> (bounds.getX()), bounds.getY(), bounds.getBottom());
+        g.drawVerticalLine (static_cast<int> (bounds.getRight()), bounds.getY(), bounds.getBottom());
+    }
+
     if (drag == Drag::RubberPending || drag == Drag::Rubber)
     {
         g.setColour (theme::accent().withAlpha (0.18f));
@@ -308,6 +318,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     {
         if (id >= 0 && ! model.isSelected (id))
         {
+            model.clearSelectionTimeRange();
             if (! e.mods.isShiftDown()) model.selection.clear();
             model.selection.insert (id);
             model.sendChangeMessage();
@@ -324,6 +335,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
 
     if (id >= 0)
     {
+        model.clearSelectionTimeRange();
         if (e.mods.isShiftDown())
         {
             baseSelection = model.selection;
@@ -358,6 +370,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     const int pitch = model.rowToPitch (yToRow (p.y));
     if (model.drawMode && pitch >= 0)
     {
+        model.clearSelectionTimeRange();
         const double start = model.snap ? std::floor (downBeat / model.gridBeats) * model.gridBeats : downBeat;
         model.beginEdit();
         editBegun = true;
@@ -379,6 +392,7 @@ void NoteGrid::mouseDown (const juce::MouseEvent& e)
     if (! e.mods.isShiftDown())
         model.setInsertMarker (model.snapBeats (downBeat));       // Click the background to set the insertion marker.
 
+    model.clearSelectionTimeRange();
     baseSelection = e.mods.isShiftDown() ? model.selection : std::set<int>{};
     model.selection = baseSelection;
     rubberStart = p;
@@ -528,6 +542,12 @@ void NoteGrid::mouseDrag (const juce::MouseEvent& e)
 void NoteGrid::mouseUp (const juce::MouseEvent& e)
 {
     setPreview (-1);
+    if (drag == Drag::Rubber)
+    {
+        const double left = xToBeats (std::min (rubberStart.x, e.position.x));
+        const double right = xToBeats (std::max (rubberStart.x, e.position.x));
+        model.setSelectionTimeRange (model.snapBeats (left), model.snapBeats (right));
+    }
     if (drag == Drag::RubberPending && pendingRubberNoteId >= 0)
     {
         if (baseSelection.count (pendingRubberNoteId) > 0)
@@ -555,6 +575,7 @@ void NoteGrid::mouseUp (const juce::MouseEvent& e)
 void NoteGrid::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! model.hasClip()) return;
+    model.clearSelectionTimeRange();
     const auto p = e.position;
     const int id = hitNote (p);
 
@@ -859,42 +880,6 @@ void RulerBar::paint (juce::Graphics& g)
                     juce::Justification::centred, true);
     }
 
-    if (hovered && ! hoveringLocator && ! startPlaybackHovered && getWidth() > 0)
-    {
-        const float centreX = std::clamp (hoveredX, 10.0f, static_cast<float> (getWidth()) - 10.0f);
-        const float centreY = static_cast<float> (getHeight()) * 0.67f;
-        g.setColour (theme::accent());
-        juce::Path speaker;
-        speaker.addTriangle (centreX - 8.0f, centreY - 3.0f,
-                             centreX - 4.0f, centreY - 3.0f,
-                             centreX - 1.0f, centreY - 6.0f);
-        speaker.addTriangle (centreX - 8.0f, centreY + 3.0f,
-                             centreX - 4.0f, centreY + 3.0f,
-                             centreX - 1.0f, centreY + 6.0f);
-        speaker.addRectangle (centreX - 8.0f, centreY - 3.0f, 4.0f, 6.0f);
-        g.fillPath (speaker);
-        juce::Path waves;
-        waves.addCentredArc (centreX - 1.0f, centreY, 5.0f, 5.0f,
-                             0.0f, -0.8f, 0.8f, true);
-        waves.addCentredArc (centreX - 1.0f, centreY, 8.0f, 8.0f,
-                             0.0f, -0.8f, 0.8f, true);
-        g.strokePath (waves, juce::PathStrokeType (1.4f));
-    }
-
-    const auto startButton = juce::Rectangle<float> (2.0f, 2.0f, 18.0f, 18.0f);
-    g.setColour (startPlaybackHovered ? theme::hover() : theme::control());
-    g.fillRoundedRectangle (startButton, 3.0f);
-    g.setColour (theme::accent());
-    g.drawRoundedRectangle (startButton, 3.0f, 1.0f);
-    const float centreY = startButton.getCentreY();
-    juce::Path startSpeaker;
-    startSpeaker.addTriangle (5.0f, centreY - 2.5f, 8.0f, centreY - 2.5f, 10.0f, centreY - 5.0f);
-    startSpeaker.addTriangle (5.0f, centreY + 2.5f, 8.0f, centreY + 2.5f, 10.0f, centreY + 5.0f);
-    startSpeaker.addRectangle (5.0f, centreY - 2.5f, 3.0f, 5.0f);
-    g.fillPath (startSpeaker);
-    juce::Path startWaves;
-    startWaves.addCentredArc (9.0f, centreY, 3.0f, 3.0f, 0.0f, -0.8f, 0.8f, true);
-    g.strokePath (startWaves, juce::PathStrokeType (1.0f));
 }
 
 void RulerBar::setLocators (std::vector<std::pair<int, double>> newLocators, int selectedId)
@@ -928,18 +913,6 @@ bool RulerBar::isResizeHandle (juce::Point<float> position) const
 
 void RulerBar::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.mods.isLeftButtonDown() && e.position.x <= 22.0f && e.position.y <= 22.0f)
-    {
-        startPlaybackPressed = true;
-        startPlaybackHovered = true;
-        repaint();
-        return;
-    }
-
-    hovered = true;
-    hoveredX = e.position.x;
-    hoveringLocator = locatorAt (e.position.x) >= 0;
-    repaint();
     last = e.getEventRelativeTo (getParentComponent()).position;
     dragging = false;
     resizing = isResizeHandle (e.position);
@@ -954,7 +927,6 @@ void RulerBar::mouseDown (const juce::MouseEvent& e)
             [locatorId] (const auto& item) { return item.first == locatorId; });
         if (marker != locators.end())
         {
-            hoveringLocator = true;
             locatorDragPending = true;
             draggedLocatorId = locatorId;
             locatorGrabOffset = e.position.x / model.pixelsPerBeat - marker->second;
@@ -966,39 +938,18 @@ void RulerBar::mouseDown (const juce::MouseEvent& e)
 
 void RulerBar::mouseMove (const juce::MouseEvent& e)
 {
-    hovered = true;
-    hoveredX = e.position.x;
-    hoveringLocator = locatorAt (e.position.x) >= 0;
-    const bool overStartButton = e.position.x <= 22.0f && e.position.y <= 22.0f;
-    if (startPlaybackHovered != overStartButton)
-    {
-        startPlaybackHovered = overStartButton;
-        repaint();
-    }
-    repaint();
-    setMouseCursor (overStartButton || locatorAt (e.position.x) >= 0
-                        ? juce::MouseCursor::PointingHandCursor
+    setMouseCursor (locatorAt (e.position.x) >= 0 ? juce::MouseCursor::PointingHandCursor
                        : isResizeHandle (e.position) ? juce::MouseCursor::LeftRightResizeCursor
                                                      : juce::MouseCursor::NormalCursor);
 }
 
 void RulerBar::mouseExit (const juce::MouseEvent&)
 {
-    hovered = false;
-    hoveringLocator = false;
-    startPlaybackHovered = false;
-    repaint();
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
 void RulerBar::mouseDrag (const juce::MouseEvent& e)
 {
-    if (startPlaybackPressed)
-        return;
-
-    hoveredX = e.position.x;
-    hoveringLocator = locatorDragPending || locatorAt (e.position.x) >= 0;
-    repaint();
     if (locatorDragPending)
     {
         if (! locatorDragging && e.getDistanceFromDragStart() < 4)
@@ -1038,14 +989,6 @@ void RulerBar::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
 
 void RulerBar::mouseUp (const juce::MouseEvent& e)
 {
-    if (startPlaybackPressed)
-    {
-        startPlaybackPressed = false;
-        if (e.position.x <= 22.0f && e.position.y <= 22.0f && onSeek)
-            onSeek (0.0);
-        return;
-    }
-
     if (e.mods.isPopupMenu())
     {
         const int locatorId = locatorAt (e.position.x);

@@ -5,7 +5,9 @@
 #include "Scale.h"
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 // State shared by the piano roll (grid, keys, ruler, velocity).
@@ -79,6 +81,10 @@ public:
 
     void selectAll();
     void selectNotesAtPitch (int pitch, bool additive);
+    void setSelectionTimeRange (double startBeat, double endBeat);
+    void clearSelectionTimeRange() { selectionTimeRange.reset(); }
+    std::optional<std::pair<double, double>> selectedTimeRange() const { return selectionTimeRange; }
+    std::optional<double> firstSelectedNoteStartBeat() const;
     void deleteSelected();
     void duplicateSelected();
     void nudgeSelected (double dBeats, int dPitch);
@@ -100,6 +106,7 @@ private:
     void pruneSelection();
     roll::Clip dummyClip { 16.0 };
     roll::Clip* clipPtr = &dummyClip;
+    std::optional<std::pair<double, double>> selectionTimeRange;
     void updateGrid();
     void extendToFit (double endBeat);
     std::vector<roll::Note> clipboard;
