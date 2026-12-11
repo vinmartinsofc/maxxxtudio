@@ -1900,16 +1900,13 @@ public:
         : juce::AudioProcessorEditor (processor),
           compressor (processor),
           controls (processor),
-          display (processor),
           shell ("COMP MASTER", "COMPRESSOR", mx::MxSizeClass::M)
     {
         const auto skin = mx::MxSkin::current();
         controls.setSkin (skin);
-        display.setSkin (skin);
         shell.setSkin (skin);
         shell.setPresetControlsVisible (false);
         shell.setResetControlVisible (false);
-        shell.setDisplay (&display);
         shell.setBody (controls);
         addAndMakeVisible (shell);
 
@@ -1933,9 +1930,6 @@ public:
             sizeClass = mx::MxSizeClass::M;
 
         shell.setSizeClass (sizeClass);
-        shell.setDisplayHeightOverride (
-            sizeClass == mx::MxSizeClass::S ? 88
-            : sizeClass == mx::MxSizeClass::M ? 120 : 180);
         if (sizeClass == mx::MxSizeClass::L)
             shell.setSideFrameTexture (
                 mx::MxAssets::getOriginalImage (mx::Asset::lavaCarbonWeave), 10);
@@ -1948,12 +1942,10 @@ private:
     void timerCallback() override
     {
         controls.refresh();
-        display.refresh();
     }
 
     CompMasterProcessor& compressor;
     CompMasterControlRow controls;
-    CompMasterDisplay display;
     mx::MxPluginShell shell;
 };
 
