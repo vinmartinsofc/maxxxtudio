@@ -34,6 +34,7 @@ void MxToggle::initialise (const juce::String& toggleName)
     button.setLookAndFeel (&lookAndFeel);
     button.setClickingTogglesState (true);
     button.addListener (this);
+    button.addMouseListener (this, false);
     addAndMakeVisible (button);
 }
 
@@ -41,6 +42,7 @@ MxToggle::~MxToggle()
 {
     MxSkinManager::getInstance().removeChangeListener (this);
     button.removeListener (this);
+    button.removeMouseListener (this);
     button.setLookAndFeel (nullptr);
 }
 
@@ -66,6 +68,12 @@ void MxToggle::buttonClicked (juce::Button*)
 void MxToggle::buttonStateChanged (juce::Button*)
 {
     repaint();
+}
+
+void MxToggle::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (onDoubleClick)
+        onDoubleClick();
 }
 
 void MxToggle::setTooltip (const juce::String& tooltip)

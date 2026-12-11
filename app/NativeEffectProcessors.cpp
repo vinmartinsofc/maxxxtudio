@@ -7,6 +7,20 @@
 #include "EchoMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
 #include "FilterMasterProcessor.h"
+#include "MxComboBox.h"
+#include "MxAssets.h"
+#include "MxButton.h"
+#include "MxGlassDisplay.h"
+#include "MxLavaKnobControl.h"
+#include "MxLayoutTokens.h"
+#include "MxMeterBar.h"
+#include "MxPanel.h"
+#include "MxPluginShell.h"
+#include "MxSkin.h"
+#include "MxToggle.h"
+#include "MxValueField.h"
+#include "MxVuMeter.h"
+#include "StereoLevelMeter.h"
 #include "ThemeKnobSlider.h"
 #include "Theme.h"
 #include "WaveformDisplay.h"
@@ -15,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 
@@ -226,231 +241,430 @@ public:
     }
 };
 
+juce::AudioProcessorParameter& utilityParameter (UtilityProcessor& processor,
+                                                 const juce::String& parameterId)
+{
+    for (auto* parameter : processor.getParameters())
+        if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+            identified != nullptr && identified->paramID == parameterId)
+            return *parameter;
+
+    jassertfalse;
+    std::abort();
+}
+
+class UtilityParameterKnob final : public juce::Component
+{
+public:
+    UtilityParameterKnob (juce::AudioProcessorParameter& parameter,
+                          const juce::String& parameterId, const juce::String& label,
+                          mx::MxValuePill::Unit unit, double minimum, double maximum,
+                          std::function<double (float)> toDisplay,
+                          std::function<float (double)> toNormalized,
+                          mx::MxSkin skin)
+        : parameter (parameter),
+          toDisplayValue (std::move (toDisplay)),
+          toNormalizedValue (std::move (toNormalized)),
+          knob (parameterId, label, mx::MxPluginKnobSize::Main, unit, minimum, maximum)
+    {
+        knob.setSkin (std::move (skin));
+        if (parameterId == "gain")
+        {
+            knob.setValueTextOverride ([] (double value)
+            {
+                return mx::MxValuePill::formatValue (
+                    std::abs (value) < 0.05 ? 0.0 : value,
+                    mx::MxValuePill::Unit::decibels);
+            });
+        }
+        else if (parameterId == "pan_phase")
+        {
+            knob.setValueTextOverride ([] (double value)
+            {
+                return juce::String (static_cast<int> (std::round (value))) + juce::String::charToString (0x00b0);
+            });
+        }
+        else if (parameterId == "pan_rate")
+        {
+            knob.setValueTextOverride ([] (double normalized)
+            {
+                return mx::MxValuePill::formatValue (
+                    UtilityProcessor::rateFromNormalized (static_cast<float> (normalized)),
+                    mx::MxValuePill::Unit::hertz);
+            });
+        }
+        auto& slider = knob.getSlider();
+        slider.setRange (minimum, maximum, (maximum - minimum) / 1000.0);
+        slider.setDoubleClickReturnValue (true, toDisplayValue (parameter.getDefaultValue()));
+        slider.onDragStart = [this] { this->parameter.beginChangeGesture(); };
+        slider.onDragEnd = [this] { this->parameter.endChangeGesture(); };
+        knob.onValueChange = [this] { updateParameterFromControl(); };
+        refresh();
+        addAndMakeVisible (knob);
+    }
+
+    ~UtilityParameterKnob() override
+    {
+        auto& slider = knob.getSlider();
+        slider.onDragStart = {};
+        slider.onDragEnd = {};
+        knob.onValueChange = {};
+    }
+
+    void refresh()
+    {
+        knob.getSlider().setValue (toDisplayValue (parameter.getValue()),
+                                   juce::dontSendNotification);
+        knob.refreshValue();
+    }
+
+    mx::MxLavaKnob& getKnob() noexcept { return knob.getKnob(); }
+    int getPreferredHeight() const noexcept { return knob.getPreferredHeight(); }
+
+    void resized() override
+    {
+        knob.setBounds (getLocalBounds());
+    }
+
+private:
+    void updateParameterFromControl()
+    {
+        auto normalized = juce::jlimit (0.0f, 1.0f,
+            toNormalizedValue (knob.getSlider().getValue()));
+        normalized = std::round (normalized * 1000.0f) / 1000.0f;
+        parameter.setValue (normalized);
+        const auto snappedValue = toDisplayValue (parameter.getValue());
+        if (std::abs (knob.getSlider().getValue() - snappedValue) > 0.000001)
+        {
+            knob.getSlider().setValue (snappedValue, juce::dontSendNotification);
+            knob.refreshValue();
+        }
+    }
+
+    juce::AudioProcessorParameter& parameter;
+    std::function<double (float)> toDisplayValue;
+    std::function<float (double)> toNormalizedValue;
+    mx::MxLavaKnobControl knob;
+};
+
+class UtilityKnobGroup final : public juce::Component
+{
+public:
+    void addKnob (UtilityParameterKnob& knob)
+    {
+        addAndMakeVisible (knob);
+        knobs.push_back (&knob);
+    }
+
+    void resized() override
+    {
+        if (knobs.empty())
+            return;
+
+        auto area = getLocalBounds().reduced (2, 0);
+        const auto controlHeight = knobs.front()->getPreferredHeight();
+        const auto y = juce::jmax (0, (area.getHeight() - controlHeight) / 2);
+        const auto count = static_cast<int> (knobs.size());
+        for (int index = 0; index < count; ++index)
+        {
+            const auto left = juce::roundToInt (
+                static_cast<float> (area.getWidth()) * static_cast<float> (index)
+                / static_cast<float> (count));
+            const auto right = juce::roundToInt (
+                static_cast<float> (area.getWidth()) * static_cast<float> (index + 1)
+                / static_cast<float> (count));
+            knobs[static_cast<std::size_t> (index)]->setBounds (
+                area.getX() + left, y, right - left, controlHeight);
+        }
+    }
+
+private:
+    std::vector<UtilityParameterKnob*> knobs;
+};
+
+class UtilityOutputMeters final : public juce::Component
+{
+public:
+    UtilityOutputMeters()
+    {
+        meter.setName ("output_level_meter");
+        addAndMakeVisible (meter);
+    }
+
+    int getPreferredWidth() const noexcept
+    {
+        return 42 + 2 + mx::MxLayoutTokens::meterWidth
+             + mx::MxLayoutTokens::gap + mx::MxLayoutTokens::meterWidth;
+    }
+
+    void setPeaks (float leftPeak, float rightPeak)
+    {
+        meter.setLevels (leftPeak, rightPeak);
+    }
+
+    void resized() override
+    {
+        meter.setBounds (getLocalBounds());
+    }
+
+private:
+    StereoLevelMeter meter { StereoLevelMeter::Density::Scope, true };
+};
+
+class UtilityControlPanel final : public juce::Component
+{
+public:
+    UtilityControlPanel (UtilityProcessor& processor, mx::MxSkin skin)
+        : skin (std::move (skin)),
+          stereoPanel ("STEREO"),
+          modulationPanel ("MODULATION"),
+          gain (utilityParameter (processor, "gain"), "gain", "GAIN",
+                mx::MxValuePill::Unit::decibels, -60.0, 24.0,
+                [] (float value) { return -60.0 + value * 84.0; },
+                [] (double value) { return static_cast<float> ((value + 60.0) / 84.0); }, this->skin),
+          width (utilityParameter (processor, "width"), "width", "WIDTH",
+                 mx::MxValuePill::Unit::percent, 0.0, 200.0,
+                 [] (float value) { return static_cast<double> (value) * 200.0; },
+                 [] (double value) { return static_cast<float> (value / 200.0); }, this->skin),
+          balance (utilityParameter (processor, "balance"), "balance", "BALANCE",
+                   mx::MxValuePill::Unit::percent, -100.0, 100.0,
+                   [] (float value) { return static_cast<double> (value) * 200.0 - 100.0; },
+                   [] (double value) { return static_cast<float> ((value + 100.0) / 200.0); }, this->skin),
+          amount (utilityParameter (processor, "pan_amount"), "pan_amount", "AMOUNT",
+                  mx::MxValuePill::Unit::percent, 0.0, 100.0,
+                  [] (float value) { return static_cast<double> (value) * 100.0; },
+                  [] (double value) { return static_cast<float> (value / 100.0); }, this->skin),
+          rate (utilityParameter (processor, "pan_rate"), "pan_rate", "RATE",
+                mx::MxValuePill::Unit::hertz, 0.0, 1.0,
+                [] (float value) { return static_cast<double> (value); },
+                [] (double value) { return static_cast<float> (value); }, this->skin),
+          phase (utilityParameter (processor, "pan_phase"), "pan_phase", "PHASE",
+                 mx::MxValuePill::Unit::number, 0.0, 360.0,
+                 [] (float value) { return static_cast<double> (value) * 360.0; },
+                 [] (double value) { return static_cast<float> (value / 360.0); }, this->skin),
+          shape (utilityParameter (processor, "pan_shape"), "pan_shape", "SHAPE",
+                 mx::MxValuePill::Unit::percent, 0.0, 100.0,
+                 [] (float value) { return static_cast<double> (value) * 100.0; },
+                 [] (double value) { return static_cast<float> (value / 100.0); }, this->skin)
+    {
+        stereoPanel.setSkin (this->skin);
+        modulationPanel.setSkin (this->skin);
+        stereoDivider.setSkin (this->skin);
+        modulationDivider.setSkin (this->skin);
+        stereoPanel.addAndMakeVisible (stereoGroup);
+        modulationPanel.addAndMakeVisible (modulationGroup);
+        stereoGroup.addKnob (gain);
+        stereoGroup.addKnob (width);
+        stereoGroup.addKnob (balance);
+        balance.getKnob().setBipolarValueArcVisible (true);
+        balance.getKnob().setOriginMarkerVisible (true);
+        modulationGroup.addKnob (amount);
+        modulationGroup.addKnob (rate);
+        modulationGroup.addKnob (phase);
+        modulationGroup.addKnob (shape);
+        addAndMakeVisible (stereoPanel);
+        addAndMakeVisible (modulationPanel);
+        addAndMakeVisible (meters);
+        addAndMakeVisible (stereoDivider);
+        addAndMakeVisible (modulationDivider);
+    }
+
+    void refreshParameters()
+    {
+        for (auto* knob : { &gain, &width, &balance, &amount, &rate, &phase, &shape })
+            knob->refresh();
+    }
+
+    void setOutputPeaks (float leftPeak, float rightPeak)
+    {
+        meters.setPeaks (leftPeak, rightPeak);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        area.removeFromRight (mx::MxLayoutTokens::outerMargin);
+        const int meterWidth = meters.getPreferredWidth();
+        auto meterBounds = area.removeFromRight (meterWidth);
+        area.removeFromRight (mx::MxLayoutTokens::gap);
+        const int stereoWidth = juce::roundToInt (area.getWidth() * 0.43f);
+        auto stereoBounds = area.removeFromLeft (stereoWidth);
+        stereoPanel.setBounds (stereoBounds);
+        stereoDivider.setBounds (stereoBounds.withY (stereoBounds.getY() + 29)
+                                     .withHeight (4).reduced (12, 0));
+        area.removeFromLeft (mx::MxLayoutTokens::gap);
+        modulationPanel.setBounds (area);
+        modulationDivider.setBounds (area.withY (area.getY() + 29)
+                                         .withHeight (4).reduced (12, 0));
+        meters.setBounds (meterBounds);
+    }
+
+private:
+    mx::MxSkin skin;
+    mx::MxPanel stereoPanel;
+    mx::MxPanel modulationPanel;
+    mx::MxInsetSection stereoDivider, modulationDivider;
+    UtilityKnobGroup stereoGroup, modulationGroup;
+    UtilityOutputMeters meters;
+    UtilityParameterKnob gain, width, balance, amount, rate, phase, shape;
+};
+
+class UtilityFooterControls final : public juce::Component
+{
+public:
+    explicit UtilityFooterControls (UtilityProcessor& processor)
+        : channelMode (utilityParameter (processor, "channel_mode")),
+          monoParameter (utilityParameter (processor, "mono")),
+          phaseParameter (utilityParameter (processor, "invert_phase"))
+    {
+        const auto skin = mx::MxSkin::current();
+        inputLabel.setSkin (skin);
+        inputLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+        inputLabel.setTransparentBackground (true);
+        inputLabel.setJustificationType (juce::Justification::centredRight);
+        addAndMakeVisible (inputLabel);
+
+        inputMode.setSkin (skin);
+        inputMode.addItemList ({ "Stereo", "Left", "Right", "Swap" }, 1);
+        inputMode.getComboBox().setTooltip ("Input channel mode");
+        inputMode.getComboBox().onChange = [this]
+        {
+            setParameter (channelMode, static_cast<float> (inputMode.getSelectedId() - 1) / 3.0f);
+        };
+        inputMode.onDoubleClick = [this]
+        {
+            resetParameter (channelMode);
+            syncFromParameters();
+        };
+        addAndMakeVisible (inputMode);
+
+        mono.setSkin (skin);
+        mono.onStateChange = [this] (bool enabled)
+        {
+            setParameter (monoParameter, enabled ? 1.0f : 0.0f);
+        };
+        mono.onDoubleClick = [this]
+        {
+            resetParameter (monoParameter);
+            syncFromParameters();
+        };
+        addAndMakeVisible (mono);
+
+        invert.setSkin (skin);
+        invert.setTooltip ("Invert phase");
+        invert.onStateChange = [this] (bool enabled)
+        {
+            setParameter (phaseParameter, enabled ? 1.0f : 0.0f);
+        };
+        invert.onDoubleClick = [this]
+        {
+            resetParameter (phaseParameter);
+            syncFromParameters();
+        };
+        addAndMakeVisible (invert);
+        syncFromParameters();
+    }
+
+    void syncFromParameters()
+    {
+        inputMode.setSelectedId (
+            static_cast<int> (std::round (channelMode.getValue() * 3.0f)) + 1,
+            juce::dontSendNotification);
+        mono.setToggleState (monoParameter.getValue() >= 0.5f,
+                             juce::dontSendNotification);
+        invert.setToggleState (phaseParameter.getValue() >= 0.5f,
+                               juce::dontSendNotification);
+    }
+
+    void resized() override
+    {
+        auto row = getLocalBounds().reduced (12, 2);
+        constexpr int gap = mx::MxLayoutTokens::gap;
+        constexpr int labelWidth = 44;
+        const bool compact = row.getWidth() < 500;
+        const int comboWidth = compact ? 136 : 150;
+        const int monoWidth = compact ? 112 : 116;
+        constexpr int invertWidth = 152;
+        const int totalWidth = labelWidth + gap + comboWidth + gap
+                             + monoWidth + gap + invertWidth;
+        row.removeFromLeft (juce::jmax (0, (row.getWidth() - totalWidth) / 2));
+        inputLabel.setBounds (row.removeFromLeft (labelWidth));
+        row.removeFromLeft (gap);
+        inputMode.setBounds (row.removeFromLeft (comboWidth).reduced (0, 1));
+        row.removeFromLeft (gap);
+        mono.setBounds (row.removeFromLeft (monoWidth));
+        row.removeFromLeft (gap);
+        invert.setBounds (row.removeFromLeft (invertWidth));
+    }
+
+private:
+    static void setParameter (juce::AudioProcessorParameter& parameter, float value)
+    {
+        parameter.beginChangeGesture();
+        parameter.setValue (value);
+        parameter.endChangeGesture();
+    }
+
+    static void resetParameter (juce::AudioProcessorParameter& parameter)
+    {
+        setParameter (parameter, parameter.getDefaultValue());
+    }
+
+    juce::AudioProcessorParameter& channelMode;
+    juce::AudioProcessorParameter& monoParameter;
+    juce::AudioProcessorParameter& phaseParameter;
+    mx::MxValueField inputLabel { "INPUT" };
+    mx::MxComboBox inputMode { "channel_mode" };
+    mx::MxToggle mono { "MONO" };
+    mx::MxToggle invert { "INVERT" };
+};
+
 class NativeEffectEditor final : public juce::AudioProcessorEditor,
                                  private juce::Timer
 {
 public:
     explicit NativeEffectEditor (UtilityProcessor& processor)
-        : juce::AudioProcessorEditor (processor), title ("Volume Master"), utility (processor)
+        : juce::AudioProcessorEditor (processor),
+          utility (processor),
+          controls (processor, mx::MxSkin::current()),
+          footer (processor)
     {
-        setSize (640, 388);
+        const auto skin = mx::MxSkin::current();
+        display.setSkin (skin);
+        display.setContentPainter ([this] (juce::Graphics& g, juce::Rectangle<float> area)
+        {
+            drawPanVisualization (g, area, display.getSkin());
+        });
+
+        shell.setSizeClass (mx::MxSizeClass::M);
+        shell.setDisplayHeightOverride (96);
+        shell.setDisplay (&display);
+        shell.setBody (controls);
+        shell.setFooter (&footer);
+        shell.setPresetControlsVisible (false);
+        shell.setResetControlVisible (false);
+        shell.setSkin (skin);
+        addAndMakeVisible (shell);
         setResizable (false, false);
-        for (auto* parameter : processor.getParameters())
-            if (parameter != nullptr)
-            {
-                const auto* identified = dynamic_cast<const juce::AudioProcessorParameterWithID*> (parameter);
-                if (identified != nullptr
-                    && (identified->paramID == "bass_mono"
-                        || identified->paramID == "mute"
-                        || identified->paramID == "dc"))
-                    continue;
-
-                auto control = std::make_unique<Control>();
-                control->parameter = parameter;
-                control->definition = dynamic_cast<EffectParameter*> (parameter);
-                jassert (control->definition != nullptr);
-                control->label.setText (parameter->getName (64), juce::dontSendNotification);
-                if (identified != nullptr && identified->paramID == "channel_mode")
-                    control->label.setText ("In:", juce::dontSendNotification);
-                else if (identified != nullptr && identified->paramID == "invert_phase")
-                    control->label.setText (juce::String::fromUTF8 ("\xc3\x98 Invert"),
-                                            juce::dontSendNotification);
-                nativePluginUi::styleParameterLabel (control->label);
-                addAndMakeVisible (control->label);
-
-                if (control->definition->getKind() == EffectParameter::Kind::Toggle)
-                {
-                    control->toggle = std::make_unique<ParameterButton>();
-                    control->toggle->setClickingTogglesState (true);
-                    control->toggle->setToggleState (parameter->getValue() >= 0.5f,
-                                                     juce::dontSendNotification);
-                    control->toggle->setButtonText (parameter->getValue() >= 0.5f ? "On" : "Off");
-                    nativePluginUi::styleButton (*control->toggle);
-                    control->toggle->onClick = [parameter, button = control->toggle.get()]
-                    {
-                        parameter->beginChangeGesture();
-                        parameter->setValue (button->getToggleState() ? 1.0f : 0.0f);
-                        parameter->endChangeGesture();
-                    };
-                    control->toggle->onDoubleClick = [this, parameter, button = control->toggle.get()]
-                    {
-                        resetParameter (*parameter);
-                        button->setToggleState (parameter->getValue() >= 0.5f, juce::dontSendNotification);
-                        button->setButtonText (parameter->getValue() >= 0.5f ? "On" : "Off");
-                    };
-                    addAndMakeVisible (*control->toggle);
-                }
-                else if (control->definition->getKind() == EffectParameter::Kind::ChannelMode)
-                {
-                    control->choice = std::make_unique<ParameterComboBox>();
-                    constexpr int count = 4;
-                    for (int index = 0; index < count; ++index)
-                        control->choice->addItem (
-                            parameter->getText (static_cast<float> (index) / static_cast<float> (count - 1), 32),
-                            index + 1);
-                    control->choice->setSelectedId (
-                        static_cast<int> (std::round (parameter->getValue() * static_cast<float> (count - 1))) + 1,
-                        juce::dontSendNotification);
-                    nativePluginUi::styleComboBox (*control->choice);
-                    control->choice->onChange = [parameter, choice = control->choice.get(), count]
-                    {
-                        parameter->beginChangeGesture();
-                        parameter->setValue (static_cast<float> (choice->getSelectedId() - 1)
-                                             / static_cast<float> (count - 1));
-                        parameter->endChangeGesture();
-                    };
-                    control->choice->onDoubleClick = [this, parameter, choice = control->choice.get(), count]
-                    {
-                        resetParameter (*parameter);
-                        choice->setSelectedId (
-                            static_cast<int> (std::round (parameter->getValue()
-                                                          * 3.0f)) + 1,
-                            juce::dontSendNotification);
-                    };
-                    addAndMakeVisible (*control->choice);
-                }
-                else
-                {
-                    nativePluginUi::styleParameterValue (control->value);
-                    addAndMakeVisible (control->value);
-                    control->slider = std::make_unique<ThemeKnobSlider>();
-                    auto& slider = *control->slider;
-                    slider.setName (parameter->getName (64));
-                    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-                    nativePluginUi::styleRotarySlider (slider);
-                    slider.setRange (0.0, 1.0, 0.001);
-                    slider.setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
-                    slider.setColour (juce::Slider::rotarySliderOutlineColourId, theme::border());
-                    slider.setColour (juce::Slider::thumbColourId, theme::text());
-                    slider.textFromValueFunction = [parameter] (double value)
-                    {
-                        return parameter->getText (static_cast<float> (value), 24);
-                    };
-                    slider.valueFromTextFunction = [parameter] (const juce::String& text)
-                    {
-                        return parameter->getValueForText (text);
-                    };
-                    slider.setValue (parameter->getValue(), juce::dontSendNotification);
-                    slider.setDoubleClickReturnValue (true, parameter->getDefaultValue());
-                    slider.onDragStart = [parameter] { parameter->beginChangeGesture(); };
-                    slider.onDragEnd = [parameter] { parameter->endChangeGesture(); };
-                    slider.onValueChange = [parameter, sliderPointer = &slider]
-                    {
-                        parameter->setValue (static_cast<float> (sliderPointer->getValue()));
-                    };
-                    addAndMakeVisible (slider);
-                }
-                if (control->slider != nullptr)
-                    valueControls.push_back (control.get());
-                else if (control->slider == nullptr)
-                    modeControls.push_back (control.get());
-                controls.push_back (std::move (control));
-            }
-        resized();
+        const auto standardSize = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
+        setSize (standardSize.x, standardSize.y);
         startTimerHz (60);
     }
 
-    ~NativeEffectEditor() override
-    {
-        stopTimer();
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        nativePluginUi::drawChassis (g, getLocalBounds());
-        nativePluginUi::drawHeader (g, { 12, 10, 250, 32 }, title,
-                                    "UTILITY & MODULATION");
-        nativePluginUi::drawWell (g, visualBounds);
-        drawPanVisualization (g, visualBounds.reduced (10, 6));
-    }
+    ~NativeEffectEditor() override { stopTimer(); }
 
     void resized() override
     {
-        auto header = getLocalBounds().reduced (12).removeFromTop (38);
-        auto area = getLocalBounds().reduced (12);
-        area.removeFromTop (48);
-        visualBounds = area.removeFromTop (144);
-        area.removeFromTop (8);
-        auto valueArea = area.removeFromTop (160);
-        const int valueCellWidth = valueArea.getWidth()
-                                 / std::max (1, static_cast<int> (valueControls.size()));
-        for (std::size_t index = 0; index < valueControls.size(); ++index)
-        {
-            auto cell = cellForIndex (valueArea, index, valueCellWidth, valueControls.size());
-            auto& control = *valueControls[index];
-            control.label.setBounds (cell.removeFromTop (18).reduced (4, 0));
-            control.value.setBounds (cell.removeFromBottom (18).reduced (4, 0));
-            auto dialArea = cell.reduced (4, 0);
-            control.slider->setBounds (dialArea.withSizeKeepingCentre (
-                nativePluginUi::kKnobStandard, nativePluginUi::kKnobStandard));
-        }
-
-        header.removeFromLeft (256);
-        const int modeCellWidth = header.getWidth()
-                                / std::max (1, static_cast<int> (modeControls.size()));
-        for (std::size_t index = 0; index < modeControls.size(); ++index)
-        {
-            auto cell = cellForIndex (header, index, modeCellWidth, modeControls.size());
-            auto& control = *modeControls[index];
-            control.label.setBounds (cell.removeFromTop (14));
-            auto widget = cell.removeFromTop (22).reduced (2, 0);
-            if (control.toggle != nullptr)
-                control.toggle->setBounds (widget);
-            else if (control.choice != nullptr)
-                control.choice->setBounds (widget);
-        }
+        shell.setBounds (getLocalBounds());
     }
 
 private:
-    struct Control
-    {
-        juce::AudioProcessorParameter* parameter = nullptr;
-        EffectParameter* definition = nullptr;
-        juce::Label label;
-        juce::Label value;
-        std::unique_ptr<juce::Slider> slider;
-        std::unique_ptr<ParameterButton> toggle;
-        std::unique_ptr<ParameterComboBox> choice;
-    };
-
-    static juce::Rectangle<int> cellForIndex (juce::Rectangle<int> area, std::size_t index,
-                                              int cellWidth, std::size_t count)
-    {
-        const int x = area.getX() + static_cast<int> (index) * cellWidth;
-        const int width = index + 1 == count ? area.getRight() - x : cellWidth;
-        return area.withX (x).withWidth (width);
-    }
-
-    void resetParameter (juce::AudioProcessorParameter& parameter)
-    {
-        parameter.beginChangeGesture();
-        parameter.setValue (parameter.getDefaultValue());
-        parameter.endChangeGesture();
-    }
-
     void timerCallback() override
     {
-        for (auto& control : controls)
-        {
-            if (control->slider != nullptr)
-                control->value.setText (control->parameter->getText (
-                    control->parameter->getValue(), 24), juce::dontSendNotification);
-            const auto value = control->parameter->getValue();
-            if (control->slider != nullptr)
-                control->slider->setValue (value, juce::dontSendNotification);
-            if (control->toggle != nullptr)
-            {
-                control->toggle->setToggleState (value >= 0.5f, juce::dontSendNotification);
-                control->toggle->setButtonText (value >= 0.5f ? "On" : "Off");
-            }
-            if (control->choice != nullptr)
-            {
-                control->choice->setSelectedId (
-                    static_cast<int> (std::round (value * 3.0f)) + 1,
-                    juce::dontSendNotification);
-            }
-        }
-        repaint();
+        controls.refreshParameters();
+        controls.setOutputPeaks (utility.outputPeak (0), utility.outputPeak (1));
+        footer.syncFromParameters();
+        display.repaint();
     }
 
     float parameterValue (const juce::String& identifier) const
@@ -462,15 +676,16 @@ private:
         return 0.0f;
     }
 
-    void drawPanVisualization (juce::Graphics& g, juce::Rectangle<int> bounds)
+    void drawPanVisualization (juce::Graphics& g, juce::Rectangle<float> bounds,
+                               const mx::MxSkin& skin)
     {
-        auto waveform = bounds.removeFromTop (64);
-        waveform.reduce (28, 0);
-        const float centreY = static_cast<float> (waveform.getCentreY());
-        const float amplitude = std::max (2.0f, static_cast<float> (waveform.getHeight()) * 0.44f);
-        g.setColour (theme::border());
-        g.drawLine (static_cast<float> (waveform.getX()), centreY,
-                    static_cast<float> (waveform.getRight()), centreY, 1.0f);
+        const auto waveformHeight = juce::jmin (
+            56.0f, juce::jmax (32.0f, bounds.getHeight() - 36.0f));
+        auto waveform = bounds.removeFromTop (waveformHeight).reduced (28.0f, 0.0f);
+        const float centreY = waveform.getCentreY();
+        const float amplitude = std::max (2.0f, waveform.getHeight() * 0.44f);
+        g.setColour (skin.meterScale);
+        g.drawLine (waveform.getX(), centreY, waveform.getRight(), centreY, 1.0f);
 
         juce::Path leftPath, rightPath;
         const float amount = parameterValue ("pan_amount");
@@ -485,8 +700,7 @@ private:
                               + static_cast<float> (utility.modulationPhase());
             const float leftModulation = autoPanWaveform (phase, shape);
             const float rightModulation = autoPanWaveform (phase + phaseOffset, shape);
-            const auto x = static_cast<float> (waveform.getX())
-                         + proportion * static_cast<float> (waveform.getWidth());
+            const auto x = waveform.getX() + proportion * waveform.getWidth();
             const auto leftY = centreY - leftModulation * amount * amplitude;
             const auto rightY = centreY - rightModulation * amount * amplitude;
             if (index == 0)
@@ -500,19 +714,26 @@ private:
                 rightPath.lineTo (x, rightY);
             }
         }
-        g.setColour (theme::accent());
+        g.setColour (skin.accentStart);
         g.strokePath (leftPath, juce::PathStrokeType (2.0f));
-        g.setColour (theme::warning());
+        g.setColour (skin.accentWarning);
         g.strokePath (rightPath, juce::PathStrokeType (2.0f));
+        const float phasePosition = static_cast<float> (utility.modulationPhase())
+                                  / juce::MathConstants<float>::twoPi;
+        const float phaseMarkerX = waveform.getX()
+                                 + phasePosition * waveform.getWidth();
+        g.setColour (skin.accent);
+        g.drawLine (phaseMarkerX, waveform.getY() + 1.0f, phaseMarkerX,
+                    waveform.getBottom() - 1.0f, 1.0f);
 
-        const auto directionLabels = bounds.removeFromBottom (20);
-        const auto panField = directionLabels.reduced (26, 0);
-        const auto panCentreY = static_cast<float> (panField.getCentreY());
-        g.setColour (theme::border());
-        g.drawLine (static_cast<float> (panField.getX()), panCentreY,
-                    static_cast<float> (panField.getRight()), panCentreY, 2.0f);
-        g.drawLine (static_cast<float> (panField.getCentreX()), panCentreY - 4.0f,
-                    static_cast<float> (panField.getCentreX()), panCentreY + 4.0f, 1.0f);
+        auto directionLabels = bounds.removeFromBottom (20.0f);
+        const auto panField = directionLabels.reduced (26.0f, 0.0f);
+        const float panCentreY = panField.getCentreY();
+        g.setColour (skin.meterScale);
+        g.drawLine (panField.getX(), panCentreY,
+                    panField.getRight(), panCentreY, 2.0f);
+        g.drawLine (panField.getCentreX(), panCentreY - 4.0f,
+                    panField.getCentreX(), panCentreY + 4.0f, 1.0f);
 
         const float balance = parameterValue ("balance") * 2.0f - 1.0f;
         const float balanceAngle = (balance + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
@@ -527,26 +748,27 @@ private:
         const float panPosition = totalGain > 0.000001f
                                 ? juce::jlimit (-1.0f, 1.0f, (rightGain - leftGain) / totalGain)
                                 : 0.0f;
-        const float markerX = static_cast<float> (panField.getCentreX())
-                            + panPosition * static_cast<float> (panField.getWidth()) * 0.5f;
-        g.setColour (theme::accent());
+        const float markerX = panField.getCentreX()
+                            + panPosition * panField.getWidth() * 0.5f;
+        g.setColour (skin.accent);
         g.fillEllipse (juce::Rectangle<float> (markerX - 4.0f, panCentreY - 4.0f, 8.0f, 8.0f));
 
-        const int labelWidth = directionLabels.getWidth() / 3;
-        g.setColour (theme::textDim());
-        g.drawText ("L", directionLabels.withWidth (labelWidth), juce::Justification::centred);
-        g.drawText ("CENTER", directionLabels.withX (directionLabels.getX() + labelWidth)
-                        .withWidth (labelWidth), juce::Justification::centred);
-        g.drawText ("R", directionLabels.withX (directionLabels.getX() + labelWidth * 2)
-                        .withWidth (directionLabels.getWidth() - labelWidth * 2),
+        const float labelWidth = directionLabels.getWidth() / 3.0f;
+        g.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        g.setColour (skin.accentStart);
+        g.drawText ("L", directionLabels.withWidth (labelWidth).toNearestInt(),
+                    juce::Justification::centred);
+        g.setColour (skin.accentWarning);
+        g.drawText ("R", directionLabels.withX (directionLabels.getX() + labelWidth * 2.0f)
+                        .withWidth (directionLabels.getWidth() - labelWidth * 2.0f).toNearestInt(),
                     juce::Justification::centred);
     }
 
-    juce::String title;
     UtilityProcessor& utility;
-    std::vector<std::unique_ptr<Control>> controls;
-    std::vector<Control*> valueControls, modeControls;
-    juce::Rectangle<int> visualBounds;
+    mx::MxGlassDisplay display;
+    UtilityControlPanel controls;
+    UtilityFooterControls footer;
+    mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
 };
 
 juce::AudioProcessorEditor* makeNativeEditor (UtilityProcessor& processor)
@@ -595,6 +817,8 @@ void UtilityProcessor::prepareToPlay (double newSampleRate, int)
     std::fill (std::begin (dcPreviousOutput), std::end (dcPreviousOutput), 0.0f);
     std::fill (std::begin (bassLowpass), std::end (bassLowpass), 0.0f);
     currentLfoPhase.store (0.0, std::memory_order_relaxed);
+    for (auto& peak : outputPeaks)
+        peak.store (0.0f, std::memory_order_relaxed);
 }
 
 void UtilityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -633,6 +857,8 @@ void UtilityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float bassCoefficient = 1.0f - std::exp (-juce::MathConstants<float>::twoPi
                                                    * 100.0f / static_cast<float> (sampleRate));
     double phase = currentLfoPhase.load (std::memory_order_relaxed);
+    float blockPeakLeft = 0.0f;
+    float blockPeakRight = 0.0f;
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (1);
 
@@ -683,12 +909,16 @@ void UtilityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
         left[sample] = muted ? 0.0f : l * leftBalanceGain * leftAutoPanGain * gain * phaseSign;
         right[sample] = muted ? 0.0f : r * rightBalanceGain * rightAutoPanGain * gain * phaseSign;
+        blockPeakLeft = std::max (blockPeakLeft, std::abs (left[sample]));
+        blockPeakRight = std::max (blockPeakRight, std::abs (right[sample]));
 
         phase += juce::MathConstants<double>::twoPi * panRate / sampleRate;
         if (phase >= juce::MathConstants<double>::twoPi)
             phase = std::fmod (phase, juce::MathConstants<double>::twoPi);
     }
     currentLfoPhase.store (phase, std::memory_order_relaxed);
+    outputPeaks[0].store (blockPeakLeft, std::memory_order_relaxed);
+    outputPeaks[1].store (blockPeakRight, std::memory_order_relaxed);
 }
 
 juce::AudioProcessorEditor* UtilityProcessor::createEditor() { return makeNativeEditor (*this); }
@@ -1213,281 +1443,518 @@ juce::AudioProcessorParameter* parameterWithId (juce::AudioProcessor& processor,
     return nullptr;
 }
 
-class CompMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+juce::PropertiesFile& compMasterEditorPreferences()
+{
+    static juce::PropertiesFile preferences ([] {
+        juce::PropertiesFile::Options options;
+        options.applicationName = "MaXXXtudio";
+        options.filenameSuffix = ".comp-master-ui";
+        options.folderName = "MaXXXtudio";
+        options.osxLibrarySubFolder = "Application Support";
+        return options;
+    }());
+    return preferences;
+}
+
+class CompMasterDisplay final : public juce::Component
 {
 public:
-    explicit CompMasterEditor (CompMasterProcessor& processor)
-        : juce::AudioProcessorEditor (processor), compressor (processor)
+    explicit CompMasterDisplay (CompMasterProcessor& processor)
+        : compressor (processor)
     {
-        setResizable (false, false);
-        for (int index = 0; index < 6; ++index)
+        setName ("comp_display");
+        vuInput.setName ("comp_vu_input");
+        vuOutput.setName ("comp_vu_output");
+        vuInput.setTitle ("VU INPUT");
+        vuOutput.setTitle ("VU OUTPUT");
+        grLeft.setName ("comp_gr_left");
+        grRight.setName ("comp_gr_right");
+        grLeft.setDbRange (20.0f);
+        grRight.setDbRange (20.0f);
+        grLeft.setDbScaleVisible (true);
+        grRight.setDbScaleVisible (true);
+        grLeft.setPeakHoldEnabled (true);
+        grRight.setPeakHoldEnabled (true);
+        grLabel.setName ("comp_gr_label");
+        grLabel.setText ("GAIN REDUCTION", juce::dontSendNotification);
+        grLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+        grLabel.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        grLabel.setJustificationType (juce::Justification::centred);
+        grLabel.setTransparentBackground (true);
+        grUnit.setName ("comp_gr_unit");
+        grUnit.setText ("dB", juce::dontSendNotification);
+        grUnit.setTextRole (mx::MxValueField::TextRole::Secondary);
+        grUnit.setFont (Fonts::mono (10.0f));
+        grUnit.setJustificationType (juce::Justification::centred);
+        grUnit.setTransparentBackground (true);
+        curveDisplay.setName ("comp_transfer_display");
+        curveDisplay.setContentPainter (
+            [this] (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+            {
+                drawTransferCurve (graphics, bounds);
+            });
+        curveDisplay.onMouseDown = [this] (const juce::MouseEvent& event)
         {
-            auto control = std::make_unique<ParameterKnob> (*processor.getParameters()[index],
-                index < 2 ? nativePluginUi::kKnobPrimary : nativePluginUi::kKnobStandard);
-            addAndMakeVisible (*control);
-            controls.push_back (std::move (control));
-        }
-        auto mixControl = std::make_unique<ParameterKnob> (*processor.getParameters()[7]);
-        addAndMakeVisible (*mixControl);
-        controls.push_back (std::move (mixControl));
-        auto outputGainControl = std::make_unique<ParameterKnob> (*processor.getParameters()[8]);
-        addAndMakeVisible (*outputGainControl);
-        controls.push_back (std::move (outputGainControl));
+            thresholdFromMouse (event);
+        };
+        curveDisplay.onMouseDrag = [this] (const juce::MouseEvent& event)
+        {
+            thresholdFromMouse (event);
+        };
+        curveDisplay.onMouseUp = [this] (const juce::MouseEvent&)
+        {
+            if (auto* threshold = compressor.getParameters()[0])
+                threshold->endChangeGesture();
+            draggingThreshold = false;
+        };
 
-        setSize (640, 400);
-        resized();
-        startTimerHz (30);
+        modeButton.setButtonText ("VU | CURVA");
+        modeButton.setName ("comp_display_mode");
+        modeButton.setPluginStandardStyle (true);
+        modeButton.setLavaModePillStyle (true);
+        modeButton.setTooltip ("Switch between VU meters and transfer curve");
+        modeButton.onClick = [this]
+        {
+            setMode (mode == DisplayMode::Vu
+                     ? DisplayMode::Curve : DisplayMode::Vu);
+        };
+
+        addAndMakeVisible (vuInput);
+        addAndMakeVisible (vuOutput);
+        addAndMakeVisible (grLeft);
+        addAndMakeVisible (grRight);
+        addAndMakeVisible (grLabel);
+        addAndMakeVisible (grUnit);
+        addAndMakeVisible (curveDisplay);
+        addAndMakeVisible (modeButton);
+        const bool curve = compMasterEditorPreferences().getBoolValue (
+            "comp_master.display_mode_curve", false);
+        setMode (curve ? DisplayMode::Curve : DisplayMode::Vu);
     }
 
-    ~CompMasterEditor() override { stopTimer(); }
-
-    void paint (juce::Graphics& g) override
+    void setSkin (mx::MxSkin skin)
     {
-        nativePluginUi::drawChassis (g, getLocalBounds());
-        nativePluginUi::drawHeader (g, { 12, 8, 240, 32 }, "COMP MASTER", "COMPRESSOR");
-        nativePluginUi::drawWell (g, curveBounds);
-        nativePluginUi::drawWell (g, meterBounds);
-        const juce::Rectangle<int> peakReadoutBounds (getWidth() - 112, 10, 96, 26);
-        nativePluginUi::drawWell (g, peakReadoutBounds);
-        drawMeters (g);
-        drawCompressionCurve (g);
-        g.setColour (juce::Colour (0xffdcdce2));
-        g.setFont (theme::fontOptions (11.5f));
-        g.drawText (juce::String (compressor.gainReductionDb(), 1) + " dB",
-                    peakReadoutBounds.reduced (6, 4),
-                    juce::Justification::centred);
+        vuInput.setSkin (skin);
+        vuOutput.setSkin (skin);
+        grLeft.setSkin (skin);
+        grRight.setSkin (skin);
+        grLabel.setSkin (skin);
+        grUnit.setSkin (skin);
+        curveDisplay.setSkin (skin);
+        modeButton.setSkin (skin);
+        refresh();
+    }
+
+    void refresh()
+    {
+        const auto reductionDb = compressor.gainReductionDb();
+        vuInput.setValue (juce::jmax (compressor.inputPeak (0),
+                                      compressor.inputPeak (1)));
+        vuOutput.setValue (juce::jmax (compressor.outputPeak (0),
+                                       compressor.outputPeak (1)));
+        grLeft.setValue (juce::jlimit (0.0f, 1.0f, reductionDb / 20.0f));
+        grRight.setValue (juce::jlimit (0.0f, 1.0f, reductionDb / 20.0f));
+        curveDisplay.repaint();
     }
 
     void resized() override
     {
-        auto body = getLocalBounds().reduced (12);
-        body.removeFromTop (42);
-        auto top = body.removeFromTop (178);
-        auto main = top.removeFromLeft (174);
-        controlsBounds = main;
-        const int knobWidth = main.getWidth() / 2;
-        controls[0]->setBounds (main.removeFromLeft (knobWidth).withHeight (112));
-        controls[1]->setBounds (main.withHeight (112));
-        top.removeFromLeft (8);
-        meterBounds = top.removeFromRight (52);
-        top.removeFromRight (8);
-        curveBounds = top;
-        body.removeFromTop (8);
-        controlsBounds = body;
-        const int first = 2;
-        const int secondaryCount = 6;
-        const int gap = 8;
-        const int cellWidth = (body.getWidth() - gap * (secondaryCount - 1)) / secondaryCount;
-        for (int i = 0; i < secondaryCount; ++i)
+        auto bounds = getLocalBounds();
+        const int buttonWidth = juce::jlimit (64, 82, bounds.getWidth() / 7);
+        modeButton.setBounds (bounds.getRight() - buttonWidth - 5,
+                              bounds.getY() + 4, buttonWidth, 18);
+
+        const bool wide = bounds.getWidth() >= 640;
+        const int sideWidth = wide ? juce::jlimit (92, 118, bounds.getWidth() / 5)
+                                   : juce::jlimit (72, 96, bounds.getWidth() / 6);
+        const int centreWidth = juce::jlimit (78, 112, bounds.getWidth() / 5);
+        const int insetY = modeButton.getBottom() - bounds.getY() + 2;
+        auto area = bounds.withTrimmedTop (insetY).reduced (4, 3);
+        vuInput.setBounds (area.removeFromLeft (sideWidth)
+                              .withSizeKeepingCentre (sideWidth,
+                                                      juce::jmax (54, area.getHeight())));
+        area.removeFromLeft (8);
+        auto rightArea = bounds.withTrimmedTop (insetY).reduced (4, 3)
+                               .removeFromRight (sideWidth);
+        vuOutput.setBounds (rightArea.withSizeKeepingCentre (
+            sideWidth, juce::jmax (54, rightArea.getHeight())));
+        const int remaining = bounds.getWidth()
+                            - (sideWidth * 2 + 16 + centreWidth);
+        if (remaining > 0)
         {
-            const int controlIndex = i < 4 ? first + i : (i == 4 ? 6 : 7);
-            controls[static_cast<std::size_t> (controlIndex)]->setBounds (
-                body.getX() + i * (cellWidth + gap), body.getY(), cellWidth, body.getHeight());
+            vuInput.setBounds (juce::Rectangle<int> (
+                bounds.getX() + 4, bounds.getY() + insetY,
+                sideWidth, juce::jmax (54, bounds.getHeight() - insetY - 6)));
+            vuOutput.setBounds (juce::Rectangle<int> (
+                bounds.getRight() - sideWidth - 4, bounds.getY() + insetY,
+                sideWidth, juce::jmax (54, bounds.getHeight() - insetY - 6)));
         }
+
+        const int centreX = bounds.getCentreX() - centreWidth / 2;
+        grLeft.setBounds (centreX, bounds.getY() + insetY,
+                          centreWidth / 2 - 4,
+                          juce::jmax (54, bounds.getHeight() - insetY - 6));
+        grRight.setBounds (grLeft.getRight() + 8, grLeft.getY(),
+                           centreWidth / 2 - 4, grLeft.getHeight());
+        grLabel.setBounds (centreX - 8, grLeft.getY() + 3,
+                           centreWidth + 16, 14);
+        grUnit.setBounds (centreX, grLeft.getBottom() - 14,
+                          centreWidth, 12);
+        curveDisplay.setBounds (bounds.withTrimmedTop (insetY).reduced (8, 3));
+
+        vuInput.setVisible (mode == DisplayMode::Vu);
+        vuOutput.setVisible (mode == DisplayMode::Vu);
+        grLeft.setVisible (mode == DisplayMode::Vu);
+        grRight.setVisible (mode == DisplayMode::Vu);
+        grLabel.setVisible (mode == DisplayMode::Vu);
+        grUnit.setVisible (mode == DisplayMode::Vu);
+        curveDisplay.setVisible (mode == DisplayMode::Curve);
     }
 
 private:
-    static void drawPanel (juce::Graphics& g, juce::Rectangle<int> bounds)
+    enum class DisplayMode
     {
-        const auto panel = bounds.toFloat();
-        g.setColour (theme::panelLight());
-        g.fillRoundedRectangle (panel, 7.0f);
+        Vu,
+        Curve
+    };
+
+    void setMode (DisplayMode newMode)
+    {
+        mode = newMode;
+        modeButton.setToggleState (mode == DisplayMode::Curve,
+                                   juce::dontSendNotification);
+        compMasterEditorPreferences().setValue (
+            "comp_master.display_mode_curve",
+            mode == DisplayMode::Curve);
+        compMasterEditorPreferences().saveIfNeeded();
+        resized();
+        repaint();
     }
 
-    juce::String peakHoldText() const
+    void thresholdFromMouse (const juce::MouseEvent& event)
     {
-        const float peak = compressor.outputPeakHold();
-        return peak > 0.000001f
-            ? juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dB"
-            : "-inf dB";
-    }
-
-    void drawMeters (juce::Graphics& g)
-    {
-        const auto track = meterBounds.reduced (16, 8)
-                               .withWidth (16)
-                               .withX (meterBounds.getCentreX() - 8);
-        g.setColour (nativePluginUi::wellBorder);
-        g.fillRoundedRectangle (track.toFloat(), 2.0f);
-        const float amount = juce::jlimit (0.0f, 1.0f,
-                                           compressor.gainReductionDb() / 48.0f);
-        if (amount > 0.0f)
-        {
-            g.setColour (theme::recording());
-            g.fillRoundedRectangle (track.withY (track.getBottom()
-                - juce::roundToInt (amount * static_cast<float> (track.getHeight())))
-                .withHeight (juce::roundToInt (amount * static_cast<float> (track.getHeight())))
-                .toFloat(), 2.0f);
-        }
-    }
-
-    static void drawStereoMeter (juce::Graphics& g, juce::Rectangle<int> area,
-                                 const juce::String& label, float left, float right,
-                                 float peakHold = -1.0f)
-    {
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
-        g.drawText (label, area.removeFromTop (18).toFloat(), juce::Justification::centred);
-
-        auto meterArea = area.reduced (2, 0);
-        const int scaleWidth = 22;
-        auto scale = meterArea.removeFromLeft (scaleWidth);
-        const int top = meterArea.getY() + 2;
-        const int height = meterArea.getHeight() - 4;
-        const int trackWidth = juce::jmin (12, (meterArea.getWidth() - 4) / 2);
-        const int channelGap = 4;
-        const int startX = meterArea.getX()
-                         + (meterArea.getWidth() - trackWidth * 2 - channelGap) / 2;
-        g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
-        for (int tick = 0; tick >= -48; tick -= 6)
-        {
-            const float proportion = static_cast<float> (tick + 48) / 48.0f;
-            const float y = static_cast<float> (top + height)
-                          - proportion * static_cast<float> (height);
-            g.setColour (theme::textDim().withAlpha (0.8f));
-            g.drawText (juce::String (tick), scale.getX(), juce::roundToInt (y - 6.0f),
-                        scale.getWidth() - 2, 12, juce::Justification::centredRight, false);
-        }
-        for (int channel = 0; channel < 2; ++channel)
-        {
-            const int x = startX + channel * (trackWidth + channelGap);
-            const float level = channel == 0 ? left : right;
-            const juce::Rectangle<float> meter (static_cast<float> (x), static_cast<float> (top),
-                                                static_cast<float> (trackWidth),
-                                                static_cast<float> (height));
-            theme::drawMeter (g, meter, theme::meterAmount (level), true);
-            if (peakHold > 0.000001f)
-            {
-                const float heldDb = juce::Decibels::gainToDecibels (peakHold);
-                const float heldY = static_cast<float> (top + height)
-                    - juce::jlimit (0.0f, 1.0f, (heldDb + 48.0f) / 48.0f)
-                        * static_cast<float> (height);
-                g.setColour (heldDb >= 0.0f ? theme::recording() : theme::text());
-                g.drawHorizontalLine (juce::roundToInt (heldY), static_cast<float> (x - 1),
-                                      static_cast<float> (x + trackWidth + 1));
-            }
-        }
-    }
-
-    static void drawReductionMeter (juce::Graphics& g, juce::Rectangle<int> area, float reductionDb)
-    {
-        g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
-        g.drawText ("GR", area.removeFromTop (18).toFloat(), juce::Justification::centred);
-
-        auto meterArea = area.reduced (12, 2);
-        const int top = meterArea.getY();
-        const int height = meterArea.getHeight();
-        const int width = 18;
-        const int x = meterArea.getCentreX() - width / 2;
-        g.setColour (theme::control());
-        g.fillRoundedRectangle (static_cast<float> (x), static_cast<float> (top),
-                                static_cast<float> (width), static_cast<float> (height), 2.0f);
-        const float fill = juce::jlimit (0.0f, 1.0f, reductionDb / 48.0f)
-                         * static_cast<float> (height);
-        if (fill > 0.0f)
-        {
-            g.setColour (theme::recording());
-            g.fillRoundedRectangle (static_cast<float> (x),
-                                    static_cast<float> (top + height) - fill,
-                                    static_cast<float> (width), fill, 2.0f);
-        }
-    }
-
-    void drawCompressionCurve (juce::Graphics& g)
-    {
-        auto title = curveBounds.reduced (12, 0).removeFromTop (30);
-        g.setColour (theme::text());
-        g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
-        g.drawText ("TRANSFER CURVE", title, juce::Justification::centredLeft, true);
-
-        auto graph = curveBounds.reduced (6, 8);
-        if (graph.getWidth() < 20 || graph.getHeight() < 20)
+        if (lastGraphBounds.isEmpty())
             return;
 
-        const float threshold = compressor.getParameters()[0]->getValue() * 60.0f - 60.0f;
-        const float ratio = 1.0f + compressor.getParameters()[1]->getValue() * 19.0f;
-        const float knee = compressor.getParameters()[4]->getValue() * 24.0f;
-        auto mapPoint = [&graph] (float inputDb, float outputDb)
+        if (! draggingThreshold)
         {
-            const float x = graph.getX() + (inputDb + 60.0f) / 60.0f * graph.getWidth();
-            const float y = graph.getBottom() - (outputDb + 60.0f) / 60.0f * graph.getHeight();
-            return juce::Point<float> (x, y);
+            if (auto* threshold = compressor.getParameters()[0])
+                threshold->beginChangeGesture();
+            draggingThreshold = true;
+        }
+
+        const float thresholdDb = juce::jlimit (
+            -60.0f, 0.0f,
+            juce::jmap (static_cast<float> (event.position.x),
+                        lastGraphBounds.getX(), lastGraphBounds.getRight(),
+                        -60.0f, 0.0f));
+        if (auto* threshold = compressor.getParameters()[0])
+            threshold->setValueNotifyingHost ((thresholdDb + 60.0f) / 60.0f);
+    }
+
+    void drawTransferCurve (juce::Graphics& graphics,
+                            juce::Rectangle<float> bounds)
+    {
+        const auto& skin = curveDisplay.getSkin();
+        auto title = bounds.removeFromTop (mx::MxLayoutTokens::controlLabelHeight);
+        graphics.setColour (skin.textSecondary);
+        graphics.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        graphics.drawText ("TRANSFER CURVE", title.toNearestInt(),
+                           juce::Justification::centredLeft, true);
+
+        bounds = bounds.reduced (10.0f, 3.0f);
+        auto labels = bounds.removeFromBottom (
+            static_cast<float> (mx::MxLayoutTokens::transferCurveLabelHeight));
+        const auto graph = bounds;
+        if (graph.getWidth() < 20.0f || graph.getHeight() < 20.0f)
+            return;
+        lastGraphBounds = graph;
+
+        const auto threshold = compressor.getParameters()[0]->getValue() * 60.0f - 60.0f;
+        const auto ratio = 1.0f + compressor.getParameters()[1]->getValue() * 19.0f;
+        const auto knee = compressor.getParameters()[4]->getValue() * 24.0f;
+        const auto mapPoint = [&graph] (float inputDb, float outputDb)
+        {
+            return juce::Point<float> (
+                graph.getX() + (inputDb + 60.0f) / 60.0f * graph.getWidth(),
+                graph.getBottom() - (outputDb + 60.0f) / 60.0f * graph.getHeight());
         };
-        auto outputFor = [threshold, ratio, knee] (float inputDb)
+        const auto outputFor = [threshold, ratio, knee] (float inputDb)
         {
             if (knee <= 0.01f)
                 return inputDb <= threshold ? inputDb : threshold + (inputDb - threshold) / ratio;
 
-            const float lower = threshold - knee * 0.5f;
-            const float upper = threshold + knee * 0.5f;
+            const auto lower = threshold - knee * 0.5f;
+            const auto upper = threshold + knee * 0.5f;
             if (inputDb <= lower)
                 return inputDb;
             if (inputDb >= upper)
                 return threshold + (inputDb - threshold) / ratio;
 
-            const float offset = inputDb - lower;
+            const auto offset = inputDb - lower;
             return inputDb + (1.0f / ratio - 1.0f) * offset * offset / (2.0f * knee);
         };
 
         for (const int db : { -60, -40, -20, 0 })
         {
             const auto point = mapPoint (static_cast<float> (db), static_cast<float> (db));
-            g.setColour (theme::border().withAlpha (0.65f));
-            g.drawVerticalLine (juce::roundToInt (point.x), static_cast<float> (graph.getY()),
-                                static_cast<float> (graph.getBottom()));
-            g.drawHorizontalLine (juce::roundToInt (point.y), static_cast<float> (graph.getX()),
-                                  static_cast<float> (graph.getRight()));
-            g.setColour (theme::textDim());
-            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
-            g.drawText (juce::String (db), juce::roundToInt (point.x) - 13,
-                        graph.getBottom() + 1, 26, 14, juce::Justification::centred, false);
+            graphics.setColour (skin.meterScale.withAlpha (
+                db == 0 ? 0.42f : 0.22f));
+            graphics.drawLine (point.x, graph.getY(), point.x, graph.getBottom(), 1.0f);
+            graphics.drawLine (graph.getX(), point.y, graph.getRight(), point.y, 1.0f);
+            graphics.setColour (skin.textSecondary);
+            graphics.setFont (Fonts::mono (mx::MxLayoutTokens::filterGraphLabelFontSize));
+            const auto labelBounds = labels.toNearestInt();
+            graphics.drawText (juce::String (db),
+                juce::Rectangle<int> (juce::roundToInt (point.x - 13.0f),
+                                       labelBounds.getY(), 26, labelBounds.getHeight()),
+                juce::Justification::centred, false);
         }
 
-        g.setColour (theme::textDim().withAlpha (0.55f));
-        g.drawLine (mapPoint (-60.0f, -60.0f).x, mapPoint (-60.0f, -60.0f).y,
-                    mapPoint (0.0f, 0.0f).x, mapPoint (0.0f, 0.0f).y, 1.0f);
+        graphics.setColour (skin.textSecondary.withAlpha (0.55f));
+        graphics.drawLine (mapPoint (-60.0f, -60.0f).x, mapPoint (-60.0f, -60.0f).y,
+                           mapPoint (0.0f, 0.0f).x, mapPoint (0.0f, 0.0f).y, 1.0f);
 
         juce::Path curve;
-        constexpr int points = 100;
+        constexpr int points = 128;
         for (int index = 0; index <= points; ++index)
         {
-            const float inputDb = -60.0f + 60.0f * static_cast<float> (index)
-                                               / static_cast<float> (points);
+            const auto inputDb = -60.0f + 60.0f * static_cast<float> (index)
+                                           / static_cast<float> (points);
             const auto point = mapPoint (inputDb, outputFor (inputDb));
             if (index == 0)
                 curve.startNewSubPath (point);
             else
                 curve.lineTo (point);
         }
-        g.setColour (theme::accent().withAlpha (0.25f));
         auto fill = curve;
-        fill.lineTo (static_cast<float> (graph.getRight()), static_cast<float> (graph.getBottom()));
-        fill.lineTo (static_cast<float> (graph.getX()), static_cast<float> (graph.getBottom()));
+        fill.lineTo (graph.getRight(), graph.getBottom());
+        fill.lineTo (graph.getX(), graph.getBottom());
         fill.closeSubPath();
-        g.setColour (theme::accent().withAlpha (0.12f));
-        g.fillPath (fill);
-        g.setColour (theme::accent());
-        g.strokePath (curve, juce::PathStrokeType (2.5f));
+        juce::ColourGradient fillGradient (
+            skin.accentStart.withAlpha (0.16f), graph.getCentreX(), graph.getY(),
+            skin.meterWell.withAlpha (0.0f), graph.getCentreX(), graph.getBottom(), false);
+        graphics.setGradientFill (fillGradient);
+        graphics.fillPath (fill);
+
+        juce::Path kneeArea;
+        if (knee > 0.01f)
+        {
+            const auto lower = mapPoint (threshold - knee * 0.5f,
+                                         outputFor (threshold - knee * 0.5f));
+            const auto upper = mapPoint (threshold + knee * 0.5f,
+                                         outputFor (threshold + knee * 0.5f));
+            kneeArea.addRectangle (juce::jmin (lower.x, upper.x),
+                                   graph.getY(),
+                                   juce::jmax (1.0f, std::abs (upper.x - lower.x)),
+                                   graph.getHeight());
+            graphics.setColour (skin.lavaAmberToken.withAlpha (0.07f));
+            graphics.fillPath (kneeArea);
+        }
+        juce::ColourGradient curveGradient (
+            skin.accentStart, graph.getX(), graph.getCentreY(),
+            skin.accentEnd, graph.getRight(), graph.getCentreY(), false);
+        graphics.setGradientFill (curveGradient);
+        graphics.strokePath (curve, juce::PathStrokeType (
+            mx::MxLayoutTokens::transferCurveStroke));
 
         const auto thresholdPoint = mapPoint (threshold, outputFor (threshold));
-        g.setColour (theme::warning());
-        g.drawVerticalLine (juce::roundToInt (thresholdPoint.x),
-                            static_cast<float> (graph.getY()),
-                            static_cast<float> (graph.getBottom()));
-        g.fillEllipse (thresholdPoint.x - 4.0f, thresholdPoint.y - 4.0f, 8.0f, 8.0f);
-    }
+        graphics.setColour (skin.accentWarning);
+        graphics.drawVerticalLine (juce::roundToInt (thresholdPoint.x),
+                                   graph.getY(), graph.getBottom());
+        graphics.fillEllipse (thresholdPoint.x - 4.0f, thresholdPoint.y - 4.0f,
+                              8.0f, 8.0f);
 
-    void timerCallback() override
-    {
-        for (auto& control : controls)
-            control->refresh();
-        repaint();
+        const float inputDb = juce::jlimit (
+            -60.0f, 0.0f,
+            juce::Decibels::gainToDecibels (
+                juce::jmax (compressor.inputPeak (0),
+                            compressor.inputPeak (1))));
+        const float liveOutputDb = juce::jlimit (
+            -60.0f, 0.0f,
+            juce::Decibels::gainToDecibels (
+                juce::jmax (compressor.outputPeak (0),
+                            compressor.outputPeak (1))));
+        const auto inputPoint = mapPoint (inputDb,
+                                          juce::jlimit (-60.0f, 0.0f,
+                                                        outputFor (inputDb)));
+        const auto outputPoint = mapPoint (inputDb, liveOutputDb);
+        graphics.setColour (skin.lavaCoreToken);
+        graphics.fillEllipse (inputPoint.x - 3.0f, inputPoint.y - 3.0f,
+                              6.0f, 6.0f);
+        graphics.setColour (skin.lavaOrangeToken);
+        graphics.drawLine (inputPoint.x, inputPoint.y,
+                           outputPoint.x, outputPoint.y, 1.2f);
     }
 
     CompMasterProcessor& compressor;
-    std::vector<std::unique_ptr<ParameterKnob>> controls;
-    juce::Rectangle<int> meterBounds, curveBounds, controlsBounds;
+    mx::MxVuMeter vuInput, vuOutput;
+    mx::MxMeterBar grLeft, grRight;
+    mx::MxValueField grLabel, grUnit;
+    mx::MxGlassDisplay curveDisplay;
+    mx::MxButton modeButton { "VU | CURVA" };
+    juce::Rectangle<float> lastGraphBounds;
+    DisplayMode mode = DisplayMode::Vu;
+    bool draggingThreshold = false;
+};
+
+class CompMasterControlRow final : public juce::Component
+{
+public:
+    explicit CompMasterControlRow (CompMasterProcessor& processor)
+        : compressor (processor)
+    {
+        setName ("comp_controls");
+        constexpr std::array<int, 8> parameterIndexes { 0, 1, 2, 3, 4, 5, 7, 8 };
+        constexpr std::array<const char*, 8> parameterIds {
+            "threshold", "ratio", "attack", "release",
+            "knee", "makeup", "mix", "output_gain"
+        };
+        constexpr std::array<const char*, 8> labels {
+            "Threshold", "Ratio", "Attack", "Release",
+            "Knee", "Makeup", "Mix", "Out Gain"
+        };
+        constexpr std::array<mx::MxValuePill::Unit, 8> units {
+            mx::MxValuePill::Unit::decibels,
+            mx::MxValuePill::Unit::number,
+            mx::MxValuePill::Unit::milliseconds,
+            mx::MxValuePill::Unit::milliseconds,
+            mx::MxValuePill::Unit::decibels,
+            mx::MxValuePill::Unit::decibels,
+            mx::MxValuePill::Unit::percent,
+            mx::MxValuePill::Unit::decibels
+        };
+
+        for (std::size_t index = 0; index < controls.size(); ++index)
+        {
+            auto* parameter = compressor.getParameters()[parameterIndexes[index]];
+            const auto size = index < 2 ? mx::KnobSize::L : mx::KnobSize::M;
+            auto control = std::make_unique<mx::MxLavaKnobControl> (
+                parameterIds[index], labels[index], size, units[index], 0.0, 1.0);
+            auto& slider = control->getSlider();
+            slider.setName (labels[index]);
+            slider.setRange (0.0, 1.0, 0.001);
+            slider.setDoubleClickReturnValue (true, parameter->getDefaultValue());
+            slider.onDragStart = [parameter] { parameter->beginChangeGesture(); };
+            slider.onDragEnd = [parameter] { parameter->endChangeGesture(); };
+            control->setValueTextOverride ([parameter] (double value)
+            {
+                return parameter->getText (static_cast<float> (value), 24);
+            });
+            control->onValueChange = [parameter, sliderPointer = &slider]
+            {
+                parameter->setValueNotifyingHost (
+                    static_cast<float> (sliderPointer->getValue()));
+            };
+            slider.setValue (parameter->getValue(), juce::dontSendNotification);
+            control->refreshValue();
+            addAndMakeVisible (*control);
+            controls[index] = std::move (control);
+        }
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        for (auto& control : controls)
+            control->setSkin (skin);
+    }
+
+    void refresh()
+    {
+        constexpr std::array<int, 8> parameterIndexes { 0, 1, 2, 3, 4, 5, 7, 8 };
+        for (std::size_t index = 0; index < controls.size(); ++index)
+        {
+            controls[index]->getSlider().setValue (
+                compressor.getParameters()[parameterIndexes[index]]->getValue(),
+                juce::dontSendNotification);
+            controls[index]->refreshValue();
+        }
+    }
+
+    void resized() override
+    {
+        constexpr int largeWidth = 80;
+        constexpr int mediumWidth = 72;
+        constexpr int controlGap = 3;
+        constexpr int contentWidth = largeWidth * 2 + mediumWidth * 6
+                                   + controlGap * 7;
+        auto x = (getWidth() - contentWidth) / 2;
+        for (std::size_t index = 0; index < controls.size(); ++index)
+        {
+            const auto width = index < 2 ? largeWidth : mediumWidth;
+            const auto height = controls[index]->getPreferredHeight();
+            controls[index]->setBounds (x, (getHeight() - height) / 2, width, height);
+            x += width + controlGap;
+        }
+    }
+
+private:
+    CompMasterProcessor& compressor;
+    std::array<std::unique_ptr<mx::MxLavaKnobControl>, 8> controls;
+};
+
+class CompMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit CompMasterEditor (CompMasterProcessor& processor)
+        : juce::AudioProcessorEditor (processor),
+          compressor (processor),
+          controls (processor),
+          display (processor),
+          shell ("COMP MASTER", "COMPRESSOR", mx::MxSizeClass::M)
+    {
+        const auto skin = mx::MxSkin::current();
+        controls.setSkin (skin);
+        display.setSkin (skin);
+        shell.setSkin (skin);
+        shell.setPresetControlsVisible (false);
+        shell.setResetControlVisible (false);
+        shell.setDisplay (&display);
+        shell.setBody (controls);
+        addAndMakeVisible (shell);
+
+        setResizable (true, true);
+        getConstrainer()->setMinimumSize (520, 300);
+        getConstrainer()->setMaximumSize (760, 440);
+        const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
+        setSize (size.x, size.y);
+        resized();
+        startTimerHz (30);
+    }
+
+    ~CompMasterEditor() override { stopTimer(); }
+
+    void resized() override
+    {
+        mx::MxSizeClass sizeClass = mx::MxSizeClass::S;
+        if (getWidth() >= 720 && getHeight() >= 410)
+            sizeClass = mx::MxSizeClass::L;
+        else if (getWidth() >= 600 && getHeight() >= 340)
+            sizeClass = mx::MxSizeClass::M;
+
+        shell.setSizeClass (sizeClass);
+        shell.setDisplayHeightOverride (
+            sizeClass == mx::MxSizeClass::S ? 88
+            : sizeClass == mx::MxSizeClass::M ? 120 : 180);
+        if (sizeClass == mx::MxSizeClass::L)
+            shell.setSideFrameTexture (
+                mx::MxAssets::getOriginalImage (mx::Asset::lavaCarbonWeave), 10);
+        else
+            shell.setSideFrameTexture ({}, 0);
+        shell.setBounds (getLocalBounds());
+    }
+
+private:
+    void timerCallback() override
+    {
+        controls.refresh();
+        display.refresh();
+    }
+
+    CompMasterProcessor& compressor;
+    CompMasterControlRow controls;
+    CompMasterDisplay display;
+    mx::MxPluginShell shell;
 };
 
 class EqMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -2396,6 +2863,10 @@ void CompMasterProcessor::prepareToPlay (double newSampleRate, int)
         peak.store (0.0f, std::memory_order_relaxed);
     for (auto& peak : inputPeaks)
         peak.store (0.0f, std::memory_order_relaxed);
+    for (auto& rms : inputRmsValues)
+        rms.store (0.0f, std::memory_order_relaxed);
+    for (auto& rms : outputRmsValues)
+        rms.store (0.0f, std::memory_order_relaxed);
 }
 
 void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -2440,6 +2911,8 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const bool captureScope = std::max (input.getMagnitude (0, 0, input.getNumSamples()),
         input.getNumChannels() > 1 ? input.getMagnitude (1, 0, input.getNumSamples()) : 0.0f) > 1.0e-6f;
     float blockInputPeakLeft = 0.0f, blockInputPeakRight = 0.0f;
+    float blockInputRmsLeft = 0.0f, blockInputRmsRight = 0.0f;
+    float blockOutputRmsLeft = 0.0f, blockOutputRmsRight = 0.0f;
 
     for (int sample = 0; sample < input.getNumSamples(); ++sample)
     {
@@ -2447,6 +2920,8 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float dryRight = inputRight[sample];
         blockInputPeakLeft = std::max (blockInputPeakLeft, std::abs (dryLeft));
         blockInputPeakRight = std::max (blockInputPeakRight, std::abs (dryRight));
+        blockInputRmsLeft += dryLeft * dryLeft;
+        blockInputRmsRight += dryRight * dryRight;
         float detectorLeft = dryLeft;
         float detectorRight = dryRight;
         const float detector = std::max (std::abs (detectorLeft), std::abs (detectorRight));
@@ -2475,6 +2950,11 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         blockPeakLeft = std::max (blockPeakLeft, std::abs (outputLeft[sample]));
         blockPeakRight = std::max (blockPeakRight, std::abs (output.getNumChannels() > 1
                                                               ? outputRight[sample] : outputLeft[sample]));
+        blockOutputRmsLeft += outputLeft[sample] * outputLeft[sample];
+        blockOutputRmsRight += (output.getNumChannels() > 1
+                              ? outputRight[sample] : outputLeft[sample])
+                             * (output.getNumChannels() > 1
+                              ? outputRight[sample] : outputLeft[sample]);
         if (captureScope)
         {
             scopeMinimum = std::min (scopeMinimum, std::min (outputLeft[sample], outputRight[sample]));
@@ -2509,6 +2989,16 @@ void CompMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         outputPeaks[0].load (std::memory_order_relaxed) * 0.92f), std::memory_order_relaxed);
     outputPeaks[1].store (std::max (blockPeakRight,
         outputPeaks[1].load (std::memory_order_relaxed) * 0.92f), std::memory_order_relaxed);
+    const float sampleCount = static_cast<float> (
+        juce::jmax (1, input.getNumSamples()));
+    inputRmsValues[0].store (std::sqrt (blockInputRmsLeft / sampleCount),
+                             std::memory_order_relaxed);
+    inputRmsValues[1].store (std::sqrt (blockInputRmsRight / sampleCount),
+                             std::memory_order_relaxed);
+    outputRmsValues[0].store (std::sqrt (blockOutputRmsLeft / sampleCount),
+                              std::memory_order_relaxed);
+    outputRmsValues[1].store (std::sqrt (blockOutputRmsRight / sampleCount),
+                              std::memory_order_relaxed);
     const float blockPeak = std::max (blockPeakLeft, blockPeakRight);
     float peakHold = outputPeakHoldValue.load (std::memory_order_relaxed);
     while (blockPeak > peakHold
@@ -2558,6 +3048,18 @@ float CompMasterProcessor::inputPeak (int channel) const
 float CompMasterProcessor::outputPeak (int channel) const
 {
     return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+        .load (std::memory_order_relaxed);
+}
+
+float CompMasterProcessor::inputRms (int channel) const
+{
+    return inputRmsValues[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+        .load (std::memory_order_relaxed);
+}
+
+float CompMasterProcessor::outputRms (int channel) const
+{
+    return outputRmsValues[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
         .load (std::memory_order_relaxed);
 }
 

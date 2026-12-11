@@ -19,6 +19,13 @@ public:
 
     void setLevels (float left, float right);
     void setLevels (float left, float right, float leftRms, float rightRms);
+    float getTargetLevelDb (int channel) const noexcept
+    {
+        return channels[static_cast<std::size_t> (channel <= 0 ? 0 : 1)].targetDb;
+    }
+    void setChannelCount (int);
+    int getChannelCount() const noexcept { return channelCount; }
+    void setChannelLabel (int channel, juce::String label);
     void setInputLabelVisible (bool);
     void resetPeakHold();
     std::function<void()> onReset;
@@ -48,6 +55,8 @@ private:
     Orientation orientation;
     mx::MxSkin skin;
     bool showInputLabel = false;
+    std::array<juce::String, 2> channelLabels { "L", "R" };
+    int channelCount = 2;
     std::array<Channel, 2> channels;
     double lastTickMs = 0.0;
 };

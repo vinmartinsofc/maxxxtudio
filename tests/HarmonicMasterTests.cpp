@@ -5,7 +5,7 @@
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
+#include "StereoLevelMeter.h"
 #include "MxPluginShell.h"
 #include "MxToggle.h"
 #include <algorithm>
@@ -175,8 +175,11 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
     juce::Component* activityMeter = nullptr;
     visitComponents (*editor, [&] (juce::Component& child)
     {
-        if (dynamic_cast<mx::MxMeterBar*> (&child) != nullptr)
+        if (auto* meter = dynamic_cast<StereoLevelMeter*> (&child))
+        {
+            CHECK (meter->getChannelCount() == 1);
             ++meterCount;
+        }
         if (child.getName() == "input_meter")
             inputMeter = &child;
         else if (child.getName() == "output_meter")

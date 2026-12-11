@@ -4,11 +4,11 @@
 #include "MxKnob.h"
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
 #include "MxPluginShell.h"
 #include "MxSkinManager.h"
 #include "MxTabBar.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 #include "Theme.h"
 #include "ChainMasterEditor.h"
 #include "ChorusMasterEditor.h"
@@ -112,7 +112,9 @@ public:
         addChildComponent (mainRow);
         for (auto& secondaryRow : secondaryRows)
             addChildComponent (secondaryRow);
-        meter.setValue (0.68f);
+        meter.setChannelCount (1);
+        meter.setChannelLabel (0, {});
+        meter.setLevels (0.17f, 0.0f);
         addAndMakeVisible (meter);
         selectTab (0);
         setSizeClass (mx::MxSizeClass::M);
@@ -188,7 +190,7 @@ private:
     };
     std::array<mx::MxKnob, 4> mainKnobs;
     std::array<mx::MxKnob, 6> secondaryKnobs;
-    mx::MxMeterBar meter;
+    StereoLevelMeter meter { StereoLevelMeter::Density::Compact };
     mx::MxSizeClass sizeClass = mx::MxSizeClass::M;
     int selectedTab = 0;
 };
@@ -208,7 +210,9 @@ public:
                 graphics, bounds, waveformSamples, display.getSkin());
         });
         addAndMakeVisible (display);
-        meter.setValue (0.68f);
+        meter.setChannelCount (1);
+        meter.setChannelLabel (0, {});
+        meter.setLevels (0.17f, 0.0f);
         addAndMakeVisible (meter);
     }
 
@@ -247,7 +251,7 @@ private:
 
     std::vector<float> waveformSamples;
     mx::MxGlassDisplay display;
-    mx::MxMeterBar meter;
+    StereoLevelMeter meter { StereoLevelMeter::Density::Compact };
 };
 
 juce::Point<int> previewSizeForClass (int viewId, mx::MxSizeClass sizeClass)

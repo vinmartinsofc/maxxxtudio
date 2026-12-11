@@ -15,6 +15,7 @@ enum class Asset
     ledOffDark,
     ledOnDark,
     panelDark,
+    panMasterWood,
     panelSilver,
     panelSilverSoft,
     sectionGraphite,

@@ -1,8 +1,14 @@
 #include "ScopeMasterProcessor.h"
 
+#include "MxButton.h"
+#include "MxGlassDisplay.h"
+#include "MxPluginShell.h"
+#include "MxSkin.h"
+#include "MxTabBar.h"
 #include "NativePluginUi.h"
 #include "StereoLevelMeter.h"
 #include "Theme.h"
+#include "Fonts.h"
 
 #include <algorithm>
 #include <array>
@@ -85,11 +91,6 @@ public:
                 const auto y = yForAmplitude (level, lane);
                 graphics.setColour (theme::gridLine());
                 graphics.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
-                graphics.setColour (theme::textDim());
-                const auto label = level > 0.0f ? "+1" : level < 0.0f ? "-1" : "0";
-                graphics.setFont (theme::fontOptions (8.5f));
-                graphics.drawText (label, 8, juce::roundToInt (y - 7.0f), 24, 14,
-                                   juce::Justification::centredRight, false);
             }
         }
 
@@ -192,66 +193,108 @@ private:
     }
 
     std::array<ScopeMasterProcessor::ScopeColumn, ScopeMasterProcessor::scopeBufferSize> snapshot {};
+    std::array<float, ScopeMasterProcessor::spectrumBinCount> spectrumSnapshot {};
     int snapshotCount = 0;
     double zoomFactor = 1.0;
     double viewEndOffset = 0.0;
 };
 
-class ScopeMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class ScopeMainPanel final : public juce::Component
 {
 public:
-    explicit ScopeMasterEditor (ScopeMasterProcessor& scope)
-        : juce::AudioProcessorEditor (scope), processor (scope)
+    ScopeMainPanel (ScopeWaveformDisplay& waveformDisplay,
+                    StereoLevelMeter& levelMeter)
+        : waveform (waveformDisplay), meter (levelMeter)
     {
-        setSize (900, 520);
-        setResizable (false, false);
-        setBufferedToImage (true);
-
         addAndMakeVisible (waveform);
-        meter.setName ("scope_meter");
         addAndMakeVisible (meter);
-        addAndMakeVisible (freezeButton);
-        freezeButton.setClickingTogglesState (true);
-        freezeButton.setButtonText ("FREEZE DISPLAY");
-        nativePluginUi::styleButton (freezeButton);
-        freezeButton.setTooltip ("Freeze the waveform and stereo level meter.");
-        freezeButton.onClick = [this]
-        {
-            frozen = freezeButton.getToggleState();
-            freezeButton.setButtonText (frozen ? "RESUME DISPLAY" : "FREEZE DISPLAY");
-            if (frozen)
-            {
-                frozenMeter = meter.createComponentSnapshot (meter.getLocalBounds());
-                meter.setVisible (false);
-            }
-            else
-            {
-                frozenMeter = juce::Image();
-                meter.setVisible (true);
-            }
-            repaint();
-        };
+        tabs.setName ("scope_view_tabs");
+        tabs.setTabs ({ "SCOPE", "SPECTRUM", "STEREO IMAGER" });
+        tabs.onTabChanged = [this] (int index) { setView (index); };
+        addAndMakeVisible (tabs);
 
-        resized();
-        startTimerHz (24);
+        spectrumDisplay.setName ("scope_spectrum_display");
+        spectrumDisplay.setSkin (mx::MxSkin::current());
+        spectrumDisplay.setContentPainter (
+            [this] (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+            {
+                drawSpectrum (graphics, bounds);
+            });
+        stereoDisplay.setName ("scope_stereo_display");
+        stereoDisplay.setSkin (mx::MxSkin::current());
+        stereoDisplay.setContentPainter (
+            [this] (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+            {
+                drawStereoImage (graphics, bounds);
+            });
+        addAndMakeVisible (spectrumDisplay);
+        addAndMakeVisible (stereoDisplay);
+        setView (0);
     }
 
-    ~ScopeMasterEditor() override
+    void setSnapshot (const ScopeMasterProcessor::ScopeColumn* columns, int count)
     {
-        stopTimer();
+        if (columns == nullptr || count <= 0)
+            return;
+
+        snapshotCount = std::min (count, static_cast<int> (scopeSnapshot.size()));
+        std::copy_n (columns, snapshotCount, scopeSnapshot.begin());
+        waveform.setSnapshot (columns, count);
+        stereoDisplay.repaint();
+    }
+
+    void setSpectrumSnapshot (const float* magnitudes, int count, double sampleRate)
+    {
+        if (magnitudes != nullptr && count > 0)
+        {
+            spectrumCount = std::min (count, static_cast<int> (spectrumSnapshot.size()));
+            std::copy_n (magnitudes, spectrumCount, spectrumSnapshot.begin());
+        }
+        spectrumSampleRate = std::max (sampleRate, 1.0);
+        spectrumDisplay.repaint();
+    }
+
+    void setFrozen (bool shouldFreeze)
+    {
+        if (frozen == shouldFreeze)
+            return;
+
+        frozen = shouldFreeze;
+        if (frozen)
+        {
+            frozenMeter = meter.createComponentSnapshot (meter.getLocalBounds());
+            meter.setVisible (false);
+        }
+        else
+        {
+            frozenMeter = juce::Image();
+            meter.setVisible (true);
+        }
+        repaint();
+    }
+
+    int getView() const noexcept { return selectedView; }
+
+    void setView (int index)
+    {
+        selectedView = juce::jlimit (0, 2, index);
+        tabs.setSelectedIndex (selectedView, juce::dontSendNotification);
+        waveform.setVisible (selectedView == 0);
+        spectrumDisplay.setVisible (selectedView == 1);
+        stereoDisplay.setVisible (selectedView == 2);
+        resized();
     }
 
     void paint (juce::Graphics& graphics) override
     {
-        nativePluginUi::drawChassis (graphics, getLocalBounds());
-        nativePluginUi::drawHeader (graphics, { 18, 12, 300, 44 },
-                                    "SCOPE MASTER", "REAL-TIME WAVEFORM + LEVEL");
-        graphics.setColour (theme::border());
-        graphics.drawHorizontalLine (73, 16.0f, static_cast<float> (getWidth() - 16));
         const auto panel = getMeterPanelBounds();
         nativePluginUi::drawWell (graphics, panel);
-        nativePluginUi::drawHeader (graphics, panel.reduced (10, 8).withHeight (32),
+        nativePluginUi::drawHeader (graphics, panel.reduced (8, 7).withHeight (32),
                                     "LEVEL", "PEAK / HOLD");
+    }
+
+    void paintOverChildren (juce::Graphics& graphics) override
+    {
         if (frozen && frozenMeter.isValid())
             graphics.drawImageWithin (frozenMeter, meter.getX(), meter.getY(),
                                       meter.getWidth(), meter.getHeight(),
@@ -260,12 +303,228 @@ public:
 
     void resized() override
     {
-        freezeButton.setBounds (getWidth() - 174, 24, 152, 30);
-        auto content = getLocalBounds().reduced (16).withTrimmedTop (76).withTrimmedBottom (16);
-        auto meterPanel = content.removeFromRight (152);
-        content.removeFromRight (12);
+        auto content = getLocalBounds();
+        tabs.setBounds (content.removeFromTop (28).reduced (0, 2));
+        content.removeFromTop (4);
+        auto meterPanel = content.removeFromRight (116);
+        content.removeFromRight (mx::MxLayoutTokens::gap);
         waveform.setBounds (content);
-        meter.setBounds (meterPanel.reduced (12, 42));
+        spectrumDisplay.setBounds (content);
+        stereoDisplay.setBounds (content);
+        meter.setBounds (meterPanel.reduced (8, 42));
+    }
+
+private:
+    void drawSpectrum (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+    {
+        const auto& skin = spectrumDisplay.getSkin();
+        auto plot = bounds.reduced (42.0f, 20.0f);
+        if (plot.isEmpty())
+            return;
+
+        graphics.setColour (skin.textSecondary);
+        graphics.setFont (Fonts::mono (10.0f));
+        constexpr std::array<double, 8> frequencies {
+            50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0
+        };
+        const auto maxFrequency = std::min (20000.0, spectrumSampleRate * 0.5);
+        const double minLog = std::log10 (20.0);
+        const double maxLog = std::log10 (std::max (21.0, maxFrequency));
+        for (const auto frequency : frequencies)
+        {
+            if (frequency >= maxFrequency)
+                continue;
+            const auto x = plot.getX() + static_cast<float> (
+                (std::log10 (frequency) - minLog) / (maxLog - minLog))
+                * plot.getWidth();
+            graphics.setColour (skin.meterScale.withAlpha (0.25f));
+            graphics.drawLine (x, plot.getY(), x, plot.getBottom(), 1.0f);
+            graphics.setColour (skin.textSecondary);
+            const juce::String label = frequency >= 1000.0
+                ? juce::String (frequency / 1000.0, frequency >= 10000.0 ? 0 : 1) + "k"
+                : juce::String (static_cast<int> (frequency));
+            graphics.drawText (label,
+                juce::Rectangle<int> (juce::roundToInt (x - 19.0f),
+                                      juce::roundToInt (plot.getBottom() + 3.0f),
+                                      38, 13),
+                juce::Justification::centred, false);
+        }
+
+        constexpr std::array<float, 4> dbMarks { 0.0f, -24.0f, -48.0f, -72.0f };
+        for (const auto db : dbMarks)
+        {
+            const auto y = plot.getBottom() - (db + 90.0f) / 90.0f * plot.getHeight();
+            graphics.setColour (skin.meterScale.withAlpha (0.22f));
+            graphics.drawLine (plot.getX(), y, plot.getRight(), y, 1.0f);
+            graphics.setColour (skin.textSecondary);
+            graphics.drawText (juce::String (static_cast<int> (db)) + " dB",
+                juce::Rectangle<int> (2, juce::roundToInt (y - 7.0f), 38, 14),
+                juce::Justification::centredRight, false);
+        }
+
+        if (spectrumCount < 2)
+        {
+            graphics.setColour (skin.textSecondary);
+            graphics.drawText ("Waiting for spectrum data", plot.toNearestInt(),
+                               juce::Justification::centred, false);
+            return;
+        }
+
+        juce::Point<float> previous;
+        bool havePrevious = false;
+        const int displayColumns = juce::jmax (2, juce::roundToInt (plot.getWidth()));
+        for (int column = 0; column < displayColumns; ++column)
+        {
+            const auto proportion = static_cast<double> (column)
+                                  / static_cast<double> (displayColumns - 1);
+            const auto frequency = std::pow (10.0, minLog + proportion * (maxLog - minLog));
+            const auto bin = juce::jlimit (1, spectrumCount - 1,
+                juce::roundToInt (frequency * ScopeMasterProcessor::spectrumFftSize
+                                  / spectrumSampleRate));
+            const auto magnitude = std::max (
+                spectrumSnapshot[static_cast<std::size_t> (bin)], 1.0e-5f);
+            const auto db = juce::jlimit (-90.0f, 0.0f, 20.0f * std::log10 (magnitude));
+            const auto point = juce::Point<float> (
+                plot.getX() + static_cast<float> (proportion) * plot.getWidth(),
+                plot.getBottom() - (db + 90.0f) / 90.0f * plot.getHeight());
+            if (havePrevious)
+            {
+                graphics.setColour (skin.lavaGlowToken.withAlpha (0.32f));
+                graphics.drawLine (previous.x, previous.y, point.x, point.y, 3.2f);
+                graphics.setColour (skin.accentStart);
+                graphics.drawLine (previous.x, previous.y, point.x, point.y, 1.6f);
+            }
+            previous = point;
+            havePrevious = true;
+        }
+    }
+
+    void drawStereoImage (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+    {
+        const auto& skin = stereoDisplay.getSkin();
+        const auto plot = bounds.reduced (12.0f, 8.0f);
+        const auto radius = juce::jmax (1.0f,
+            juce::jmin (plot.getWidth() * 0.42f, plot.getHeight() * 0.42f));
+        const juce::Point<float> centre (plot.getCentreX(), plot.getCentreY());
+        graphics.setColour (skin.meterScale.withAlpha (0.24f));
+        graphics.drawEllipse (centre.x - radius, centre.y - radius,
+                              radius * 2.0f, radius * 2.0f, 1.0f);
+        graphics.drawEllipse (centre.x - radius * 0.5f, centre.y - radius * 0.5f,
+                              radius, radius, 1.0f);
+        graphics.drawLine (centre.x - radius, centre.y, centre.x + radius, centre.y, 1.0f);
+        graphics.drawLine (centre.x, centre.y - radius, centre.x, centre.y + radius, 1.0f);
+        graphics.drawLine (centre.x - radius * 0.707f, centre.y - radius * 0.707f,
+                           centre.x + radius * 0.707f, centre.y + radius * 0.707f, 0.8f);
+        graphics.drawLine (centre.x - radius * 0.707f, centre.y + radius * 0.707f,
+                           centre.x + radius * 0.707f, centre.y - radius * 0.707f, 0.8f);
+
+        graphics.setFont (Fonts::label (10.0f));
+        graphics.setColour (skin.textSecondary);
+        graphics.drawText ("SIDE", plot.withY (plot.getBottom() - 13.0f)
+                                     .withHeight (13.0f).toNearestInt(),
+                           juce::Justification::centred, false);
+        graphics.drawText ("MID", juce::Rectangle<int> (
+            juce::roundToInt (plot.getX()), juce::roundToInt (plot.getY()),
+            32, 14), juce::Justification::centredLeft, false);
+
+        if (snapshotCount < 2)
+            return;
+
+        const int visible = std::min (snapshotCount, 512);
+        juce::Point<float> previous;
+        bool havePrevious = false;
+        for (int index = snapshotCount - visible; index < snapshotCount; ++index)
+        {
+            const auto& column = scopeSnapshot[static_cast<std::size_t> (index)];
+            const float left = (column.minimum[0] + column.maximum[0]) * 0.5f;
+            const float right = (column.minimum[1] + column.maximum[1]) * 0.5f;
+            const float mid = (left + right) * 0.5f;
+            const float side = (left - right) * 0.5f;
+            const juce::Point<float> point (
+                centre.x + side * radius * 1.8f,
+                centre.y - mid * radius * 1.8f);
+            if (havePrevious)
+            {
+                graphics.setColour (skin.lavaGlowToken.withAlpha (0.28f));
+                graphics.drawLine (previous.x, previous.y, point.x, point.y, 3.0f);
+                graphics.setColour (skin.accentStart.withAlpha (0.9f));
+                graphics.drawLine (previous.x, previous.y, point.x, point.y, 1.5f);
+            }
+            previous = point;
+            havePrevious = true;
+        }
+    }
+
+    juce::Rectangle<int> getMeterPanelBounds() const
+    {
+        return getLocalBounds().removeFromRight (116);
+    }
+
+    ScopeWaveformDisplay& waveform;
+    StereoLevelMeter& meter;
+    mx::MxTabBar tabs;
+    mx::MxGlassDisplay spectrumDisplay, stereoDisplay;
+    std::array<ScopeMasterProcessor::ScopeColumn, ScopeMasterProcessor::scopeBufferSize>
+        scopeSnapshot {};
+    std::array<float, ScopeMasterProcessor::spectrumBinCount> spectrumSnapshot {};
+    int snapshotCount = 0;
+    int spectrumCount = 0;
+    double spectrumSampleRate = 44100.0;
+    juce::Image frozenMeter;
+    int selectedView = 0;
+    bool frozen = false;
+};
+
+class ScopeMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit ScopeMasterEditor (ScopeMasterProcessor& scope)
+        : juce::AudioProcessorEditor (scope), processor (scope),
+          mainPanel (waveform, meter)
+    {
+        waveform.setName ("scope_waveform");
+        meter.setName ("scope_meter");
+        shell.setName ("scope_shell");
+        freezeButton.setName ("scope_freeze_button");
+        shell.setPresetControlsVisible (false);
+        shell.setResetControlVisible (false);
+        shell.setBody (mainPanel);
+        shell.addExtraAction (freezeButton, 144);
+        shell.setSkin (mx::MxSkin::current());
+        addAndMakeVisible (shell);
+
+        freezeButton.setClickingTogglesState (true);
+        freezeButton.setButtonText ("FREEZE DISPLAY");
+        freezeButton.setActionStyle (true);
+        freezeButton.setPluginStandardStyle (true);
+        freezeButton.setIndicatorVisible (true);
+        freezeButton.setIndicatorTone (mx::MxButton::IndicatorTone::active);
+        freezeButton.setTooltip ("Freeze the waveform, spectrum, stereo image and level meter.");
+        freezeButton.onClick = [this]
+        {
+            frozen = freezeButton.getToggleState();
+            freezeButton.setButtonText (frozen ? "RESUME DISPLAY" : "FREEZE DISPLAY");
+            mainPanel.setFrozen (frozen);
+        };
+
+        const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
+        setResizable (false, false);
+        setSize (size.x, size.y);
+        resized();
+        startTimerHz (30);
+    }
+
+    ~ScopeMasterEditor() override
+    {
+        stopTimer();
+    }
+
+    void resized() override
+    {
+        const auto sizeClass = getWidth() < 580 ? mx::MxSizeClass::S
+                                                 : mx::MxSizeClass::M;
+        shell.setSizeClass (sizeClass);
+        shell.setBounds (getLocalBounds());
     }
 
 private:
@@ -282,21 +541,22 @@ private:
         const auto count = processor.copyScopeSnapshot (snapshot.data(),
                                                          static_cast<int> (snapshot.size()));
         if (count > 0)
-            waveform.setSnapshot (snapshot.data(), count);
-    }
-
-    juce::Rectangle<int> getMeterPanelBounds() const
-    {
-        auto content = getLocalBounds().reduced (16).withTrimmedTop (76).withTrimmedBottom (16);
-        return content.removeFromRight (152);
+            mainPanel.setSnapshot (snapshot.data(), count);
+        const auto spectrumCount = processor.copySpectrumSnapshot (
+            spectrumSnapshot.data(), static_cast<int> (spectrumSnapshot.size()));
+        mainPanel.setSpectrumSnapshot (spectrumSnapshot.data(), spectrumCount,
+                                       processor.getAnalysisSampleRate());
     }
 
     ScopeMasterProcessor& processor;
     ScopeWaveformDisplay waveform;
     StereoLevelMeter meter { StereoLevelMeter::Density::Scope, true };
-    juce::TextButton freezeButton;
+    ScopeMainPanel mainPanel;
+    mx::MxButton freezeButton { "FREEZE DISPLAY" };
+    mx::MxPluginShell shell { {}, {},
+                              mx::MxSizeClass::M };
     std::array<ScopeMasterProcessor::ScopeColumn, ScopeMasterProcessor::scopeBufferSize> snapshot {};
-    juce::Image frozenMeter;
+    std::array<float, ScopeMasterProcessor::spectrumBinCount> spectrumSnapshot {};
     bool frozen = false;
 };
 }
@@ -306,6 +566,9 @@ ScopeMasterProcessor::ScopeMasterProcessor()
           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    for (auto& magnitude : spectrumMagnitudes)
+        magnitude.store (0.0f, std::memory_order_relaxed);
+
     for (int index = 0; index < scopeBufferSize; ++index)
     {
         for (std::size_t channel = 0; channel < 2; ++channel)
@@ -322,6 +585,7 @@ ScopeMasterProcessor::ScopeMasterProcessor()
 void ScopeMasterProcessor::prepareToPlay (double newSampleRate, int)
 {
     sampleRate = std::max (newSampleRate, 1.0);
+    analysisSampleRate.store (sampleRate, std::memory_order_relaxed);
     samplesPerColumn = std::max (1, static_cast<int> (std::round (
         sampleRate / static_cast<double> (scopeColumnsPerSecond))));
     samplesInColumn = 0;
@@ -329,6 +593,11 @@ void ScopeMasterProcessor::prepareToPlay (double newSampleRate, int)
     columnMinimum.fill (0.0f);
     columnMaximum.fill (0.0f);
     publishedColumnsWritten.store (0, std::memory_order_release);
+    spectrumInputPosition = 0;
+    spectrumInput.fill (0.0f);
+    spectrumFftData.fill (0.0f);
+    for (auto& magnitude : spectrumMagnitudes)
+        magnitude.store (0.0f, std::memory_order_relaxed);
     for (auto& level : peakLevels)
         level.store (0.0f, std::memory_order_relaxed);
 }
@@ -370,6 +639,16 @@ void ScopeMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             publishScopeColumn();
             samplesInColumn = 0;
         }
+
+        const auto left = buffer.getSample (0, sample);
+        const auto right = channels > 1 ? buffer.getSample (1, sample) : left;
+        spectrumInput[static_cast<std::size_t> (spectrumInputPosition++)]
+            = (left + right) * 0.5f;
+        if (spectrumInputPosition == spectrumFftSize)
+        {
+            publishSpectrumFrame();
+            spectrumInputPosition = 0;
+        }
     }
 
     for (std::size_t channel = 0; channel < blockPeaks.size(); ++channel)
@@ -377,6 +656,33 @@ void ScopeMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         const auto previousPeak = peakLevels[channel].load (std::memory_order_relaxed);
         if (blockPeaks[channel] > previousPeak)
             peakLevels[channel].store (blockPeaks[channel], std::memory_order_relaxed);
+    }
+}
+
+void ScopeMasterProcessor::publishSpectrumFrame() noexcept
+{
+    for (int index = 0; index < spectrumFftSize; ++index)
+    {
+        const auto window = 0.5f - 0.5f * std::cos (
+            juce::MathConstants<float>::twoPi * static_cast<float> (index)
+            / static_cast<float> (spectrumFftSize - 1));
+        spectrumFftData[static_cast<std::size_t> (index)]
+            = spectrumInput[static_cast<std::size_t> (index)] * window;
+    }
+    std::fill (spectrumFftData.begin() + spectrumFftSize,
+               spectrumFftData.end(), 0.0f);
+    spectrumFft.performFrequencyOnlyForwardTransform (spectrumFftData.data());
+
+    constexpr float scale = 2.0f / static_cast<float> (spectrumFftSize);
+    for (int bin = 0; bin < spectrumBinCount; ++bin)
+    {
+        auto& published = spectrumMagnitudes[static_cast<std::size_t> (bin)];
+        const float magnitude = spectrumFftData[static_cast<std::size_t> (bin)]
+                              * (bin == 0 || bin == spectrumFftSize / 2
+                                     ? scale * 0.5f : scale);
+        const float previous = published.load (std::memory_order_relaxed);
+        published.store (std::max (magnitude, previous * 0.82f),
+                         std::memory_order_relaxed);
     }
 }
 
@@ -438,6 +744,19 @@ int ScopeMasterProcessor::copyScopeSnapshot (ScopeColumn* destination, int capac
             return 0;
     }
 
+    return count;
+}
+
+int ScopeMasterProcessor::copySpectrumSnapshot (float* destination, int capacity) const noexcept
+{
+    if (destination == nullptr || capacity <= 0)
+        return 0;
+
+    const int count = std::min (capacity, spectrumBinCount);
+    for (int bin = 0; bin < count; ++bin)
+        destination[static_cast<std::size_t> (bin)] =
+            spectrumMagnitudes[static_cast<std::size_t> (bin)]
+                .load (std::memory_order_relaxed);
     return count;
 }
 

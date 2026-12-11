@@ -264,8 +264,6 @@ private:
     bool automationHistoryEditOwned = false;
     std::unique_ptr<ActionIndicator> actionIndicator;
     std::unique_ptr<ComputerMidiIndicator> computerMidiIndicator;
-    std::unique_ptr<SpectrumAnalyzer> spectrumAnalyzer;
-    std::unique_ptr<StereoImager> stereoImager;
     std::unique_ptr<LocatorAutomationPanel> locatorAutomationPanel;
     std::unique_ptr<MixerView> mixerView;
     std::jthread taskSimulationThread;
@@ -304,6 +302,7 @@ private:
     double displayedBpm = 120.0;
     juce::Rectangle<int> splitterRect;
     int rightTop = 0, rightHeight = 1;
+    int minimumArrangementHeight = 130;
     bool draggingSplitter = false, draggingBrowserSplitter = false;
     bool hoveringSplitter = false, hoveringBrowserSplitter = false;
     std::uint64_t lastLo = 0, lastHi = 0;
@@ -315,7 +314,7 @@ private:
     bool computerMidiModeKeyDown = false, computerMidiKeyboardEnabled = false;
     bool remoteTransportSpaceKeyDown = false;
     int computerMidiOctaveOffset = 0, computerMidiVelocity = 100;
-    int browserWidth = 260;
+    int browserWidth = 350;
     int monitorPanelWidth = 260;
     juce::Rectangle<int> browserSplitterRect;
 

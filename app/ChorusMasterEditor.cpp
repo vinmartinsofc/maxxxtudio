@@ -239,7 +239,7 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
       processor (effect),
       controls (std::make_unique<ChorusMasterControls> (effect)),
       shell (std::make_unique<mx::MxPluginShell> (
-          "CHORUS MASTER", "STEREO MODULATION", mx::MxSizeClass::M))
+          juce::String(), juce::String(), mx::MxSizeClass::M))
 {
     shell->setSkin (mx::MxSkin::current());
     shell->setDisplay (&controls->motionDisplay());
@@ -248,11 +248,8 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
     shell->setPresetNames (juce::StringArray { "Init" });
     shell->setSelectedPresetId (1, juce::dontSendNotification);
     addAndMakeVisible (*shell);
-    setResizable (true, true);
-    const auto minimumSize = sizeForClass (mx::MxSizeClass::S);
+    setResizable (false, false);
     const auto defaultSize = sizeForClass (mx::MxSizeClass::M);
-    const auto maximumSize = sizeForClass (mx::MxSizeClass::L);
-    setResizeLimits (minimumSize.x, minimumSize.y, maximumSize.x, maximumSize.y);
     setSize (defaultSize.x, defaultSize.y);
     startTimerHz (30);
 }

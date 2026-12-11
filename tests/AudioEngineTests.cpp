@@ -3,6 +3,17 @@
 #include "FilterMasterProcessor.h"
 #include "DrumRackEditor.h"
 #include "DrumRackProcessor.h"
+#include "MxComboBox.h"
+#include "MxButton.h"
+#include "MxGlassDisplay.h"
+#include "MxKnob.h"
+#include "MxLavaKnobControl.h"
+#include "MxMeterBar.h"
+#include "MxVuMeter.h"
+#include "StereoLevelMeter.h"
+#include "MxPluginShell.h"
+#include "MxToggle.h"
+#include "MxValuePill.h"
 #include "NativeEffectProcessors.h"
 #include "NativePluginUi.h"
 #include "PluginInterfaceThemeSettings.h"
@@ -12,8 +23,10 @@
 #include "ThemeKnobSlider.h"
 #include "WaveformDisplay.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 
 TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[theme]")
@@ -484,6 +497,25 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     UtilityProcessor utility;
     REQUIRE (utility.getName() == "Volume Master");
     REQUIRE (utility.getParameters().size() == 13);
+    const std::vector<juce::String> expectedParameterIds {
+        "gain", "width", "balance", "channel_mode", "mono", "invert_phase",
+        "pan_amount", "pan_rate", "pan_phase", "pan_shape", "bass_mono", "mute", "dc"
+    };
+    const std::array<float, 13> expectedDefaults {
+        5.0f / 7.0f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f,
+        0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f
+    };
+    std::vector<juce::String> actualParameterIds;
+    for (int index = 0; index < utility.getParameters().size(); ++index)
+    {
+        auto* parameter = utility.getParameters()[index];
+        const auto* identified =
+            dynamic_cast<const juce::AudioProcessorParameterWithID*> (parameter);
+        REQUIRE (identified != nullptr);
+        actualParameterIds.push_back (identified->paramID);
+        CHECK (parameter->getDefaultValue() == expectedDefaults[static_cast<std::size_t> (index)]);
+    }
+    CHECK (actualParameterIds == expectedParameterIds);
     REQUIRE (std::any_of (utility.getParameters().begin(), utility.getParameters().end(),
         [] (const auto* parameter)
         {
@@ -529,50 +561,223 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     REQUIRE (shape->getText (0.57f, 16) == "57%");
     shape->setValue (shape->getValueForText ("57%"));
     REQUIRE (std::abs (shape->getValue() - 0.57f) < 0.00001f);
+    shape->setValue (0.0f);
     REQUIRE (findParameter ("bass_mono_frequency") == nullptr);
     REQUIRE (findParameter ("bass_mono") != nullptr);
     std::unique_ptr<juce::AudioProcessorEditor> utilityEditor (utility.createEditor());
     REQUIRE (utilityEditor != nullptr);
     REQUIRE (utilityEditor->getWidth() == 640);
-    REQUIRE (utilityEditor->getHeight() == 388);
+    REQUIRE (utilityEditor->getHeight() == 360);
     REQUIRE_FALSE (utilityEditor->isResizable());
-    REQUIRE (utilityEditor->getNumChildComponents() == 27);
-    CHECK_FALSE (hasEditableKnobEntry (*utilityEditor));
-    int utilityKnobCount = 0;
+    const mx::MxPluginShell* utilityShell = nullptr;
     for (int index = 0; index < utilityEditor->getNumChildComponents(); ++index)
-        if (const auto* slider = dynamic_cast<const juce::Slider*> (
-                utilityEditor->getChildComponent (index));
-            slider != nullptr
-            && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
-        {
-            CHECK (slider->getWidth() == nativePluginUi::kKnobStandard);
-            ++utilityKnobCount;
-        }
-    CHECK (utilityKnobCount == 7);
-    for (int index = 0; index < utilityEditor->getNumChildComponents(); ++index)
-        if (const auto* label = dynamic_cast<const juce::Label*> (
+        if (const auto* shell = dynamic_cast<const mx::MxPluginShell*> (
                 utilityEditor->getChildComponent (index)))
-        {
-            CHECK (label->getText() != "DC");
-            CHECK (label->getText() != "Mute");
-            CHECK (label->getText() != "Bass Mono");
-        }
-    for (int index = 0; index < utilityEditor->getNumChildComponents(); ++index)
+            utilityShell = shell;
+    REQUIRE (utilityShell != nullptr);
+    CHECK (utilityShell->getSizeClass() == mx::MxSizeClass::M);
+    CHECK (utilityShell->getDisplayBounds().getHeight() == 96);
+    CHECK (utilityShell->getBodyBounds().getHeight() > 0);
+    CHECK_FALSE (hasEditableKnobEntry (*utilityEditor));
+    std::vector<mx::MxLavaKnobControl*> utilityKnobs;
+    std::vector<mx::MxComboBox*> utilityCombos;
+    std::vector<mx::MxToggle*> utilityToggles;
+    std::vector<StereoLevelMeter*> utilityMeters;
+    std::vector<mx::MxValuePill*> utilityPills;
+    collectDescendants (*utilityEditor, utilityKnobs);
+    collectDescendants (*utilityEditor, utilityCombos);
+    collectDescendants (*utilityEditor, utilityToggles);
+    collectDescendants (*utilityEditor, utilityMeters);
+    collectDescendants (*utilityEditor, utilityPills);
+    REQUIRE (utilityKnobs.size() == 7);
+    std::vector<juce::String> visibleKnobIds;
+    CHECK (std::count_if (utilityCombos.begin(), utilityCombos.end(),
+        [] (const auto* combo) { return combo->isVisible(); }) == 1);
+    CHECK (utilityToggles.size() == 2);
+    for (auto* knob : utilityKnobs)
     {
-        const auto* child = utilityEditor->getChildComponent (index);
-        const auto bounds = child->getBounds();
-        REQUIRE (bounds.getWidth() > 0);
-        REQUIRE (bounds.getHeight() > 0);
-        REQUIRE (utilityEditor->getLocalBounds().contains (bounds));
-        if (const auto* slider = dynamic_cast<const juce::Slider*> (child))
+        CHECK (knob->getKnob().getDiameter()
+               == mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Main));
+        const auto parameter = std::find_if (
+            utility.getParameters().begin(), utility.getParameters().end(),
+            [knob] (const auto* candidate)
+            {
+                const auto* identified =
+                    dynamic_cast<const juce::AudioProcessorParameterWithID*> (candidate);
+                return identified != nullptr
+                    && identified->paramID == knob->getKnob().getName();
+            });
+        REQUIRE (parameter != utility.getParameters().end());
+        CHECK (knob->getSlider().getMinimum() < knob->getSlider().getMaximum());
+        if (knob->getKnob().getName() == "balance")
         {
-            const auto parameter = std::find_if (
-                utility.getParameters().begin(), utility.getParameters().end(),
-                [slider] (const auto* candidate) { return candidate->getName (64) == slider->getName(); });
-            REQUIRE (parameter != utility.getParameters().end());
-            REQUIRE (slider->getDoubleClickReturnValue() == (*parameter)->getDefaultValue());
+            CHECK (knob->getKnob().isBipolarValueArcVisible());
+            CHECK (knob->getSlider().getValue() == 0.0);
         }
+        if (knob->getKnob().getName() == "pan_rate")
+        {
+            CHECK (knob->getSlider().getMinimum() == 0.0);
+            CHECK (knob->getSlider().getMaximum() == 1.0);
+            CHECK (knob->getSlider().getValue() == 0.5);
+        }
+        visibleKnobIds.push_back (knob->getKnob().getName());
     }
+    auto sortedVisibleKnobIds = visibleKnobIds;
+    std::sort (sortedVisibleKnobIds.begin(), sortedVisibleKnobIds.end());
+    std::vector<juce::String> expectedVisibleKnobIds {
+        "gain", "width", "balance", "pan_amount", "pan_rate", "pan_phase", "pan_shape"
+    };
+    std::sort (expectedVisibleKnobIds.begin(), expectedVisibleKnobIds.end());
+    CHECK (sortedVisibleKnobIds == expectedVisibleKnobIds);
+    const auto controlsAreCenteredAndEven = [&utilityKnobs]
+    {
+        std::vector<juce::Component*> groups;
+        std::vector<juce::Component*> cells;
+        for (auto* knob : utilityKnobs)
+        {
+            auto* cell = knob->getParentComponent();
+            auto* group = cell->getParentComponent();
+            cells.push_back (cell);
+            if (std::find (groups.begin(), groups.end(), group) == groups.end())
+                groups.push_back (group);
+        }
+
+        for (auto* cell : cells)
+        {
+            const auto* group = cell->getParentComponent();
+            if (cell->getY() != (group->getHeight() - cell->getHeight()) / 2)
+                return false;
+        }
+
+        for (auto* group : groups)
+        {
+            auto groupCells = cells;
+            groupCells.erase (std::remove_if (groupCells.begin(), groupCells.end(),
+                [group] (const auto* cell) { return cell->getParentComponent() != group; }),
+                groupCells.end());
+            const auto [leftCell, rightCell] = std::minmax_element (
+                groupCells.begin(), groupCells.end(),
+                [] (const auto* left, const auto* right)
+                {
+                    return left->getX() < right->getX();
+                });
+            const auto [smallest, largest] = std::minmax_element (
+                groupCells.begin(), groupCells.end(),
+                [] (const auto* left, const auto* right)
+                {
+                    return left->getWidth() < right->getWidth();
+                });
+            if ((*leftCell)->getX() != 2
+                || group->getWidth() - (*rightCell)->getRight() != 2
+                || (*largest)->getWidth() - (*smallest)->getWidth() > 1)
+                return false;
+        }
+        return true;
+    };
+    CHECK (controlsAreCenteredAndEven());
+    for (auto* pill : utilityPills)
+    {
+        const auto* parent = pill->getParentComponent();
+        if (parent != nullptr && parent->getName() == "gain")
+            CHECK (pill->getFormattedText() == "0.0 dB");
+        if (parent != nullptr && parent->getName() == "pan_shape")
+            CHECK (pill->getFormattedText() == "0 %");
+        if (parent != nullptr && parent->getName() == "pan_rate")
+            CHECK (pill->getFormattedText() == "1 Hz");
+    }
+    const auto rateKnob = std::find_if (utilityKnobs.begin(), utilityKnobs.end(),
+        [] (auto* knob) { return knob->getKnob().getName() == "pan_rate"; });
+    REQUIRE (rateKnob != utilityKnobs.end());
+    (*rateKnob)->getSlider().setValue (0.75, juce::sendNotificationSync);
+    CHECK (rate->getValue() == 0.75f);
+    for (auto* pill : utilityPills)
+        if (pill->getParentComponent() != nullptr
+            && pill->getParentComponent()->getName() == "pan_rate")
+            CHECK (pill->getFormattedText() == "10 Hz");
+    (*rateKnob)->getSlider().setValue (0.5, juce::sendNotificationSync);
+    CHECK (std::all_of (utilityKnobs.begin(), utilityKnobs.end(),
+        [&utilityKnobs] (const auto* knob)
+        {
+            return knob->getY() == utilityKnobs.front()->getY();
+        }));
+    REQUIRE (utilityMeters.size() == 1);
+    CHECK (utilityMeters.front()->getChannelCount() == 2);
+
+    CHECK (utilityShell->getSizeClass() == mx::MxSizeClass::M);
+
+    const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
+        "MAXXXTUDIO_VOLUME_MASTER_SCREENSHOTS", {});
+    if (captureDirectory.isNotEmpty())
+    {
+        const juce::File outputDirectory (captureDirectory);
+        REQUIRE (outputDirectory.createDirectory());
+        utilityEditor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
+        utilityEditor->setVisible (true);
+        utility.prepareToPlay (48000.0, 128);
+        juce::AudioBuffer<float> signal (2, 128);
+        for (int sample = 0; sample < signal.getNumSamples(); ++sample)
+        {
+            signal.setSample (0, sample, 0.25f);
+            signal.setSample (1, sample, 0.125f);
+        }
+        juce::MidiBuffer midi;
+        utility.processBlock (signal, midi);
+        utilityMeters.front()->setLevels (utility.outputPeak (0),
+                                          utility.outputPeak (1));
+        for (auto* knob : utilityKnobs)
+        {
+            if (knob->getKnob().getName() == "pan_amount")
+                knob->getSlider().setValue (60.0, juce::sendNotificationSync);
+            else if (knob->getKnob().getName() == "pan_phase")
+                knob->getSlider().setValue (90.0, juce::sendNotificationSync);
+            else if (knob->getKnob().getName() == "pan_shape")
+                knob->getSlider().setValue (30.0, juce::sendNotificationSync);
+        }
+        for (auto* pill : utilityPills)
+        {
+            const auto* parent = pill->getParentComponent();
+            if (parent != nullptr && parent->getName() == "pan_amount")
+                CHECK (pill->getFormattedText() == "60 %");
+            if (parent != nullptr && parent->getName() == "pan_phase")
+                CHECK (pill->getFormattedText()
+                       == juce::String ("90") + juce::String::charToString (0x00b0));
+            if (parent != nullptr && parent->getName() == "pan_shape")
+                CHECK (pill->getFormattedText() == "30 %");
+        }
+        CHECK (findParameter ("pan_amount")->getValue() == 0.6f);
+        CHECK (findParameter ("pan_phase")->getValue() == 0.25f);
+        CHECK (findParameter ("pan_shape")->getValue() == 0.3f);
+        utilityEditor->repaint();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+        CHECK (findParameter ("pan_amount")->getValue() == 0.6f);
+        CHECK (findParameter ("pan_phase")->getValue() == 0.25f);
+        CHECK (findParameter ("pan_shape")->getValue() == 0.3f);
+        juce::PNGImageFormat png;
+        const auto capture = [&] (const juce::String& filename)
+        {
+            const auto image = utilityEditor->createComponentSnapshot (
+                utilityEditor->getLocalBounds(), {}, true);
+            REQUIRE (image.isValid());
+            const auto screenshotFile = outputDirectory.getChildFile (filename);
+            if (screenshotFile.existsAsFile())
+                REQUIRE (screenshotFile.deleteFile());
+            auto output = screenshotFile.createOutputStream();
+            REQUIRE (output != nullptr);
+            REQUIRE (png.writeImageToStream (image, *output));
+        };
+        capture ("Volume-Master-M.png");
+    }
+
+    UtilityProcessor meteredUtility;
+    meteredUtility.prepareToPlay (44100.0, 16);
+    juce::AudioBuffer<float> meteredBuffer (2, 16);
+    meteredBuffer.clear();
+    meteredBuffer.getWritePointer (0)[0] = 0.75f;
+    meteredBuffer.getWritePointer (1)[0] = 0.5f;
+    juce::MidiBuffer utilityMidi;
+    meteredUtility.processBlock (meteredBuffer, utilityMidi);
+    CHECK (std::abs (meteredUtility.outputPeak (0) - 0.75f) < 0.000001f);
+    CHECK (std::abs (meteredUtility.outputPeak (1) - 0.5f) < 0.000001f);
 
     AutoPanProcessor pan;
     REQUIRE (pan.getName() == "Pan Master");
@@ -697,28 +902,113 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     REQUIRE (editor->getWidth() == 640);
-    REQUIRE (editor->getHeight() == 400);
+    REQUIRE (editor->getHeight() == 360);
     CHECK_FALSE (hasEditableKnobEntry (*editor));
-    int compressorKnobCount = 0;
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
-        for (int childIndex = 0;
-             childIndex < editor->getChildComponent (index)->getNumChildComponents();
-             ++childIndex)
-            if (const auto* slider = dynamic_cast<const juce::Slider*> (
-                    editor->getChildComponent (index)->getChildComponent (childIndex));
-                slider != nullptr
-                && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
-            {
-                const int expectedDiameter = slider->getName() == "Threshold"
-                                          || slider->getName() == "Ratio"
-                    ? nativePluginUi::kKnobPrimary : nativePluginUi::kKnobStandard;
-                CHECK (slider->getWidth() == expectedDiameter);
-                ++compressorKnobCount;
-            }
-    CHECK (compressorKnobCount == 8);
+    auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
+    REQUIRE (shell != nullptr);
+    CHECK (shell->getSizeClass() == mx::MxSizeClass::M);
+    CHECK_FALSE (shell->arePresetControlsVisible());
+    CHECK_FALSE (shell->isResetControlVisible());
+    CHECK (shell->getDisplayBounds().getHeight() == 120);
+
+    std::vector<mx::MxLavaKnobControl*> compressorControls;
+    std::vector<mx::MxGlassDisplay*> displays;
+    std::vector<mx::MxMeterBar*> gainReductionMeters;
+    std::vector<mx::MxVuMeter*> vuMeters;
+    collectDescendants (*editor, compressorControls);
+    collectDescendants (*editor, displays);
+    collectDescendants (*editor, gainReductionMeters);
+    collectDescendants (*editor, vuMeters);
+    REQUIRE (compressorControls.size() == 8);
+    REQUIRE (displays.size() == 1);
+    REQUIRE (gainReductionMeters.size() == 2);
+    CHECK (gainReductionMeters[0]->getName() == "comp_gr_left");
+    CHECK (gainReductionMeters[1]->getName() == "comp_gr_right");
+    CHECK (gainReductionMeters[0]->getDbRange() == 20.0f);
+    CHECK (gainReductionMeters[1]->getDbRange() == 20.0f);
+    REQUIRE (vuMeters.size() == 2);
+    CHECK (vuMeters[0]->getName() == "comp_vu_input");
+    CHECK (vuMeters[1]->getName() == "comp_vu_output");
+
+    constexpr std::array<const char*, 8> controlIds {
+        "threshold", "ratio", "attack", "release",
+        "knee", "makeup", "mix", "output_gain"
+    };
+    constexpr std::array<const char*, 8> controlLabels {
+        "Threshold", "Ratio", "Attack", "Release",
+        "Knee", "Makeup", "Mix", "Out Gain"
+    };
+    for (std::size_t index = 0; index < compressorControls.size(); ++index)
+    {
+        auto* control = compressorControls[index];
+        CHECK (control->getName() == controlIds[index]);
+        CHECK (control->getSlider().getName() == controlLabels[index]);
+        CHECK (control->getKnob().getDiameter() == (index < 2 ? 72 : 48));
+        CHECK (control->getSlider().getInterval() == 0.001);
+        CHECK (control->getBounds().getCentreY()
+               == compressorControls.front()->getBounds().getCentreY());
+        if (index > 0)
+            CHECK (compressorControls[index - 1]->getRight() <= control->getX());
+    }
+
     juce::Image editorImage (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
     juce::Graphics editorGraphics (editorImage);
     editor->paintEntireComponent (editorGraphics, true);
+
+    const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
+        "MAXXXTUDIO_COMP_MASTER_SCREENSHOTS", {});
+    if (captureDirectory.isNotEmpty())
+    {
+        const juce::File outputDirectory (captureDirectory);
+        REQUIRE (outputDirectory.createDirectory());
+        editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
+        editor->setVisible (true);
+        std::vector<mx::MxButton*> modeButtons;
+        collectDescendants (*editor, modeButtons);
+        mx::MxButton* modeButton = nullptr;
+        for (auto* button : modeButtons)
+            if (button->getName() == "comp_display_mode")
+                modeButton = button;
+        REQUIRE (modeButton != nullptr);
+
+        juce::PNGImageFormat png;
+        const auto capture = [&] (const juce::String& filename)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            editor->repaint();
+            const auto image = editor->createComponentSnapshot (
+                editor->getLocalBounds(), {}, true);
+            REQUIRE (image.isValid());
+            const auto screenshotFile = outputDirectory.getChildFile (filename);
+            if (screenshotFile.existsAsFile())
+                REQUIRE (screenshotFile.deleteFile());
+            auto output = screenshotFile.createOutputStream();
+            REQUIRE (output != nullptr);
+            REQUIRE (png.writeImageToStream (image, *output));
+        };
+
+        for (const auto& size : std::array<juce::Point<int>, 3> {{
+                 { 520, 300 }, { 640, 360 }, { 760, 440 }
+             }})
+        {
+            editor->setSize (size.x, size.y);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            for (const bool curveMode : { false, true })
+            {
+                if (modeButton->getToggleState() != curveMode)
+                {
+                    modeButton->triggerClick();
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+                }
+                const juce::String name = juce::String (
+                    size.x == 520 ? "S" : size.x == 640 ? "M" : "L")
+                    + "-" + (curveMode ? "CURVE" : "VU") + ".png";
+                capture (name);
+            }
+        }
+        editor->setVisible (false);
+        editor->removeFromDesktop();
+    }
     const auto setParameter = [&processor] (const juce::String& id, float value)
     {
         for (auto* parameter : processor.getParameters())
@@ -757,6 +1047,10 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     REQUIRE (processor.gainReductionDb() > 10.0f);
     REQUIRE (processor.outputPeak (0) > 0.0f);
     REQUIRE (processor.outputPeak (1) > 0.0f);
+    REQUIRE (processor.inputRms (0) > 0.0f);
+    REQUIRE (processor.inputRms (1) > 0.0f);
+    REQUIRE (processor.outputRms (0) > 0.0f);
+    REQUIRE (processor.outputRms (1) > 0.0f);
     REQUIRE (processor.outputPeakHold() >= processor.outputPeak (0));
     std::array<CompMasterProcessor::ScopeColumn, 8> scope {};
     REQUIRE (processor.copyScopeSnapshot (scope.data(), static_cast<int> (scope.size())) > 0);
@@ -802,11 +1096,9 @@ TEST_CASE ("Comp Master editor omits the reset button")
     CompMasterProcessor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
-
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
-        if (const auto* button = dynamic_cast<const juce::TextButton*> (
-                editor->getChildComponent (index)))
-            CHECK (button->getButtonText() != "RESET");
+    auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
+    REQUIRE (shell != nullptr);
+    CHECK_FALSE (shell->isResetControlVisible());
 }
 
 TEST_CASE ("Comp Master mix blends dry audio to preserve transient weight")
@@ -1385,6 +1677,11 @@ TEST_CASE ("Drum Master keeps Loop disabled in One-Shot without clearing its sta
         CHECK (loop->isEnabled());
         CHECK (loop->getToggleState());
 
+        loop->setToggleState (false, juce::sendNotificationSync);
+        CHECK_FALSE (processor.padSettings (0).loop);
+        loop->setToggleState (true, juce::sendNotificationSync);
+        CHECK (processor.padSettings (0).loop);
+
         mode->setSelectedId (1, juce::sendNotificationSync);
         CHECK_FALSE (loop->isEnabled());
         CHECK (loop->getToggleState());
@@ -1803,7 +2100,26 @@ TEST_CASE ("Drum Rack maps the computer keyboard's fourteen requested notes")
     REQUIRE (processor.padName (14).contains ("maxxx_tudio_drum_rack_sample"));
 }
 
-TEST_CASE ("Drum Rack pad clicks trigger samples and update the inspector")
+TEST_CASE ("Drum Rack has no sample prompt above its pads")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    DrumRackProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+
+    auto* prompt = findDescendant<mx::MxValueField> (*editor, [] (const auto& field)
+    {
+        return field.getName() == "drum_sample_prompt";
+    });
+    auto* padE = findDescendant<juce::TextButton> (*editor, [] (const auto& button)
+    {
+        return button.getName() == "Drum pad E";
+    });
+    CHECK (prompt == nullptr);
+    REQUIRE (padE != nullptr);
+}
+
+TEST_CASE ("Drum Rack pad clicks trigger samples without a selected-pad title")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TemporarySampleFile sample;
@@ -1818,17 +2134,14 @@ TEST_CASE ("Drum Rack pad clicks trigger samples and update the inspector")
     {
         return button.getName() == "Drum pad A";
     });
-    auto* padInspector = findDescendant<juce::Label> (*editor, [] (const auto& label)
-    {
-        return label.getText().startsWith ("Selected pad:");
-    });
     REQUIRE (padA != nullptr);
     REQUIRE (padA->onClick != nullptr);
     padA->onClick();
 
-    REQUIRE (padInspector != nullptr);
-    CHECK (padInspector->getText().contains ("Selected pad: A - MIDI 60"));
-    CHECK (padInspector->getText().contains (sample.file.getFileName()));
+    CHECK (findDescendant<juce::Label> (*editor, [] (const auto& label)
+    {
+        return label.getText().startsWith ("Selected pad:");
+    }) == nullptr);
 
     juce::AudioBuffer<float> output (2, 128);
     juce::MidiBuffer midi;
@@ -1981,6 +2294,7 @@ TEST_CASE ("Classic Drum Rack pads stop looping after MIDI note-off")
     auto settings = processor.padSettings (0);
     settings.mode = DrumRackProcessor::PlaybackMode::Classic;
     settings.loop = true;
+    settings.endSample = 256;
     processor.setPadSettings (0, settings);
     processor.prepareToPlay (44100.0, 512);
 

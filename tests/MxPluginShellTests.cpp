@@ -31,6 +31,46 @@ TEST_CASE ("MxPluginShell provides the three standard size classes", "[mx-plugin
     CHECK (mx::MxLayoutTokens::meterWidth <= 10);
 }
 
+TEST_CASE ("MxPluginShell can inset the header identity", "[mx-plugin-shell]")
+{
+    mx::MxPluginShell shell ("Drum Master", "drag or load a sample");
+    shell.setSize (640, 360);
+    shell.resized();
+
+    const auto findLabel = [&shell] (const juce::String& text)
+        -> const juce::Label*
+    {
+        juce::Label* result = nullptr;
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& component)
+        {
+            if (auto* label = dynamic_cast<juce::Label*> (&component);
+                label != nullptr && label->getText() == text)
+                result = label;
+            for (int index = 0; index < component.getNumChildComponents(); ++index)
+                visit (*component.getChildComponent (index));
+        };
+        visit (shell);
+        return result;
+    };
+
+    const auto* title = findLabel ("Drum Master");
+    const auto* subtitle = findLabel ("drag or load a sample");
+    REQUIRE (title != nullptr);
+    REQUIRE (subtitle != nullptr);
+    const auto titleX = shell.getLocalArea (
+        title, title->getLocalBounds()).getX();
+    const auto subtitleX = shell.getLocalArea (
+        subtitle, subtitle->getLocalBounds()).getX();
+
+    shell.setHeaderIdentityLeftInset (14);
+    shell.resized();
+
+    CHECK (shell.getLocalArea (title, title->getLocalBounds()).getX()
+           == titleX + 14);
+    CHECK (shell.getLocalArea (subtitle, subtitle->getLocalBounds()).getX()
+           == subtitleX + 14);
+}
+
 TEST_CASE ("MxUi supports manually controlled lava knobs and toggles", "[mx-plugin-shell]")
 {
     mx::MxLavaKnobControl gain ("manual_gain", "GAIN", mx::MxPluginKnobSize::Main,

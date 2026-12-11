@@ -1,12 +1,15 @@
 #include "PanMasterEditor.h"
 
 #include "Fonts.h"
+#include "MxAssets.h"
 #include "MxButton.h"
 #include "MxComboBox.h"
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxPanel.h"
+#include "MxPluginShell.h"
 #include "MxSkin.h"
+#include "MxTabBar.h"
 #include "MxValueField.h"
 
 #include <algorithm>
@@ -18,125 +21,432 @@
 
 namespace
 {
+constexpr int closedEditorHeight = 260;
+constexpr int tweakDrawerHeight = 178;
+constexpr int openEditorHeight = 436;
+constexpr int panTrailSegmentCount = 21;
+
 int selectedIndex (float value, int count)
 {
     return std::clamp (static_cast<int> (std::round (value)), 0, count - 1);
 }
 
+struct PanMasterSkin
+{
+    static mx::MxSkin create()
+    {
+        auto skin = mx::MxSkin::current();
+        skin.sectionTexture = mx::MxAssets::getOriginalImage (mx::Asset::sectionGraphite);
+        skin.textureOpacity = 0.12f;
+        return skin;
+    }
+};
+
+juce::PropertiesFile& panMasterEditorPreferences()
+{
+    static juce::PropertiesFile preferences ([] {
+        juce::PropertiesFile::Options options;
+        options.applicationName = "MaXXXtudio";
+        options.filenameSuffix = ".pan-master-ui";
+        options.folderName = "MaXXXtudio";
+        options.osxLibrarySubFolder = "Application Support";
+        return options;
+    }());
+    return preferences;
+}
+
+struct ComboControl
+{
+    juce::String id;
+    std::unique_ptr<mx::MxValueField> label;
+    std::unique_ptr<mx::MxComboBox> combo;
+};
+
 class PanMasterEditor final : public juce::AudioProcessorEditor,
                               private juce::Timer
 {
+    class MainArea final : public juce::Component
+    {
+    public:
+        explicit MainArea (PanMasterEditor& parent) : owner (parent) {}
+        void resized() override { owner.layoutMainArea(); }
+
+    private:
+        PanMasterEditor& owner;
+    };
+
+    class TweakDrawer final : public juce::Component
+    {
+    public:
+        TweakDrawer (PanMasterProcessor& effect,
+                     juce::AudioProcessorValueTreeState& parameters)
+            : processor (effect), state (parameters),
+              pagePanel (juce::String(), juce::String()),
+              tabs()
+        {
+            setName ("pan_master_tweak_drawer");
+            addAndMakeVisible (pagePanel);
+            addAndMakeVisible (tabs);
+            tabs.setName ("pan_master_tweak_tabs");
+            tabs.setTabs ({ "DYNAMICS", "PATTERN", "TRIGGER" });
+            tabs.onTabChanged = [this] (int) { updatePageVisibility(); };
+
+            addCombo ("dynamics_mode", "FOLLOW", { "OFF", "ENVELOPE", "GATE" });
+            addKnob ("threshold_db", "THRESH", mx::ValueFormat::decibels);
+            addKnob ("attack_ms", "ATTACK", mx::ValueFormat::milliseconds);
+            addKnob ("release_ms", "RELEASE", mx::ValueFormat::milliseconds);
+            addKnob ("rate_mod_octaves", "RATE MOD", mx::ValueFormat::number);
+            addKnob ("width_mod_percent", "WIDTH MOD", mx::ValueFormat::percent);
+            addKnob ("offset_mod_deg", "OFFSET MOD", mx::ValueFormat::number);
+
+            for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
+            {
+                const auto id = "step_" + juce::String (step + 1);
+                stepParameters[static_cast<std::size_t> (step)] =
+                    state.getRawParameterValue (id);
+                addKnob (id, juce::String (step + 1), mx::ValueFormat::normalizedPercent);
+            }
+
+            addCombo ("filter_type", "FILTER", { "OFF", "HIGH-PASS", "LOW-PASS" });
+            addCombo ("trigger_divider", "TRIGGER", {
+                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"
+            });
+            addKnob ("filter_cutoff_hz", "CUTOFF", mx::ValueFormat::hertz);
+
+            patternDisplay.setName ("pan_master_pattern_display");
+            addAndMakeVisible (patternDisplay);
+            patternDisplay.setContentPainter ([this] (
+                juce::Graphics& graphics, juce::Rectangle<float> bounds)
+            {
+                drawPattern (graphics, bounds);
+            });
+            updatePageVisibility();
+        }
+
+        void setSkin (const mx::MxSkin& newSkin)
+        {
+            this->skin = newSkin;
+            pagePanel.setSkin (newSkin);
+            tabs.setSkin (newSkin);
+            patternDisplay.setSkin (newSkin);
+            for (auto& knob : knobs)
+                knob->setSkin (newSkin);
+            for (auto& control : combos)
+            {
+                control->label->setSkin (newSkin);
+                control->combo->setSkin (newSkin);
+            }
+        }
+
+        void repaintPattern() { patternDisplay.repaint(); }
+
+        void updateMode (int mode, int dynamicsMode)
+        {
+            const auto patternMode = mode == 1 || mode == 2;
+            const auto triggerMode = mode == 4 || mode == 5;
+
+            for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
+                if (auto* knob = knobFor ("step_" + juce::String (step + 1)))
+                    knob->setEnabled (patternMode);
+
+            if (auto* filter = comboFor ("filter_type"))
+                filter->setEnabled (mode == 4);
+            if (auto* divider = comboFor ("trigger_divider"))
+                divider->setEnabled (triggerMode);
+            if (auto* cutoff = knobFor ("filter_cutoff_hz"))
+                cutoff->setEnabled (mode == 4);
+
+            const auto envelopeEnabled = dynamicsMode != 0 || triggerMode;
+            for (const auto* id : { "threshold_db", "attack_ms", "release_ms" })
+                if (auto* knob = knobFor (id))
+                    knob->setEnabled (envelopeEnabled);
+            for (const auto* id : { "rate_mod_octaves", "width_mod_percent",
+                                    "offset_mod_deg" })
+                if (auto* knob = knobFor (id))
+                    knob->setEnabled (dynamicsMode != 0);
+        }
+
+        void resized() override
+        {
+            auto bounds = getLocalBounds();
+            tabs.setBounds (8, 8, bounds.getWidth() - 16, 24);
+            pagePanel.setBounds (8, 38, bounds.getWidth() - 16,
+                                 bounds.getHeight() - 46);
+
+            const auto page = pagePanel.getBounds();
+            const auto left = page.getX() + 8;
+            const auto right = page.getRight() - 8;
+            const auto rowY = page.getY() + 2;
+            const auto knobHeight = 85;
+
+            if (auto* follow = comboControlFor ("dynamics_mode"))
+                setComboBounds (*follow, { left, page.getY() + 46, 88, 24 });
+
+            const auto firstModKnobX = left + 96;
+            const auto modKnobWidth = juce::jmax (
+                40, (right - firstModKnobX) / 6);
+            constexpr std::array<const char*, 6> dynamicsKnobIds {
+                "threshold_db", "attack_ms", "release_ms",
+                "rate_mod_octaves", "width_mod_percent", "offset_mod_deg"
+            };
+            for (std::size_t index = 0; index < dynamicsKnobIds.size(); ++index)
+                if (auto* knob = knobFor (dynamicsKnobIds[index]))
+                    knob->setBounds (firstModKnobX + static_cast<int> (index) * modKnobWidth,
+                                     rowY, modKnobWidth, knobHeight);
+
+            const auto stepCellWidth = (right - left) / PanMasterProcessor::patternStepCount;
+            for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
+                if (auto* knob = knobFor ("step_" + juce::String (step + 1)))
+                    knob->setBounds (left + step * stepCellWidth, rowY,
+                                     stepCellWidth, knobHeight);
+            patternDisplay.setBounds (left, rowY + knobHeight + 2,
+                                      right - left, 30);
+
+            const auto comboWidth = juce::jmin (150, (right - left - 88) / 2);
+            if (auto* filter = comboControlFor ("filter_type"))
+                setComboBounds (*filter, { left, page.getY() + 46, comboWidth, 24 });
+            if (auto* divider = comboControlFor ("trigger_divider"))
+                setComboBounds (*divider, { right - comboWidth, page.getY() + 46,
+                                            comboWidth, 24 });
+            if (auto* cutoff = knobFor ("filter_cutoff_hz"))
+                cutoff->setBounds (page.getCentreX() - 31, rowY, 62, knobHeight);
+        }
+
+    private:
+        void addKnob (const juce::String& id, const juce::String& label,
+                      mx::ValueFormat format)
+        {
+            auto knob = std::make_unique<mx::MxKnob> (
+                state, id, label, mx::KnobSize::S, format);
+            knob->setName (id);
+            knob->setLabelBelowKnob (true);
+            addAndMakeVisible (*knob);
+            knobs.push_back (std::move (knob));
+        }
+
+        void addCombo (const juce::String& id, const juce::String& label,
+                       const juce::StringArray& items)
+        {
+            auto control = std::make_unique<ComboControl>();
+            control->id = id;
+            control->label = std::make_unique<mx::MxValueField> (label);
+            control->label->setName (id + "_label");
+            control->label->setTransparentBackground (true);
+            control->label->setTextRole (mx::MxValueField::TextRole::Secondary);
+            control->label->setFont (Fonts::label (10.0f));
+            control->combo = std::make_unique<mx::MxComboBox> (id);
+            control->combo->setName (id);
+            control->combo->addItemList (items, 1);
+            control->combo->attachTo (state, id);
+            control->label->setVisible (false);
+            addAndMakeVisible (*control->label);
+            addAndMakeVisible (*control->combo);
+            combos.push_back (std::move (control));
+        }
+
+        void setComboBounds (ComboControl& control, juce::Rectangle<int> bounds)
+        {
+            control.label->setBounds (bounds.getX(), bounds.getY() - 14,
+                                      bounds.getWidth(), 12);
+            control.combo->setBounds (bounds);
+        }
+
+        mx::MxKnob* knobFor (const juce::String& id)
+        {
+            const auto found = std::find_if (knobs.begin(), knobs.end(),
+                [&id] (const auto& item) { return item->getName() == id; });
+            return found == knobs.end() ? nullptr : found->get();
+        }
+
+        mx::MxComboBox* comboFor (const juce::String& id)
+        {
+            const auto found = std::find_if (combos.begin(), combos.end(),
+                [&id] (const auto& item) { return item->id == id; });
+            return found == combos.end() ? nullptr : (*found)->combo.get();
+        }
+
+        ComboControl* comboControlFor (const juce::String& id)
+        {
+            const auto found = std::find_if (combos.begin(), combos.end(),
+                [&id] (const auto& item) { return item->id == id; });
+            return found == combos.end() ? nullptr : found->get();
+        }
+
+        void updatePageVisibility()
+        {
+            const auto page = tabs.getSelectedIndex();
+            if (auto* control = comboControlFor ("dynamics_mode"))
+            {
+                control->label->setVisible (false);
+                control->combo->setVisible (page == 0);
+            }
+            for (const auto* id : { "threshold_db", "attack_ms", "release_ms",
+                                    "rate_mod_octaves", "width_mod_percent",
+                                    "offset_mod_deg" })
+                if (auto* knob = knobFor (id))
+                    knob->setVisible (page == 0);
+
+            for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
+                if (auto* knob = knobFor ("step_" + juce::String (step + 1)))
+                    knob->setVisible (page == 1);
+            patternDisplay.setVisible (page == 1);
+
+            for (const auto* id : { "filter_type", "trigger_divider" })
+                if (auto* control = comboControlFor (id))
+                {
+                    control->label->setVisible (false);
+                    control->combo->setVisible (page == 2);
+                }
+            if (auto* cutoff = knobFor ("filter_cutoff_hz"))
+                cutoff->setVisible (page == 2);
+        }
+
+        void drawPattern (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+        {
+            bounds = bounds.reduced (4.0f, 4.0f);
+            if (bounds.isEmpty())
+                return;
+
+            const auto centreY = bounds.getCentreY();
+            graphics.setColour (skin.plateTopHighlight.withAlpha (0.32f));
+            graphics.drawHorizontalLine (static_cast<int> (centreY),
+                                         bounds.getX(), bounds.getRight());
+
+            juce::Path pattern;
+            for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
+            {
+                const auto* parameter = stepParameters[static_cast<std::size_t> (step)];
+                const auto value = parameter != nullptr
+                    ? parameter->load (std::memory_order_relaxed) : 0.0f;
+                const auto x = bounds.getX() + bounds.getWidth()
+                    * (static_cast<float> (step) + 0.5f)
+                    / static_cast<float> (PanMasterProcessor::patternStepCount);
+                const auto y = centreY - value * bounds.getHeight() * 0.38f;
+                if (step == 0)
+                    pattern.startNewSubPath (x, y);
+                else
+                    pattern.lineTo (x, y);
+            }
+            graphics.setColour (skin.accentEnd);
+            graphics.strokePath (pattern, juce::PathStrokeType (1.4f));
+
+            const auto activeStep = selectedIndex (
+                processor.getCurrentPhase() * PanMasterProcessor::patternStepCount,
+                PanMasterProcessor::patternStepCount);
+            const auto activeX = bounds.getX() + bounds.getWidth()
+                * (static_cast<float> (activeStep) + 0.5f)
+                / static_cast<float> (PanMasterProcessor::patternStepCount);
+            graphics.setColour (skin.indicatorColour.withAlpha (0.32f));
+            graphics.fillRect (juce::Rectangle<float> (
+                activeX - bounds.getWidth() / 16.0f, bounds.getY(),
+                bounds.getWidth() / 8.0f, bounds.getHeight()));
+        }
+
+        PanMasterProcessor& processor;
+        juce::AudioProcessorValueTreeState& state;
+        mx::MxPanel pagePanel;
+        mx::MxTabBar tabs;
+        mx::MxGlassDisplay patternDisplay;
+        std::vector<std::unique_ptr<mx::MxKnob>> knobs;
+        std::vector<std::unique_ptr<ComboControl>> combos;
+        std::array<std::atomic<float>*, PanMasterProcessor::patternStepCount>
+            stepParameters {};
+        mx::MxSkin skin;
+    };
+
 public:
     explicit PanMasterEditor (PanMasterProcessor& effect)
         : juce::AudioProcessorEditor (effect),
           processor (effect),
           state (effect.getParameters()),
-          title ("PAN MASTER"),
-          subtitle ("RHYTHMIC STEREO MOTION"),
-          motionPanel ("MOTION", "LFO, RHYTHM OR RANDOM"),
-          fieldPanel ("STEREO FIELD", "OFFSET, WIDTH AND RESPONSE"),
-          displayPanel ("PAN TRACE", "LIVE POSITION"),
-          patternPanel ("PATTERN", "EDIT EACH STEP WITH THE KNOBS"),
-          detectorPanel ("INPUT FOLLOW", "DYNAMICS AND TRIGGER FILTER"),
-          presetLabel ("FACTORY"),
-          preset ("pan_master_factory_presets"),
-          manualTrigger ("MANUAL TRIGGER"),
-          resetButton ("RESET")
+          mainArea (*this),
+          shell (juce::String(), juce::String(), mx::MxSizeClass::M),
+          fieldPanel ("FIELD"),
+          motionPanel ("MOTION"),
+          toolsPanel ("TOOLS"),
+          tweakDrawer (effect, state),
+          manualTrigger ("MANUAL"),
+          tweakButton ("TWEAK")
     {
-        setSize (1100, 680);
-        setResizable (false, false);
-        setBufferedToImage (true);
+        uiSkin = PanMasterSkin::create();
+        mainArea.setName ("pan_master_main_area");
+        shell.setName ("pan_master_shell");
+        shell.setSkin (uiSkin);
+        shell.setSideFrameTexture (
+            mx::MxAssets::getOriginalImage (mx::Asset::panelDark), 14);
+        shell.setPresetNames ({
+            "INIT", "WIDE BOUNCE", "RHYTHM STEP", "SHAPED RHYTHM",
+            "RANDOM DRIFT", "TRIGGERED"
+        });
+        shell.setSelectedPresetId (1, juce::dontSendNotification);
+        shell.onPresetChanged = [this] (int index) { loadFactoryPreset (index); };
+        shell.onResetRequested = [this] { loadFactoryPreset (0); };
+        shell.setBody (mainArea);
+        shell.setSecondaryPanel (&tweakDrawer);
+        shell.setSecondaryPanelHeightOverride (tweakDrawerHeight);
+        addAndMakeVisible (shell);
 
-        uiSkin = mx::MxSkin::current();
-        uiSkin.textureOpacity = 0.12f;
+        for (auto* panel : { &backgroundPanel, &fieldPanel, &motionPanel, &toolsPanel })
+        {
+            panel->setSkin (uiSkin);
+            mainArea.addAndMakeVisible (*panel);
+        }
+        tweakDrawer.setSkin (uiSkin);
 
-        title.setTransparentBackground (true);
-        title.setTextRole (mx::MxValueField::TextRole::Primary);
-        title.setFont (Fonts::heading (20.0f));
-        title.setJustificationType (juce::Justification::centredLeft);
-        addAndMakeVisible (title);
-        subtitle.setTransparentBackground (true);
-        subtitle.setTextRole (mx::MxValueField::TextRole::Secondary);
-        subtitle.setFont (Fonts::label (10.0f));
-        subtitle.setJustificationType (juce::Justification::centredLeft);
-        addAndMakeVisible (subtitle);
+        addMainKnob ("offset_deg", "OFFSET", mx::ValueFormat::number);
+        addMainKnob ("width_deg", "WIDTH", mx::ValueFormat::number);
+        addMainKnob ("smoothing_ms", "SMOOTH", mx::ValueFormat::milliseconds);
+        addMainKnob ("rate_hz", "RATE", mx::ValueFormat::hertz);
+        addMainKnob ("tempo_bpm", "HOST BPM", mx::ValueFormat::bpm);
 
-        for (auto* panel : { &motionPanel, &fieldPanel, &displayPanel, &patternPanel, &detectorPanel })
-            addAndMakeVisible (*panel);
-
-        addCombo ("mode", "MOVEMENT", {
+        addMainCombo ("mode", "MOVEMENT", {
             "LFO", "RHYTHM STEP", "RHYTHM SHAPE", "RANDOM", "RANDOM STEP", "PING PONG"
         });
-        addCombo ("shape", "LFO SHAPE", {
+        addMainCombo ("shape", "SHAPE", {
             "SINE", "TRIANGLE", "SQUARE", "RAMP UP", "RAMP DOWN"
         });
-        addCombo ("clock_mode", "CLOCK", { "FREE", "HOST" });
-        addCombo ("division", "RHYTHM", {
+        addMainCombo ("clock_mode", "CLOCK", { "FREE", "HOST" });
+        addMainCombo ("division", "DIVISION", {
             "1/1", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted",
             "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16",
             "1/16 triplet", "1/32"
         });
-        addKnob ("rate_hz", "RATE", mx::KnobSize::S, mx::ValueFormat::hertz);
-        addKnob ("tempo_bpm", "BPM / FALLBACK", mx::KnobSize::S, mx::ValueFormat::bpm);
-        addKnob ("offset_deg", "OFFSET", mx::KnobSize::M, mx::ValueFormat::number);
-        addKnob ("width_deg", "WIDTH", mx::KnobSize::M, mx::ValueFormat::number);
-        addKnob ("smoothing_ms", "SMOOTH", mx::KnobSize::M, mx::ValueFormat::milliseconds);
 
-        for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
-            addKnob ("step_" + juce::String (step + 1),
-                     juce::String ("STEP ") + juce::String (step + 1),
-                     mx::KnobSize::S, mx::ValueFormat::normalizedPercent);
-
-        addCombo ("dynamics_mode", "FOLLOW", { "OFF", "ENVELOPE", "GATE" });
-        addCombo ("filter_type", "DETECTOR FILTER", { "OFF", "HIGH-PASS", "LOW-PASS" });
-        addCombo ("trigger_divider", "TRIGGER DIVIDER", {
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"
+        panDisplay.setName ("pan_master_position_display");
+        panDisplay.setSkin (uiSkin);
+        panDisplay.setContentPainter ([this] (
+            juce::Graphics& graphics, juce::Rectangle<float> bounds)
+        {
+            drawPanPosition (graphics, bounds);
         });
-        addKnob ("threshold_db", "THRESHOLD", mx::KnobSize::S, mx::ValueFormat::decibels);
-        addKnob ("attack_ms", "ATTACK", mx::KnobSize::S, mx::ValueFormat::milliseconds);
-        addKnob ("release_ms", "RELEASE", mx::KnobSize::S, mx::ValueFormat::milliseconds);
-        addKnob ("filter_cutoff_hz", "CUTOFF", mx::KnobSize::S, mx::ValueFormat::hertz);
-        addKnob ("rate_mod_octaves", "RATE MOD", mx::KnobSize::S, mx::ValueFormat::number);
-        addKnob ("width_mod_percent", "WIDTH MOD", mx::KnobSize::S, mx::ValueFormat::percent);
-        addKnob ("offset_mod_deg", "OFFSET MOD", mx::KnobSize::S, mx::ValueFormat::number);
+        mainArea.addAndMakeVisible (panDisplay);
 
-        preset.addItemList ({
-            "INIT", "WIDE BOUNCE", "RHYTHM STEP", "SHAPED RHYTHM", "RANDOM DRIFT",
-            "TRIGGERED"
-        }, 1);
-        preset.setSelectedId (1, juce::dontSendNotification);
-        preset.getComboBox().onChange = [this] { loadFactoryPreset (preset.getSelectedId() - 1); };
-        manualTrigger.onClick = [this] { processor.triggerManual(); };
-        resetButton.onClick = [this] { loadFactoryPreset (0); };
+        manualTrigger.setName ("manual_trigger");
+        manualTrigger.setActionStyle (true);
+        manualTrigger.setPluginStandardStyle (true);
         manualTrigger.setIndicatorVisible (true);
-        resetButton.setIndicatorVisible (true);
-        addAndMakeVisible (presetLabel);
-        addAndMakeVisible (preset);
-        addAndMakeVisible (manualTrigger);
-        addAndMakeVisible (resetButton);
+        manualTrigger.setSkin (uiSkin);
+        manualTrigger.onClick = [this] { processor.triggerManual(); };
+        mainArea.addAndMakeVisible (manualTrigger);
 
-        for (auto* display : { &panDisplay, &patternDisplay })
-        {
-            display->setSkin (uiSkin);
-            addAndMakeVisible (*display);
-        }
-        panDisplay.setContentPainter ([this] (juce::Graphics& graphics, juce::Rectangle<float> bounds)
-        {
-            drawPanTrace (graphics, bounds);
-        });
-        patternDisplay.setContentPainter ([this] (juce::Graphics& graphics, juce::Rectangle<float> bounds)
-        {
-            drawPattern (graphics, bounds);
-        });
+        tweakButton.setName ("pan_master_tweak_button");
+        tweakButton.setActionStyle (true);
+        tweakButton.setPluginStandardStyle (true);
+        tweakButton.setIndicatorVisible (true);
+        tweakButton.setSkin (uiSkin);
+        tweakButton.onClick = [this] { toggleTweakDrawer(); };
+        mainArea.addAndMakeVisible (tweakButton);
 
-        status.setTransparentBackground (true);
-        status.setTextRole (mx::MxValueField::TextRole::Secondary);
-        status.setFont (Fonts::label (10.0f));
-        status.setJustificationType (juce::Justification::centredRight);
-        addAndMakeVisible (status);
+        refreshModeAndClock();
+        panTrail.fill (0.0f);
 
-        applySkin();
-        resized();
+        setResizable (false, false);
+        const auto drawerOpen = panMasterEditorPreferences().getBoolValue (
+            "pan_master.tweak_drawer_open", false);
+        tweakDrawerOpen = drawerOpen;
+        tweakButton.setToggleState (drawerOpen, juce::dontSendNotification);
+        shell.setSecondaryPanelVisible (drawerOpen);
+        setSize (640, drawerOpen ? openEditorHeight : closedEditorHeight);
         startTimerHz (30);
     }
 
@@ -145,192 +455,272 @@ public:
         stopTimer();
     }
 
-    void paint (juce::Graphics& graphics) override
-    {
-        graphics.fillAll (uiSkin.panelBottom);
-        const juce::Rectangle<float> headerBounds (
-            0.0f, 0.0f, static_cast<float> (getWidth()), 72.0f);
-        graphics.setGradientFill (juce::ColourGradient (
-            uiSkin.headerGradientTop, headerBounds.getX(), headerBounds.getY(),
-            uiSkin.headerGradientBottom, headerBounds.getX(), headerBounds.getBottom(), false));
-        graphics.fillRect (headerBounds);
-        graphics.setColour (uiSkin.plateTopHighlight.withAlpha (0.18f));
-        graphics.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
-        graphics.setColour (juce::Colours::black.withAlpha (0.40f));
-        graphics.drawHorizontalLine (71, 0.0f, static_cast<float> (getWidth()));
-    }
-
     void resized() override
     {
-        constexpr int margin = 14;
-        constexpr int gap = 12;
-        constexpr int topY = 78;
-        constexpr int topHeight = 270;
-        constexpr int bottomY = 360;
-        constexpr int bottomHeight = 306;
-
-        motionPanel.setBounds (margin, topY, 360, topHeight);
-        fieldPanel.setBounds (margin + 372, topY, 300, topHeight);
-        displayPanel.setBounds (margin + 684, topY, getWidth() - margin * 2 - 684, topHeight);
-        patternPanel.setBounds (margin, bottomY, 660, bottomHeight);
-        detectorPanel.setBounds (margin + 660 + gap, bottomY,
-                                 getWidth() - margin * 2 - 660 - gap, bottomHeight);
-
-        title.setBounds (18, 7, 360, 28);
-        subtitle.setBounds (18, 35, 430, 16);
-        presetLabel.setBounds (getWidth() - 364, 13, 60, 16);
-        preset.setBounds (getWidth() - 304, 8, 190, 30);
-        resetButton.setBounds (getWidth() - 104, 8, 88, 30);
-        status.setBounds (460, 42, getWidth() - 476, 18);
-
-        setComboBounds ("mode", { motionPanel.getX() + 12, motionPanel.getY() + 49, 158, 27 });
-        setComboBounds ("shape", { motionPanel.getX() + 184, motionPanel.getY() + 49, 164, 27 });
-        setComboBounds ("clock_mode", { motionPanel.getX() + 12, motionPanel.getY() + 98, 158, 27 });
-        setComboBounds ("division", { motionPanel.getX() + 184, motionPanel.getY() + 98, 164, 27 });
-        setKnobBounds ("rate_hz", { motionPanel.getX() + 34, motionPanel.getY() + 145, 128, 112 });
-        setKnobBounds ("tempo_bpm", { motionPanel.getX() + 198, motionPanel.getY() + 145, 128, 112 });
-
-        setKnobBounds ("offset_deg", { fieldPanel.getX() + 2, fieldPanel.getY() + 68, 96, 142 });
-        setKnobBounds ("width_deg", { fieldPanel.getX() + 102, fieldPanel.getY() + 68, 96, 142 });
-        setKnobBounds ("smoothing_ms", { fieldPanel.getX() + 202, fieldPanel.getY() + 68, 96, 142 });
-
-        manualTrigger.setBounds (displayPanel.getRight() - 154, displayPanel.getY() + 32, 140, 27);
-        panDisplay.setBounds (displayPanel.getX() + 12, displayPanel.getY() + 65,
-                              displayPanel.getWidth() - 24, displayPanel.getHeight() - 78);
-
-        const int patternKnobWidth = 78;
-        for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
-            setKnobBounds ("step_" + juce::String (step + 1),
-                           { patternPanel.getX() + 8 + step * 80, patternPanel.getY() + 44,
-                             patternKnobWidth, 112 });
-        patternDisplay.setBounds (patternPanel.getX() + 12, patternPanel.getY() + 169,
-                                  patternPanel.getWidth() - 24, 122);
-
-        const int detectorX = detectorPanel.getX() + 10;
-        const int comboWidth = (detectorPanel.getWidth() - 32) / 3;
-        setComboBounds ("dynamics_mode", { detectorX, detectorPanel.getY() + 49, comboWidth, 25 });
-        setComboBounds ("filter_type", { detectorX + comboWidth + 6, detectorPanel.getY() + 49,
-                                         comboWidth, 25 });
-        setComboBounds ("trigger_divider", { detectorX + (comboWidth + 6) * 2,
-                                             detectorPanel.getY() + 49, comboWidth, 25 });
-
-        constexpr int detectorKnobWidth = 94;
-        const int detectorKnobY = detectorPanel.getY() + 83;
-        setKnobBounds ("threshold_db", { detectorPanel.getX() + 2, detectorKnobY,
-                                         detectorKnobWidth, 108 });
-        setKnobBounds ("attack_ms", { detectorPanel.getX() + 98, detectorKnobY,
-                                      detectorKnobWidth, 108 });
-        setKnobBounds ("release_ms", { detectorPanel.getX() + 194, detectorKnobY,
-                                       detectorKnobWidth, 108 });
-        setKnobBounds ("filter_cutoff_hz", { detectorPanel.getX() + 290, detectorKnobY,
-                                             detectorKnobWidth, 108 });
-        const int modY = detectorPanel.getY() + 194;
-        setKnobBounds ("rate_mod_octaves", { detectorPanel.getX() + 32, modY, 100, 108 });
-        setKnobBounds ("width_mod_percent", { detectorPanel.getX() + 142, modY, 100, 108 });
-        setKnobBounds ("offset_mod_deg", { detectorPanel.getX() + 252, modY, 100, 108 });
+        if (shell.getSizeClass() != mx::MxSizeClass::M)
+            shell.setSizeClass (mx::MxSizeClass::M);
+        shell.setBounds (getLocalBounds());
     }
 
 private:
-    struct ComboControl
+    void addMainKnob (const juce::String& id, const juce::String& label,
+                      mx::ValueFormat format)
     {
-        juce::String id;
-        std::unique_ptr<mx::MxValueField> label;
-        std::unique_ptr<mx::MxComboBox> combo;
-    };
-
-    void addKnob (const juce::String& id, const juce::String& label,
-                  mx::KnobSize size, mx::ValueFormat format)
-    {
-        auto knob = std::make_unique<mx::MxKnob> (state, id, label, size, format);
+        auto knob = std::make_unique<mx::MxKnob> (
+            state, id, label, mx::KnobSize::S, format);
         knob->setName (id);
-        addAndMakeVisible (*knob);
-        knobs.push_back (std::move (knob));
+        knob->setLabelBelowKnob (true);
+        knob->setSkin (uiSkin);
+
+        if (auto* parameter = dynamic_cast<juce::RangedAudioParameter*> (
+                state.getParameter (id)))
+        {
+            const auto range = parameter->getNormalisableRange();
+            if (range.start < 0.0f && range.end > 0.0f)
+            {
+                knob->setOriginMarkerVisible (true);
+                knob->setBipolarValueArcVisible (true);
+            }
+        }
+        mainArea.addAndMakeVisible (*knob);
+        mainKnobs.push_back (std::move (knob));
     }
 
-    void addCombo (const juce::String& id, const juce::String& label,
-                   const juce::StringArray& items)
+    void addMainCombo (const juce::String& id, const juce::String& label,
+                       const juce::StringArray& items)
     {
         auto control = std::make_unique<ComboControl>();
         control->id = id;
         control->label = std::make_unique<mx::MxValueField> (label);
+        control->label->setName (id + "_label");
         control->label->setTransparentBackground (true);
         control->label->setTextRole (mx::MxValueField::TextRole::Secondary);
-        control->label->setFont (Fonts::label (Fonts::TextTokens::controlLabel));
+        control->label->setFont (Fonts::label (10.0f));
         control->combo = std::make_unique<mx::MxComboBox> (id);
+        control->combo->setName (id);
         control->combo->addItemList (items, 1);
         control->combo->attachTo (state, id);
-        addAndMakeVisible (*control->label);
-        addAndMakeVisible (*control->combo);
-        combos.push_back (std::move (control));
+        control->label->setSkin (uiSkin);
+        control->combo->setSkin (uiSkin);
+        mainArea.addAndMakeVisible (*control->label);
+        mainArea.addAndMakeVisible (*control->combo);
+        mainCombos.push_back (std::move (control));
     }
 
-    void applySkin()
+    mx::MxKnob* mainKnobFor (const juce::String& id)
     {
-        for (auto* panel : { &motionPanel, &fieldPanel, &displayPanel, &patternPanel, &detectorPanel })
-            panel->setSkin (uiSkin);
-        for (auto& knob : knobs)
-        {
-            knob->setSkin (uiSkin);
-            knob->setLabelBelowKnob (true);
-        }
-        for (auto& control : combos)
-        {
-            control->label->setSkin (uiSkin);
-            control->combo->setSkin (uiSkin);
-        }
-        presetLabel.setSkin (uiSkin);
-        preset.setSkin (uiSkin);
-        manualTrigger.setSkin (uiSkin);
-        resetButton.setSkin (uiSkin);
-        title.setSkin (uiSkin);
-        subtitle.setSkin (uiSkin);
-        status.setSkin (uiSkin);
+        const auto found = std::find_if (mainKnobs.begin(), mainKnobs.end(),
+            [&id] (const auto& item) { return item->getName() == id; });
+        return found == mainKnobs.end() ? nullptr : found->get();
     }
 
-    void setKnobBounds (const juce::String& id, juce::Rectangle<int> bounds)
+    ComboControl* mainComboFor (const juce::String& id)
     {
-        const auto found = std::find_if (knobs.begin(), knobs.end(), [&id] (const auto& item)
-        {
-            return item->getName() == id;
-        });
-        if (found != knobs.end())
-            (*found)->setBounds (bounds);
+        const auto found = std::find_if (mainCombos.begin(), mainCombos.end(),
+            [&id] (const auto& item) { return item->id == id; });
+        return found == mainCombos.end() ? nullptr : found->get();
     }
 
-    void setComboBounds (const juce::String& id, juce::Rectangle<int> bounds)
+    void setComboBounds (ComboControl& control, juce::Rectangle<int> bounds,
+                         bool showLabel = true)
     {
-        const auto found = std::find_if (combos.begin(), combos.end(), [&id] (const auto& item)
-        {
-            return item->id == id;
-        });
-        if (found == combos.end())
+        control.label->setVisible (showLabel);
+        control.label->setBounds (bounds.getX(), bounds.getY() - 14,
+                                  bounds.getWidth(), 12);
+        control.combo->setBounds (bounds);
+    }
+
+    void layoutMainArea()
+    {
+        const auto bounds = mainArea.getLocalBounds();
+        if (bounds.isEmpty())
             return;
-        (*found)->label->setBounds (bounds.getX(), bounds.getY() - 14, bounds.getWidth(), 13);
-        (*found)->combo->setBounds (bounds);
+
+        constexpr int edge = 4;
+        constexpr int gap = 8;
+        constexpr int toolsWidth = 76;
+        const auto usableWidth = juce::jmax (0, bounds.getWidth() - edge * 2);
+        const auto fieldWidth = std::clamp (
+            juce::roundToInt (usableWidth * 0.36f), 170, 240);
+        const auto motionWidth = juce::jmax (
+            180, usableWidth - fieldWidth - toolsWidth - gap * 2);
+        const auto panelHeight = juce::jmax (1, bounds.getHeight() - edge * 2);
+        const auto panelY = edge;
+        const auto fieldX = edge;
+        const auto motionX = fieldX + fieldWidth + gap;
+        const auto toolsX = bounds.getWidth() - edge - toolsWidth;
+
+        backgroundPanel.setBounds (edge, edge, bounds.getWidth() - edge * 2,
+                                   panelHeight);
+        fieldPanel.setBounds (fieldX, panelY, fieldWidth, panelHeight);
+        motionPanel.setBounds (motionX, panelY, motionWidth, panelHeight);
+        toolsPanel.setBounds (toolsX, panelY, toolsWidth, panelHeight);
+
+        const auto knobCellWidth = (fieldWidth - 20) / 3;
+        constexpr std::array<const char*, 3> fieldKnobIds {
+            "offset_deg", "width_deg", "smoothing_ms"
+        };
+        for (int index = 0; index < static_cast<int> (fieldKnobIds.size()); ++index)
+            if (auto* knob = mainKnobFor (fieldKnobIds[static_cast<std::size_t> (index)]))
+                knob->setBounds (fieldX + 8 + index * knobCellWidth, panelY + 28,
+                                 knobCellWidth, knob->getPreferredHeight());
+        panDisplay.setBounds (fieldX + 8, panelY + 120,
+                              fieldWidth - 16, juce::jmax (36, panelHeight - 128));
+
+        const auto knobX = motionX + 8;
+        const auto comboX = motionX + 80;
+        const auto comboWidth = juce::jmax (90, motionWidth - 88);
+        const auto rateY = panelY + 30;
+        if (auto* rate = mainKnobFor ("rate_hz"))
+            rate->setBounds (knobX, rateY, 66, rate->getPreferredHeight());
+        if (auto* tempo = mainKnobFor ("tempo_bpm"))
+            tempo->setBounds (knobX, rateY, 66, tempo->getPreferredHeight());
+
+        const auto mode = selectedIndex (state.getRawParameterValue ("mode")->load(), 6);
+        const auto rowOffset = mode == 0 ? 0 : -14;
+        const auto shapeY = panelY + 47;
+        const auto clockY = panelY + 80 + rowOffset;
+        const auto divisionY = panelY + 113 + rowOffset;
+        if (auto* shape = mainComboFor ("shape"))
+            setComboBounds (*shape, { comboX, shapeY, comboWidth, 22 });
+        if (auto* clockMode = mainComboFor ("clock_mode"))
+            setComboBounds (*clockMode, { comboX, clockY, comboWidth, 22 });
+        if (auto* division = mainComboFor ("division"))
+            setComboBounds (*division, { comboX, divisionY, comboWidth, 22 });
+        if (auto* movement = mainComboFor ("mode"))
+            setComboBounds (*movement,
+                            { motionX + 8, panelY + panelHeight - 30,
+                              motionWidth - 16, 22 });
+
+        tweakButton.setBounds (toolsX + 8, panelY + 44, toolsWidth - 16, 26);
+        manualTrigger.setBounds (toolsX + 8, panelY + 82, toolsWidth - 16, 26);
     }
 
-    mx::MxKnob* knobFor (const juce::String& id)
+    void refreshModeAndClock()
     {
-        const auto found = std::find_if (knobs.begin(), knobs.end(), [&id] (const auto& item)
+        const auto mode = selectedIndex (state.getRawParameterValue ("mode")->load(), 6);
+        const auto clock = selectedIndex (state.getRawParameterValue ("clock_mode")->load(), 2);
+        const auto dynamics = selectedIndex (
+            state.getRawParameterValue ("dynamics_mode")->load(), 3);
+        const auto layoutChanged = mode != lastMode || clock != lastClock;
+        lastMode = mode;
+        lastClock = clock;
+
+        if (auto* shape = mainComboFor ("shape"))
         {
-            return item->getName() == id;
-        });
-        return found == knobs.end() ? nullptr : found->get();
+            shape->label->setVisible (mode == 0);
+            shape->combo->setVisible (mode == 0);
+        }
+        if (auto* division = mainComboFor ("division"))
+        {
+            division->label->setVisible (clock == 1);
+            division->combo->setVisible (clock == 1);
+        }
+        if (auto* rate = mainKnobFor ("rate_hz"))
+            rate->setVisible (clock == 0);
+        if (auto* tempo = mainKnobFor ("tempo_bpm"))
+            tempo->setVisible (clock == 1);
+        manualTrigger.setVisible (mode == 4 || mode == 5);
+        tweakDrawer.updateMode (mode, dynamics);
+        if (layoutChanged)
+            layoutMainArea();
     }
 
-    mx::MxComboBox* comboFor (const juce::String& id)
+    void toggleTweakDrawer()
     {
-        const auto found = std::find_if (combos.begin(), combos.end(), [&id] (const auto& item)
+        tweakDrawerOpen = ! tweakDrawerOpen;
+        tweakButton.setToggleState (tweakDrawerOpen, juce::dontSendNotification);
+        panMasterEditorPreferences().setValue (
+            "pan_master.tweak_drawer_open", tweakDrawerOpen);
+        if (! panMasterEditorPreferences().saveIfNeeded())
+            juce::Logger::writeToLog (
+                "Pan Master: could not save the Tweak drawer preference.");
+
+        if (tweakDrawerOpen)
+            shell.setSecondaryPanelVisible (true);
+        drawerAnimating = true;
+    }
+
+    void timerCallback() override
+    {
+        refreshModeAndClock();
+
+        const auto pan = juce::jlimit (-1.0f, 1.0f, processor.getCurrentPan());
+        for (auto& segment : panTrail)
+            segment *= 0.86f;
+        const auto activeSegment = juce::jlimit (
+            0, panTrailSegmentCount - 1,
+            static_cast<int> (std::round (
+                (pan + 1.0f) * 0.5f * (panTrailSegmentCount - 1))));
+        panTrail[static_cast<std::size_t> (activeSegment)] = 1.0f;
+        panDisplay.repaint();
+        tweakDrawer.repaintPattern();
+
+        if (! drawerAnimating)
+            return;
+
+        const auto targetHeight = tweakDrawerOpen ? openEditorHeight : closedEditorHeight;
+        const auto currentHeight = getHeight();
+        const auto distance = targetHeight - currentHeight;
+        if (std::abs (distance) <= 18)
+            setSize (getWidth(), targetHeight);
+        else
+            setSize (getWidth(), currentHeight + (distance > 0 ? 18 : -18));
+
+        if (getHeight() == targetHeight)
         {
-            return item->id == id;
-        });
-        return found == combos.end() ? nullptr : (*found)->combo.get();
+            drawerAnimating = false;
+            if (! tweakDrawerOpen)
+                shell.setSecondaryPanelVisible (false);
+        }
+    }
+
+    void drawPanPosition (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+    {
+        bounds = bounds.reduced (5.0f, 3.0f);
+        if (bounds.isEmpty())
+            return;
+
+        graphics.setFont (Fonts::mono (10.0f));
+        graphics.setColour (uiSkin.textSecondary);
+        graphics.drawText ("L", bounds.removeFromLeft (16.0f).toNearestInt(),
+                           juce::Justification::centredLeft);
+        graphics.drawText ("R", bounds.removeFromRight (16.0f).toNearestInt(),
+                           juce::Justification::centredRight);
+        graphics.drawText ("C",
+                           juce::Rectangle<int> (static_cast<int> (bounds.getCentreX() - 8.0f),
+                                                 static_cast<int> (bounds.getY()), 16,
+                                                 static_cast<int> (bounds.getHeight())),
+                           juce::Justification::centred);
+
+        auto bar = bounds.withY (bounds.getY() + 4.0f)
+                         .withHeight (juce::jmax (12.0f, bounds.getHeight() - 8.0f));
+        const auto segmentGap = 2.0f;
+        const auto segmentWidth = (bar.getWidth()
+            - segmentGap * static_cast<float> (panTrailSegmentCount - 1))
+            / static_cast<float> (panTrailSegmentCount);
+        for (int index = 0; index < panTrailSegmentCount; ++index)
+        {
+            const auto segmentBounds = juce::Rectangle<float> (
+                bar.getX() + static_cast<float> (index) * (segmentWidth + segmentGap),
+                bar.getY(), segmentWidth, bar.getHeight());
+            const auto level = panTrail[static_cast<std::size_t> (index)];
+            graphics.setColour (uiSkin.textSecondary.withAlpha (0.18f));
+            graphics.fillRoundedRectangle (segmentBounds, 2.0f);
+            if (level > 0.015f)
+            {
+                graphics.setColour (uiSkin.accentEnd.withAlpha (
+                    0.16f + 0.84f * level));
+                graphics.fillRoundedRectangle (segmentBounds, 2.0f);
+            }
+        }
     }
 
     void loadFactoryPreset (int index)
     {
         if (index < 0 || index >= 6)
             return;
+
         processor.resetParametersToDefaults();
         using Setting = std::pair<const char*, float>;
         const std::array<std::vector<Setting>, 6> settings {{
@@ -346,164 +736,52 @@ private:
             { { "mode", 3.0f }, { "clock_mode", 1.0f }, { "division", 7.0f },
               { "width_deg", 200.0f }, { "smoothing_ms", 100.0f } },
             { { "mode", 4.0f }, { "clock_mode", 1.0f }, { "division", 7.0f },
-              { "trigger_divider", 1.0f }, { "filter_type", 1.0f }, { "filter_cutoff_hz", 160.0f },
-              { "threshold_db", -18.0f }, { "width_deg", 200.0f }, { "smoothing_ms", 60.0f } }
+              { "trigger_divider", 1.0f }, { "filter_type", 1.0f },
+              { "filter_cutoff_hz", 160.0f }, { "threshold_db", -18.0f },
+              { "width_deg", 200.0f }, { "smoothing_ms", 60.0f } }
         }};
 
         for (const auto& [id, value] : settings[static_cast<std::size_t> (index)])
             processor.setParameterValue (id, value);
 
-        constexpr std::array<std::array<float, PanMasterProcessor::patternStepCount>, 6> patterns {{
-            {{ -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 0.5f, 0.0f, -0.5f }},
-            {{ -1.0f, -0.7f, -0.3f, 0.3f, 0.7f, 1.0f, 0.3f, -0.4f }},
-            {{ -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f }},
-            {{ -1.0f, -0.4f, 0.4f, 1.0f, 0.4f, -0.4f, -1.0f, -0.4f }},
-            {{ -0.8f, 0.6f, -0.2f, 1.0f, -0.6f, 0.3f, -1.0f, 0.7f }},
-            {{ -1.0f, 0.0f, 1.0f, 0.0f, -0.7f, 0.2f, 0.8f, -0.2f }}
-        }};
+        constexpr std::array<std::array<float, PanMasterProcessor::patternStepCount>, 6>
+            patterns {{
+                {{ -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 0.5f, 0.0f, -0.5f }},
+                {{ -1.0f, -0.7f, -0.3f, 0.3f, 0.7f, 1.0f, 0.3f, -0.4f }},
+                {{ -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f }},
+                {{ -1.0f, -0.4f, 0.4f, 1.0f, 0.4f, -0.4f, -1.0f, -0.4f }},
+                {{ -0.8f, 0.6f, -0.2f, 1.0f, -0.6f, 0.3f, -1.0f, 0.7f }},
+                {{ -1.0f, 0.0f, 1.0f, 0.0f, -0.7f, 0.2f, 0.8f, -0.2f }}
+            }};
         for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
-            processor.setParameterValue ("step_" + juce::String (step + 1),
-                                         patterns[static_cast<std::size_t> (index)]
-                                                 [static_cast<std::size_t> (step)]);
+            processor.setParameterValue (
+                "step_" + juce::String (step + 1),
+                patterns[static_cast<std::size_t> (index)][static_cast<std::size_t> (step)]);
 
-        constexpr std::array<const char*, 6> presetNames {
-            "Init", "Wide Bounce", "Rhythm Step", "Shaped Rhythm", "Random Drift", "Triggered"
-        };
-        preset.setSelectedId (index + 1, juce::dontSendNotification);
-        status.setText (juce::String (presetNames[static_cast<std::size_t> (index)])
-                        + " loaded", juce::dontSendNotification);
-    }
-
-    void drawPanTrace (juce::Graphics& graphics, juce::Rectangle<float> bounds)
-    {
-        bounds = bounds.reduced (12.0f, 10.0f);
-        if (bounds.isEmpty())
-            return;
-        graphics.setColour (uiSkin.plateTopHighlight.withAlpha (0.18f));
-        for (int line = 0; line <= 4; ++line)
-        {
-            const float y = bounds.getY() + bounds.getHeight() * static_cast<float> (line) / 4.0f;
-            graphics.drawHorizontalLine (static_cast<int> (y), bounds.getX(), bounds.getRight());
-        }
-        graphics.setColour (uiSkin.textSecondary.withAlpha (0.55f));
-        graphics.drawVerticalLine (static_cast<int> (bounds.getCentreX()), bounds.getY(), bounds.getBottom());
-        juce::Path trace;
-        for (std::size_t index = 0; index < panHistory.size(); ++index)
-        {
-            const float x = bounds.getX() + bounds.getWidth()
-                * static_cast<float> (index) / static_cast<float> (panHistory.size() - 1);
-            const float y = bounds.getCentreY() - panHistory[index] * bounds.getHeight() * 0.46f;
-            if (index == 0)
-                trace.startNewSubPath (x, y);
-            else
-                trace.lineTo (x, y);
-        }
-        graphics.setColour (uiSkin.accentStart.withAlpha (0.28f));
-        graphics.strokePath (trace, juce::PathStrokeType (4.0f));
-        graphics.setColour (uiSkin.accentEnd);
-        graphics.strokePath (trace, juce::PathStrokeType (1.7f));
-        const float currentY = bounds.getCentreY()
-            - processor.getCurrentPan() * bounds.getHeight() * 0.46f;
-        graphics.setColour (uiSkin.indicatorColour);
-        graphics.fillEllipse (bounds.getRight() - 5.0f, currentY - 5.0f, 10.0f, 10.0f);
-        graphics.setColour (uiSkin.textSecondary);
-        graphics.setFont (Fonts::label (Fonts::TextTokens::secondaryText));
-        graphics.drawText ("L", bounds.toNearestInt().removeFromLeft (18),
-                           juce::Justification::centredLeft);
-        graphics.drawText ("R", bounds.toNearestInt().removeFromRight (18),
-                           juce::Justification::centredRight);
-    }
-
-    void drawPattern (juce::Graphics& graphics, juce::Rectangle<float> bounds)
-    {
-        bounds = bounds.reduced (4.0f, 5.0f);
-        if (bounds.isEmpty())
-            return;
-        for (int line = 0; line <= 4; ++line)
-        {
-            const float y = bounds.getY() + bounds.getHeight() * static_cast<float> (line) / 4.0f;
-            graphics.setColour (uiSkin.plateTopHighlight.withAlpha (line == 2 ? 0.30f : 0.13f));
-            graphics.drawHorizontalLine (static_cast<int> (y), bounds.getX(), bounds.getRight());
-        }
-
-        juce::Path path;
-        for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
-        {
-            const float value = state.getRawParameterValue (
-                ("step_" + juce::String (step + 1)).toRawUTF8())->load();
-            const float x = bounds.getX() + bounds.getWidth()
-                * (static_cast<float> (step) + 0.5f) / PanMasterProcessor::patternStepCount;
-            const float y = bounds.getCentreY() - value * bounds.getHeight() * 0.46f;
-            if (step == 0)
-                path.startNewSubPath (x, y);
-            else
-                path.lineTo (x, y);
-            graphics.setColour (uiSkin.textSecondary.withAlpha (0.22f));
-            graphics.drawVerticalLine (static_cast<int> (x), bounds.getY(), bounds.getBottom());
-            graphics.setColour (uiSkin.textPrimary);
-            graphics.drawText (juce::String (step + 1),
-                               juce::Rectangle<int> (static_cast<int> (x - 12.0f),
-                                                     static_cast<int> (bounds.getBottom() - 15.0f),
-                                                     24, 14),
-                               juce::Justification::centred);
-        }
-        graphics.setColour (uiSkin.accentEnd);
-        graphics.strokePath (path, juce::PathStrokeType (1.6f));
-        const int activeStep = selectedIndex (processor.getCurrentPhase()
-                                               * PanMasterProcessor::patternStepCount,
-                                               PanMasterProcessor::patternStepCount);
-        const float activeX = bounds.getX() + bounds.getWidth()
-            * (static_cast<float> (activeStep) + 0.5f) / PanMasterProcessor::patternStepCount;
-        graphics.setColour (uiSkin.indicatorColour.withAlpha (0.38f));
-        graphics.fillRect (juce::Rectangle<float> (activeX - bounds.getWidth() / 16.0f,
-                                                    bounds.getY(), bounds.getWidth() / 8.0f,
-                                                    bounds.getHeight()));
-    }
-
-    void timerCallback() override
-    {
-        const int mode = selectedIndex (state.getRawParameterValue ("mode")->load(), 6);
-        const int clock = selectedIndex (state.getRawParameterValue ("clock_mode")->load(), 2);
-        const int dynamics = selectedIndex (state.getRawParameterValue ("dynamics_mode")->load(), 3);
-        const bool patternMode = mode == 1 || mode == 2;
-        if (auto* shape = comboFor ("shape"))
-            shape->getComboBox().setEnabled (mode == 0);
-        if (auto* division = comboFor ("division"))
-            division->getComboBox().setEnabled (clock == 1);
-        if (auto* rate = knobFor ("rate_hz"))
-            rate->setEnabled (clock == 0);
-        if (auto* tempo = knobFor ("tempo_bpm"))
-            tempo->setEnabled (clock == 1);
-        if (auto* divider = comboFor ("trigger_divider"))
-            divider->getComboBox().setEnabled (mode == 4 || mode == 5);
-        if (auto* filter = comboFor ("filter_type"))
-            filter->getComboBox().setEnabled (mode == 4 || mode == 5);
-        if (auto* cutoff = knobFor ("filter_cutoff_hz"))
-            cutoff->setEnabled (mode == 4 || mode == 5);
-        for (int step = 0; step < PanMasterProcessor::patternStepCount; ++step)
-            if (auto* knob = knobFor ("step_" + juce::String (step + 1)))
-                knob->setEnabled (patternMode);
-        for (const auto* id : { "rate_mod_octaves", "width_mod_percent", "offset_mod_deg" })
-            if (auto* knob = knobFor (id))
-                knob->setEnabled (dynamics != 0);
-
-        std::move (panHistory.begin() + 1, panHistory.end(), panHistory.begin());
-        panHistory.back() = processor.getCurrentPan();
-        panDisplay.repaint();
-        patternDisplay.repaint();
+        shell.setSelectedPresetId (index + 1, juce::dontSendNotification);
+        refreshModeAndClock();
     }
 
     PanMasterProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
     mx::MxSkin uiSkin;
-    mx::MxValueField title, subtitle, status, presetLabel;
-    mx::MxPanel motionPanel, fieldPanel, displayPanel, patternPanel, detectorPanel;
-    mx::MxComboBox preset;
-    mx::MxButton manualTrigger, resetButton;
-    mx::MxGlassDisplay panDisplay, patternDisplay;
-    std::vector<std::unique_ptr<mx::MxKnob>> knobs;
-    std::vector<std::unique_ptr<ComboControl>> combos;
-    std::array<float, 96> panHistory {};
+    MainArea mainArea;
+    mx::MxPluginShell shell;
+    mx::MxPanel backgroundPanel { {}, {} };
+    mx::MxPanel fieldPanel;
+    mx::MxPanel motionPanel;
+    mx::MxPanel toolsPanel;
+    TweakDrawer tweakDrawer;
+    mx::MxGlassDisplay panDisplay;
+    mx::MxButton manualTrigger;
+    mx::MxButton tweakButton;
+    std::vector<std::unique_ptr<mx::MxKnob>> mainKnobs;
+    std::vector<std::unique_ptr<ComboControl>> mainCombos;
+    std::array<float, panTrailSegmentCount> panTrail {};
+    int lastMode = -1;
+    int lastClock = -1;
+    bool tweakDrawerOpen = false;
+    bool drawerAnimating = false;
 };
 }
 

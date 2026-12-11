@@ -94,7 +94,7 @@ struct MxLayoutTokens final
     static constexpr float filterRoutingNodeRadius = 4.0f;
     static constexpr float filterRoutingStroke = 1.2f;
     static constexpr float filterRoutingLineOpacity = 0.7f;
-    static constexpr float filterGraphLeftInset = 44.0f;
+    static constexpr float filterGraphLeftInset = 12.0f;
     static constexpr float filterGraphRightInset = 18.0f;
     static constexpr int filterGraphTopInset = 8;
     static constexpr int filterGraphBottomLabelInset = 16;
@@ -102,8 +102,7 @@ struct MxLayoutTokens final
     static constexpr int filterGraphLabelHeight = 14;
     static constexpr int filterGraphFrequencyLabelWidth = 36;
     static constexpr int filterGraphFrequencyLabelOffset = 18;
-    static constexpr int filterGraphDbLabelGap = 3;
-    static constexpr int filterGraphSampleCount = 180;
+    static constexpr int filterGraphSampleCount = 512;
     static constexpr int filterGraphFrequencyMarkCount = 10;
     static constexpr int filterGraphDbMarkCount = 5;
     static constexpr float filterGraphMajorGridOpacity = 0.34f;

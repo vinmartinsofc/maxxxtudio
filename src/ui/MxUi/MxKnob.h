@@ -16,8 +16,11 @@ juce::Point<float> knobIndicatorPoint (juce::Point<float> centre, float radius,
                                        float proportion);
 juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
                              float proportion);
+juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
+                             float startProportion, float endProportion);
 void drawKnobValueArc (juce::Graphics&, juce::Point<float> centre, float radius,
-                       float proportion, const MxSkin&, float knobDiameter = 0.0f);
+                       float proportion, const MxSkin&, float knobDiameter = 0.0f,
+                       float startProportion = 0.0f);
 void drawKnobModulationRange (juce::Graphics&, juce::Point<float> centre, float radius,
                              float lowerProportion, float upperProportion,
                              const MxSkin&);
@@ -62,12 +65,16 @@ public:
             ValueFormat = ValueFormat::number);
     MxKnob (const juce::String& parameterId, const juce::String& label,
             MxPluginKnobSize, ValueFormat = ValueFormat::number);
+    MxKnob (const juce::String& parameterId, const juce::String& label,
+            KnobSize, ValueFormat = ValueFormat::number);
     ~MxKnob() override;
 
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
     void setValueFieldVisible (bool);
     void setOriginMarkerVisible (bool);
+    void setBipolarValueArcVisible (bool);
+    bool isBipolarValueArcVisible() const noexcept { return bipolarValueArcVisible; }
     void setModulationRange (float lowerProportion, float upperProportion);
     void setParameterAttachment (juce::AudioProcessorValueTreeState&,
                                  const juce::String& parameterId);
@@ -106,6 +113,7 @@ private:
     std::function<juce::String()> valueTextOverride;
     bool labelBelowKnob = false;
     bool originMarkerVisible = false;
+    bool bipolarValueArcVisible = false;
     MxSkin skin;
     RotaryLookAndFeel rotaryLookAndFeel;
     juce::Slider slider;

@@ -13,6 +13,7 @@ MxComboBox::MxComboBox (const juce::String& componentName)
     setName (componentName);
     comboBox.setName (componentName);
     comboBox.setLookAndFeel (&lookAndFeel);
+    comboBox.addMouseListener (this, false);
     addAndMakeVisible (comboBox);
     setSkin (skin);
     MxSkinManager::getInstance().addChangeListener (this);
@@ -21,6 +22,7 @@ MxComboBox::MxComboBox (const juce::String& componentName)
 MxComboBox::~MxComboBox()
 {
     MxSkinManager::getInstance().removeChangeListener (this);
+    comboBox.removeMouseListener (this);
     comboBox.setLookAndFeel (nullptr);
 }
 
@@ -82,6 +84,12 @@ void MxComboBox::resized()
 {
     const auto boxHeight = juce::jmin (32, getHeight());
     comboBox.setBounds (0, (getHeight() - boxHeight) / 2, getWidth(), boxHeight);
+}
+
+void MxComboBox::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (onDoubleClick)
+        onDoubleClick();
 }
 
 juce::Font MxComboBox::ComboBoxLookAndFeel::getPopupMenuFont()

@@ -58,6 +58,7 @@ private:
     };
     void chooseSample();
     void selectPad (int pad);
+    int displayPadNumber (int pad) const;
     int padAt (juce::Point<int> position) const;
     void updateDropTarget (juce::Point<int> position);
     void updateDropTargetPad (int pad);

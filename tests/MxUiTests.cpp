@@ -5,6 +5,7 @@
 #include "MxKnob.h"
 #include "MxMeter.h"
 #include "MxMeterBar.h"
+#include "MxVuMeter.h"
 #include "MxMetalPlate.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
@@ -18,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cmath>
+#include <limits>
 
 TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
 {
@@ -452,6 +454,27 @@ TEST_CASE ("MxKnob arc endpoint matches its indicator angle", "[mx-ui]")
     CHECK (mx::detail::quantizedKnobProportionStep (0.996f) == 256);
 }
 
+TEST_CASE ("MxKnob bipolar arcs start at centre and grow in either direction", "[mx-ui]")
+{
+    const juce::Point<float> centre (100.0f, 100.0f);
+    constexpr float radius = 72.0f;
+    const auto zero = mx::detail::knobValueArcPath (centre, radius, 0.5f, 0.5f);
+    const auto positive = mx::detail::knobValueArcPath (centre, radius, 0.5f, 0.75f);
+    const auto negative = mx::detail::knobValueArcPath (centre, radius, 0.5f, 0.25f);
+    const auto expectedOrigin = mx::detail::knobIndicatorPoint (centre, radius, 0.5f);
+    const auto expectedPositiveEnd = mx::detail::knobIndicatorPoint (centre, radius, 0.75f);
+    const auto expectedNegativeEnd = mx::detail::knobIndicatorPoint (centre, radius, 0.25f);
+
+    CHECK (zero.getLength() == 0.0f);
+    CHECK (std::abs (positive.getLength() - negative.getLength()) < 0.01f);
+    CHECK (std::abs (positive.getLength() - radius * juce::MathConstants<float>::pi * 0.375f)
+           < 0.1f);
+    CHECK (positive.getPointAlongPath (0.0f).getDistanceFrom (expectedOrigin) < 0.01f);
+    CHECK (positive.getCurrentPosition().getDistanceFrom (expectedPositiveEnd) < 0.01f);
+    CHECK (negative.getPointAlongPath (0.0f).getDistanceFrom (expectedOrigin) < 0.01f);
+    CHECK (negative.getCurrentPosition().getDistanceFrom (expectedNegativeEnd) < 0.01f);
+}
+
 TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-ui]")
 {
     const auto originalVariant = mx::MxTheme::activePluginVariant;
@@ -595,16 +618,41 @@ TEST_CASE ("MxMeterBar keeps its dB scale optional", "[mx-ui]")
     mx::MxMeterBar meter;
     meter.setSkin (mx::MxSkin::current());
     CHECK_FALSE (meter.isDbScaleVisible());
-    CHECK (meter.getPreferredWidth() == mx::MxLayoutTokens::meterWidth);
+    CHECK (meter.getPreferredWidth() == mx::MxMeterBar::preferredWidth (false));
 
     meter.setDbScaleVisible (true);
-    meter.setScaleLabel ("IN");
     CHECK (meter.isDbScaleVisible());
     CHECK (meter.getPreferredWidth() == mx::MxMeterBar::preferredWidth (true));
     meter.setSize (meter.getPreferredWidth(), 180);
     CHECK (meter.getWidth() == mx::MxMeterBar::preferredWidth (true));
     CHECK (meter.getHeight() == 180);
+
+    meter.setValue (0.75f);
+    CHECK (meter.getValue() == 0.75f);
+    meter.setValue (1.5f);
+    CHECK (meter.getValue() == 1.0f);
+    meter.setDbRange (20.0f);
+    CHECK (meter.getDbRange() == 20.0f);
+    meter.setPeakHoldEnabled (true);
+    CHECK (meter.isPeakHoldEnabled());
+    meter.setPeakHoldSeconds (0.70f);
     mx::MxTheme::setPluginVariant (originalVariant);
+}
+
+TEST_CASE ("MxVuMeter exposes its thermodynamic constants and peak state", "[mx-ui]")
+{
+    mx::MxVuMeter meter;
+    meter.setName ("vu_meter");
+    meter.setSize (96, 96);
+    meter.setTitle ("VU INPUT");
+    meter.setValue (0.5f);
+    CHECK (meter.getName() == "vu_meter");
+    CHECK (meter.getWidth() == 96);
+    CHECK (meter.getHeight() == 96);
+    CHECK (meter.getValue() < 0.0f);
+    CHECK (mx::MxVuMeter::vuAttackSeconds == 0.300f);
+    CHECK (mx::MxVuMeter::vuReleaseSeconds == 0.300f);
+    CHECK (mx::MxVuMeter::vuOvershootDecaySeconds == 0.180f);
 }
 
 TEST_CASE ("Lava spectrum draws layered heat curves and the meter latches clips", "[mx-ui]")

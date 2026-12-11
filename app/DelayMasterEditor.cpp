@@ -7,12 +7,12 @@
 #include "MxKnob.h"
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -101,64 +101,22 @@ public:
     DelayOutputMeters()
     {
         setName ("output_meter_strip");
-        leftMeter.setName ("output_meter_left");
-        rightMeter.setName ("output_meter_right");
-        leftCaption.setText ("L", juce::dontSendNotification);
-        rightCaption.setText ("R", juce::dontSendNotification);
-        for (auto* caption : { &leftCaption, &rightCaption })
-        {
-            caption->setTransparentBackground (true);
-            caption->setTextRole (mx::MxValueField::TextRole::Secondary);
-            caption->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
-            caption->setJustificationType (juce::Justification::centred);
-            caption->setInterceptsMouseClicks (false, false);
-            addAndMakeVisible (*caption);
-        }
-        addAndMakeVisible (leftMeter);
-        addAndMakeVisible (rightMeter);
-    }
-
-    void setSkin (mx::MxSkin skin)
-    {
-        leftCaption.setSkin (skin);
-        rightCaption.setSkin (skin);
-        leftMeter.setSkin (skin);
-        rightMeter.setSkin (std::move (skin));
+        meter.setName ("output_level_meter");
+        addAndMakeVisible (meter);
     }
 
     void setLevels (float left, float right)
     {
-        leftMeter.setValue (left);
-        rightMeter.setValue (right);
+        meter.setLevels (left, right);
     }
 
     void resized() override
     {
-        const auto barWidth = mx::MxMeterBar::preferredWidth();
-        const auto captionWidth = mx::MxLayoutTokens::meterCaptionWidth;
-        const auto gap = mx::MxLayoutTokens::stereoMeterGap;
-        const auto groupWidth = barWidth * 2 + gap;
-        const auto startX = (getWidth() - groupWidth) / 2;
-        auto meterArea = getLocalBounds();
-        auto captionArea = meterArea.removeFromBottom (
-            mx::MxLayoutTokens::meterCaptionHeight);
-        const auto leftX = startX;
-        const auto rightX = startX + barWidth + gap;
-        leftMeter.setBounds (leftX, meterArea.getY(), barWidth, meterArea.getHeight());
-        rightMeter.setBounds (rightX, meterArea.getY(), barWidth, meterArea.getHeight());
-        leftCaption.setBounds (
-            leftX - (captionWidth - barWidth) / 2, captionArea.getY(),
-            captionWidth, captionArea.getHeight());
-        rightCaption.setBounds (
-            rightX - (captionWidth - barWidth) / 2, captionArea.getY(),
-            captionWidth, captionArea.getHeight());
+        meter.setBounds (getLocalBounds());
     }
 
 private:
-    mx::MxValueField leftCaption { "L" };
-    mx::MxValueField rightCaption { "R" };
-    mx::MxMeterBar leftMeter;
-    mx::MxMeterBar rightMeter;
+    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
 };
 
 class DelayCompactChoice final : public juce::Component
@@ -799,7 +757,6 @@ public:
         colorMode.setSkin (skin);
         modulationGroup.setSkin (skin);
         filtersGroup.setSkin (skin);
-        outputMeters.setSkin (std::move (skin));
     }
 
     int getPreferredHeight() const noexcept
@@ -936,7 +893,7 @@ public:
           processor (effect),
           state (effect.getParameters()),
           uiSkin (mx::MxSkin::current()),
-          shell ("DELAY MASTER", "STEREO ECHO ENGINE", mx::MxSizeClass::L),
+          shell (juce::String(), juce::String(), mx::MxSizeClass::L),
           display (state),
           controls (state, effect),
           tapButton ("TAP")
@@ -1005,7 +962,7 @@ private:
 
     void setStatus (const juce::String& message)
     {
-        shell.setSubtitle (message);
+        tapButton.setTooltip (message);
     }
 
     void tapTempo()

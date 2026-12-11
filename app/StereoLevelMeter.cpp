@@ -54,6 +54,25 @@ void StereoLevelMeter::setLevels (float left, float right, float leftRms, float 
     }
 }
 
+void StereoLevelMeter::setChannelCount (int count)
+{
+    const auto boundedCount = juce::jlimit (1, static_cast<int> (channels.size()), count);
+    if (channelCount != boundedCount)
+    {
+        channelCount = boundedCount;
+        repaint();
+    }
+}
+
+void StereoLevelMeter::setChannelLabel (int channel, juce::String label)
+{
+    if (channel < 0 || channel >= static_cast<int> (channelLabels.size()))
+        return;
+
+    channelLabels[static_cast<std::size_t> (channel)] = std::move (label);
+    repaint();
+}
+
 void StereoLevelMeter::setInputLabelVisible (bool visible)
 {
     if (showInputLabel != visible)
@@ -90,14 +109,17 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     if (orientation == Orientation::Horizontal)
     {
         const float rowGap = 1.0f;
-        const float rowHeight = std::max (1.0f, (bounds.getHeight() - rowGap) * 0.5f);
-        for (std::size_t i = 0; i < channels.size(); ++i)
+        const float rowHeight = std::max (1.0f, (bounds.getHeight()
+            - rowGap * static_cast<float> (channelCount - 1))
+            / static_cast<float> (channelCount));
+        for (int i = 0; i < channelCount; ++i)
         {
-            const auto& channel = channels[i];
+            const auto index = static_cast<std::size_t> (i);
+            const auto& channel = channels[index];
             const float y = bounds.getY() + static_cast<float> (i) * (rowHeight + rowGap);
             g.setColour (skin.meterScale);
             g.setFont (theme::fontOptions (6.5f));
-            g.drawText (i == 0 ? "L" : "R", juce::roundToInt (bounds.getX()),
+            g.drawText (channelLabels[index], juce::roundToInt (bounds.getX()),
                         juce::roundToInt (y - 1.0f), 9, juce::roundToInt (rowHeight + 2.0f),
                         juce::Justification::centred, false);
 
@@ -164,9 +186,12 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         const float scaleWidth = scope ? std::min (42.0f, bounds.getWidth() * 0.34f)
                                        : std::min (24.0f, bounds.getWidth() * 0.52f);
         leftX = scaleWidth + 2.0f;
+        const auto channelGap = detailed ? 3.0f : 2.0f;
         channelWidth = std::min (5.0f, std::max (
-            1.0f, (bounds.getWidth() - leftX - 3.0f) * 0.5f));
-        rightX = leftX + channelWidth + 3.0f;
+            1.0f, (bounds.getWidth() - leftX - channelGap
+                   * static_cast<float> (channelCount - 1))
+                    / static_cast<float> (channelCount)));
+        rightX = leftX + channelWidth + channelGap;
 
         g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
         g.setColour (skin.meterScale);
@@ -190,17 +215,21 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     {
         const float gap = detailed ? 3.0f : 2.0f;
         channelWidth = std::min (5.0f, std::max (
-            1.0f, (bounds.getWidth() - gap) * 0.5f));
-        const float totalWidth = channelWidth * 2.0f + gap;
+            1.0f, (bounds.getWidth() - gap * static_cast<float> (channelCount - 1))
+                    / static_cast<float> (channelCount)));
+        const float totalWidth = channelWidth * static_cast<float> (channelCount)
+                               + gap * static_cast<float> (channelCount - 1);
         leftX = (bounds.getWidth() - totalWidth) * 0.5f;
         rightX = leftX + channelWidth + gap;
     }
 
     const float clipWidth = scope ? channelWidth : std::min (5.0f, channelWidth);
-    for (std::size_t i = 0; i < channels.size(); ++i)
+    for (int i = 0; i < channelCount; ++i)
     {
-        const float x = i == 0 ? leftX : rightX;
-        const auto& channel = channels[i];
+        const auto index = static_cast<std::size_t> (i);
+        const float x = i == 0 ? leftX : rightX
+            + static_cast<float> (i - 1) * (channelWidth + (detailed ? 3.0f : 2.0f));
+        const auto& channel = channels[index];
         g.setColour (channel.clipped ? skin.meterRed : skin.meterWell);
         g.fillRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
                     clipWidth, clipHeight);
@@ -213,14 +242,17 @@ void StereoLevelMeter::paint (juce::Graphics& g)
                         clipWidth, clipHeight);
         }
 
-        if (! (showInputLabel && ! detailed))
+        if (! (showInputLabel && ! detailed) && channelLabels[index].isNotEmpty())
         {
             g.setColour (skin.meterScale);
-            g.setFont (theme::fontOptions (scope ? 10.0f : detailed ? 9.0f : 6.5f));
-            constexpr int channelLabelWidth = 8;
+            const auto font = theme::fontOptions (
+                scope ? 10.0f : detailed ? 9.0f : 6.5f);
+            g.setFont (font);
+            const auto channelLabelWidth = channelLabels[index].length() <= 1
+                ? 8 : juce::jmax (8, channelLabels[index].length() * 7);
             const auto labelX = juce::roundToInt (
                 x + (channelWidth - static_cast<float> (channelLabelWidth)) * 0.5f);
-            g.drawText (i == 0 ? "L" : "R", labelX,
+            g.drawText (channelLabels[index], labelX,
                         juce::roundToInt (labelsY), channelLabelWidth,
                         juce::roundToInt (labelHeight), juce::Justification::centred, false);
         }

@@ -42,8 +42,10 @@ constexpr std::array<const char*, 8> globalParameterIds {
     "routing", "mix", "output_gain_db", "lfo_sync", "lfo_rate_hz",
     "lfo_division", "env_attack_ms", "env_release_ms"
 };
+constexpr float filterGraphMinimumDb = -24.0f;
+constexpr float filterGraphMaximumDb = 24.0f;
 constexpr std::array<float, mx::MxLayoutTokens::filterGraphDbMarkCount> referenceDb {
-    0.0f, -18.0f, -36.0f, -54.0f, -72.0f
+    24.0f, 12.0f, 0.0f, -12.0f, -24.0f
 };
 constexpr std::array<float, mx::MxLayoutTokens::filterGraphFrequencyMarkCount> frequencyMarks {
     20.0f, 40.0f, 100.0f, 250.0f, 500.0f,
@@ -75,6 +77,12 @@ float xForFrequency (float frequency, juce::Rectangle<float> bounds)
     const auto proportion = std::log (
         juce::jlimit (20.0f, 20000.0f, frequency) / 20.0f) / std::log (1000.0f);
     return bounds.getX() + bounds.getWidth() * proportion;
+}
+
+float normalizeFilterDb (float db)
+{
+    return juce::jlimit (0.0f, 1.0f,
+        (db - filterGraphMinimumDb) / (filterGraphMaximumDb - filterGraphMinimumDb));
 }
 
 juce::Rectangle<float> graphBoundsFor (juce::Rectangle<float> area)
@@ -226,7 +234,7 @@ private:
         const auto db = responseDb (cutoff);
         return {
             xForFrequency (cutoff, graph),
-            graph.getBottom() - (db + 72.0f) / 84.0f * graph.getHeight()
+            graph.getBottom() - normalizeFilterDb (db) * graph.getHeight()
         };
     }
 
@@ -283,6 +291,7 @@ private:
         const auto q = processor.getParameterValue (prefix + "q");
         const auto cutoff = processor.getParameterValue (prefix + "cutoff");
         const auto ratio = frequency / juce::jmax (1.0f, cutoff);
+        const auto normalizedFrequency = juce::jmax (0.0001f, ratio);
         constexpr std::array<float, 4> slopeFactors { 1.0f, 2.0f, 4.0f, 8.0f };
         const auto steepness = slopeFactors[static_cast<std::size_t> (
             juce::jlimit (0, 3, slope))]
@@ -291,22 +300,45 @@ private:
         switch (type)
         {
             case 0:
-                return std::clamp (-20.0f * steepness
-                    * std::log10 (juce::jmax (1.0f, ratio)), -72.0f, 12.0f);
             case 1:
-                return std::clamp (20.0f * steepness
-                    * std::log10 (juce::jmax (1.0f, 1.0f / ratio)), -72.0f, 12.0f);
+            {
+                float magnitude = 0.0f;
+                if (slope == 0)
+                {
+                    const auto denominator = std::sqrt (
+                        1.0f + normalizedFrequency * normalizedFrequency);
+                    magnitude = type == 0
+                        ? 1.0f / denominator : normalizedFrequency / denominator;
+                }
+                else
+                {
+                    const auto squaredFrequency =
+                        normalizedFrequency * normalizedFrequency;
+                    const auto denominator = std::sqrt (
+                        (1.0f - squaredFrequency) * (1.0f - squaredFrequency)
+                        + squaredFrequency / (q * q));
+                    const auto sectionMagnitude = type == 0
+                        ? 1.0f / denominator
+                        : squaredFrequency / denominator;
+                    const auto sectionCount = slope == 2 ? 2 : slope == 3 ? 4 : 1;
+                    magnitude = std::pow (sectionMagnitude,
+                                          static_cast<float> (sectionCount));
+                }
+                return std::clamp (
+                    20.0f * std::log10 (juce::jmax (0.0001f, magnitude)),
+                    -72.0f, 12.0f);
+            }
             case 2:
             {
                 const auto distance = std::abs (
-                    std::log2 (juce::jmax (0.001f, ratio)));
+                    std::log2 (normalizedFrequency));
                 return std::clamp (-distance * 12.0f / juce::jmax (0.3f, q),
                                    -72.0f, 0.0f);
             }
             case 3:
             {
                 const auto distance = std::abs (
-                    std::log2 (juce::jmax (0.001f, ratio)));
+                    std::log2 (normalizedFrequency));
                 return -std::max (0.0f, 18.0f - distance * 24.0f * q);
             }
             case 4:
@@ -353,16 +385,12 @@ private:
                                   / static_cast<float> (sampleCount);
             const auto frequency = frequencyForX (
                 graph.getX() + graph.getWidth() * proportion, graph);
-            const auto normalize = [] (float db)
-            {
-                return juce::jlimit (0.0f, 1.0f, (db + 72.0f) / 84.0f);
-            };
             combinedCurve[static_cast<std::size_t> (point)] =
-                normalize (responseDb (frequency));
+                normalizeFilterDb (responseDb (frequency));
             for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
                 bandCurves[static_cast<std::size_t> (index)]
                           [static_cast<std::size_t> (point)] =
-                    normalize (bandResponseDb (index, frequency));
+                    normalizeFilterDb (bandResponseDb (index, frequency));
         }
     }
 
@@ -373,22 +401,12 @@ private:
             mx::MxLayoutTokens::filterGraphLabelFontSize);
         for (const auto db : referenceDb)
         {
-            const auto y = graph.getBottom() - (db + 72.0f) / 84.0f
-                         * graph.getHeight();
+            const auto y = graph.getBottom() - normalizeFilterDb (db) * graph.getHeight();
             graphics.setColour (skin.meterScale.withAlpha (
                 db == 0.0f ? mx::MxLayoutTokens::filterGraphMajorGridOpacity
                            : mx::MxLayoutTokens::filterGraphMinorGridOpacity));
             graphics.drawHorizontalLine (
                 juce::roundToInt (y), graph.getX(), graph.getRight());
-            graphics.setColour (skin.meterScale);
-            graphics.setFont (labelFont);
-            graphics.drawText (juce::String (juce::roundToInt (db)),
-                0, juce::roundToInt (
-                    y - mx::MxLayoutTokens::filterGraphLabelHeight * 0.5f),
-                juce::roundToInt (graph.getX()
-                    - mx::MxLayoutTokens::filterGraphDbLabelGap),
-                mx::MxLayoutTokens::filterGraphLabelHeight,
-                juce::Justification::centredRight, false);
         }
 
         for (std::size_t index = 0; index < frequencyMarks.size(); ++index)
@@ -434,8 +452,7 @@ private:
                 juce::roundToInt (frequency / juce::jmax (1.0f, nyquist)
                                   * (FilterMasterProcessor::spectrumBufferSize / 2)));
             const auto db = spectrumDb[static_cast<std::size_t> (bin)];
-            const auto y = graph.getBottom() - (db + 72.0f) / 72.0f
-                         * graph.getHeight();
+            const auto y = graph.getBottom() - normalizeFilterDb (db) * graph.getHeight();
             if (point == 0)
                 spectrum.startNewSubPath (x, y);
             else
@@ -532,9 +549,15 @@ private:
         mx::drawLavaCurveDisplay (graphics, graph, combinedCurve, skin, std::nullopt,
                                   mx::MxLayoutTokens::filterGraphCombinedCurveOpacity);
 
+        auto activeFilters = 0;
+        for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
+            activeFilters += processor.getParameterValue (
+                filterId (index, "enabled")) >= 0.5f ? 1 : 0;
+
         for (int index = 0; index < FilterMasterProcessor::filterCount; ++index)
         {
-            if (processor.getParameterValue (filterId (index, "enabled")) < 0.5f)
+            if (activeFilters <= 1
+                || processor.getParameterValue (filterId (index, "enabled")) < 0.5f)
                 continue;
             const auto selected = index == selectedFilter;
             mx::drawLavaCurve (
@@ -1235,7 +1258,7 @@ public:
     explicit FilterMasterEditor (FilterMasterProcessor& effect)
         : juce::AudioProcessorEditor (effect),
           skin (mx::MxSkin::current()),
-          shell ("FILTER MASTER", "FOUR-BAND MODULATED FILTER"),
+          shell (juce::String(), juce::String()),
           display (effect),
           body (effect)
     {
@@ -1255,11 +1278,8 @@ public:
             [this] (int index) { body.selectFilterFromDisplay (index); });
         addAndMakeVisible (shell);
 
-        setResizable (true, true);
-        const auto minimum = sizeForClass (mx::MxSizeClass::S);
+        setResizable (false, false);
         const auto initial = sizeForClass (mx::MxSizeClass::M);
-        const auto maximum = sizeForClass (mx::MxSizeClass::L);
-        setResizeLimits (minimum.x, minimum.y, maximum.x, maximum.y);
         setSize (initial.x, initial.y);
         startTimerHz (30);
     }

@@ -5,22 +5,16 @@
 #include "MxKnob.h"
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 #include <functional>
 #include <utility>
 
 namespace
 {
-float meterValue (float peak)
-{
-    const float decibels = juce::Decibels::gainToDecibels (peak, -60.0f);
-    return juce::jlimit (0.0f, 1.0f, (decibels + 60.0f) / 60.0f);
-}
-
 class HarmonicMeterStrip final : public juce::Component
 {
 public:
@@ -53,7 +47,11 @@ public:
             addAndMakeVisible (*caption);
         }
         for (auto* meter : { &leftMeter, &rightMeter, &activityMeter })
+        {
+            meter->setChannelCount (1);
+            meter->setChannelLabel (0, {});
             meter->setInterceptsMouseClicks (false, false);
+        }
         addAndMakeVisible (leftMeter);
         addAndMakeVisible (rightMeter);
         activityMeter.setVisible (hasActivityMeter);
@@ -66,20 +64,17 @@ public:
         clipIndicator.setSkin (skin);
         for (auto* caption : { &leftCaption, &rightCaption, &activityCaption })
             caption->setSkin (skin);
-        leftMeter.setSkin (skin);
-        rightMeter.setSkin (skin);
-        activityMeter.setSkin (std::move (skin));
     }
 
     void setLevels (float left, float right)
     {
-        leftMeter.setValue (left);
-        rightMeter.setValue (right);
+        leftMeter.setLevels (left, 0.0f);
+        rightMeter.setLevels (right, 0.0f);
     }
 
     void setActivity (float activity)
     {
-        activityMeter.setValue (activity);
+        activityMeter.setLevels (activity, 0.0f);
     }
 
     void setOverloaded (bool overloaded)
@@ -100,7 +95,7 @@ public:
         auto statusArea = meterArea.removeFromTop (mx::MxLayoutTokens::meterStatusHeight);
         const auto captionHeight = mx::MxLayoutTokens::meterCaptionHeight;
         auto captionArea = meterArea.removeFromBottom (captionHeight);
-        const auto barWidth = mx::MxMeterBar::preferredWidth();
+        const auto barWidth = mx::MxLayoutTokens::meterWidth;
         const auto barGap = mx::MxLayoutTokens::stereoMeterGap;
         const auto captionWidth = mx::MxLayoutTokens::meterCaptionWidth;
         const auto count = hasActivityMeter ? 3 : 2;
@@ -110,7 +105,7 @@ public:
         {
             return startX + index * (captionWidth + barGap);
         };
-        const auto setMeterAndCaption = [&] (int index, mx::MxMeterBar& meter,
+        const auto setMeterAndCaption = [&] (int index, StereoLevelMeter& meter,
                                               mx::MxValueField& caption)
         {
             const auto x = cellX (index);
@@ -131,9 +126,9 @@ private:
     mx::MxValueField leftCaption { "L" };
     mx::MxValueField rightCaption { "R" };
     mx::MxValueField activityCaption { "FX" };
-    mx::MxMeterBar leftMeter;
-    mx::MxMeterBar rightMeter;
-    mx::MxMeterBar activityMeter;
+    StereoLevelMeter leftMeter { StereoLevelMeter::Density::Compact };
+    StereoLevelMeter rightMeter { StereoLevelMeter::Density::Compact };
+    StereoLevelMeter activityMeter { StereoLevelMeter::Density::Compact };
     bool hasActivityMeter;
     std::function<void()> clearPeaksCallback;
 };
@@ -182,10 +177,10 @@ public:
 
     void updateMeters()
     {
-        inputMeter.setLevels (meterValue (processorRef.getInputPeak (0)),
-                              meterValue (processorRef.getInputPeak (1)));
-        outputMeter.setLevels (meterValue (processorRef.getOutputPeak (0)),
-                               meterValue (processorRef.getOutputPeak (1)));
+        inputMeter.setLevels (processorRef.getInputPeak (0),
+                              processorRef.getInputPeak (1));
+        outputMeter.setLevels (processorRef.getOutputPeak (0),
+                               processorRef.getOutputPeak (1));
         outputMeter.setActivity (juce::jlimit (
             0.0f, 1.0f, processorRef.getEffectActivity() * 8.0f));
         inputMeter.setOverloaded (processorRef.inputOverloaded());
@@ -272,7 +267,7 @@ public:
           processor (effect),
           state (effect.getParameters()),
           uiSkin (mx::MxSkin::current()),
-          shell ("HARMONIC MASTER", "HARMONIC DENSITY PROCESSOR",
+          shell (juce::String(), juce::String(),
                  mx::MxSizeClass::M),
           controls (state, effect),
           footer (state)

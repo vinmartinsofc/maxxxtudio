@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -11,6 +12,8 @@ public:
     static constexpr const char* pluginIdentifier = "MaXXXtudio.ScopeMaster";
     static constexpr int scopeBufferSize = 2048;
     static constexpr int scopeColumnsPerSecond = 256;
+    static constexpr int spectrumFftSize = 1024;
+    static constexpr int spectrumBinCount = spectrumFftSize / 2 + 1;
 
     struct ScopeColumn
     {
@@ -40,6 +43,11 @@ public:
     void setStateInformation (const void*, int) override {}
 
     int copyScopeSnapshot (ScopeColumn* destination, int capacity) const;
+    int copySpectrumSnapshot (float* destination, int capacity) const noexcept;
+    double getAnalysisSampleRate() const noexcept
+    {
+        return analysisSampleRate.load (std::memory_order_relaxed);
+    }
     float consumePeak (int channel)
     {
         return peakLevels[channel <= 0 ? 0u : 1u].exchange (0.0f, std::memory_order_relaxed);
@@ -47,8 +55,10 @@ public:
 
 private:
     void publishScopeColumn();
+    void publishSpectrumFrame() noexcept;
 
     double sampleRate = 44100.0;
+    std::atomic<double> analysisSampleRate { 44100.0 };
     int samplesPerColumn = 172;
     int samplesInColumn = 0;
     std::uint64_t totalColumnsWritten = 0;
@@ -59,4 +69,9 @@ private:
     std::array<std::atomic<std::uint32_t>, scopeBufferSize> columnVersions {};
     std::atomic<std::uint64_t> publishedColumnsWritten { 0 };
     std::array<std::atomic<float>, 2> peakLevels { 0.0f, 0.0f };
+    juce::dsp::FFT spectrumFft { 10 };
+    std::array<float, spectrumFftSize> spectrumInput {};
+    std::array<float, spectrumFftSize * 2> spectrumFftData {};
+    int spectrumInputPosition = 0;
+    std::array<std::atomic<float>, spectrumBinCount> spectrumMagnitudes {};
 };

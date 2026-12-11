@@ -4,7 +4,7 @@
 #include "MxComboBox.h"
 #include "MxKnob.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
+#include "StereoLevelMeter.h"
 #include "MxPluginShell.h"
 #include "MxTabBar.h"
 #include "MxToggle.h"
@@ -275,6 +275,15 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     REQUIRE (centerInset != nullptr);
     REQUIRE (bpmControl != nullptr);
     REQUIRE (rightMainGroup != nullptr);
+    CHECK (rightMainGroup->getWidth() == mx::MxLayoutTokens::mainRightGroupWidth);
+    for (const auto* id : { "input_level_meter", "output_level_meter" })
+    {
+        auto* meterGroup = findNamedComponent<juce::Component> (*editor, id);
+        REQUIRE (meterGroup != nullptr);
+        CHECK (meterGroup->getX() >= mx::MxLayoutTokens::gap);
+        CHECK (meterGroup->getRight()
+               <= rightMainGroup->getWidth() - mx::MxLayoutTokens::gap);
+    }
     CHECK (leftMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
            <= centerMainGroup->getX());
     CHECK (centerMainGroup->getRight() + mx::MxLayoutTokens::mainCenterGroupGap
@@ -353,22 +362,16 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
            >= mx::MxLayoutTokens::knobCellWidth);
     auto* bpmField = findNamedComponent<juce::Component> (*editor, "tempo_bpm_field");
     REQUIRE (bpmField != nullptr);
-    auto* inputMeterLeft = findNamedComponent<mx::MxMeterBar> (
-        *editor, "input_level_meter_left_bar");
-    auto* inputMeterRight = findNamedComponent<mx::MxMeterBar> (
-        *editor, "input_level_meter_right_bar");
-    auto* outputMeterLeft = findNamedComponent<mx::MxMeterBar> (
-        *editor, "output_level_meter_left_bar");
-    auto* outputMeterRight = findNamedComponent<mx::MxMeterBar> (
-        *editor, "output_level_meter_right_bar");
-    REQUIRE (inputMeterLeft != nullptr);
-    REQUIRE (inputMeterRight != nullptr);
-    REQUIRE (outputMeterLeft != nullptr);
-    REQUIRE (outputMeterRight != nullptr);
-    CHECK (inputMeterLeft->getWidth() == mx::MxLayoutTokens::meterWidth);
-    CHECK (inputMeterRight->getWidth() == mx::MxLayoutTokens::meterWidth);
-    CHECK (outputMeterLeft->getWidth() == mx::MxLayoutTokens::meterWidth);
-    CHECK (outputMeterRight->getWidth() == mx::MxLayoutTokens::meterWidth);
+    auto* inputStereoMeter = findNamedComponent<StereoLevelMeter> (
+        *editor, "input_level_meter_stereo");
+    auto* outputStereoMeter = findNamedComponent<StereoLevelMeter> (
+        *editor, "output_level_meter_stereo");
+    REQUIRE (inputStereoMeter != nullptr);
+    REQUIRE (outputStereoMeter != nullptr);
+    CHECK (inputStereoMeter->getChannelCount() == 2);
+    CHECK (outputStereoMeter->getChannelCount() == 2);
+    CHECK (inputStereoMeter->getWidth() > 0);
+    CHECK (outputStereoMeter->getWidth() > 0);
     auto* tapTempo = findNamedComponent<mx::MxButton> (*editor, "tap_tempo");
     auto* syncRow = findNamedComponent<juce::Component> (*editor, "sync_mode");
     auto* modeRow = findNamedComponent<juce::Component> (*editor, "mode");
@@ -459,9 +462,9 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     CHECK (std::abs (processor.getParameters().getRawParameterValue ("delay_ms")->load()
                      - 100.0f) < 0.02f);
 
-    CHECK (inputMeterLeft->getParentComponent()->getParentComponent()->getX()
+    CHECK (inputStereoMeter->getParentComponent()->getX()
            < findNamedComponent<mx::MxKnob> (*editor, "input_gain_db")->getX());
-    CHECK (outputMeterLeft->getParentComponent()->getParentComponent()->getX()
+    CHECK (outputStereoMeter->getParentComponent()->getX()
            > findNamedComponent<mx::MxKnob> (*editor, "output_gain_db")->getX());
 
     processor.prepareToPlay (1000.0, 64);
@@ -474,8 +477,31 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     juce::MidiBuffer midi;
     processor.processBlock (meterInput, midi);
     juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-    CHECK (inputMeterLeft->getValue() > 0.0f);
-    CHECK (inputMeterRight->getValue() > 0.0f);
-    CHECK (outputMeterLeft->getValue() > 0.0f);
-    CHECK (outputMeterRight->getValue() > 0.0f);
+    CHECK (inputStereoMeter->getTargetLevelDb (0) > -60.0f);
+    CHECK (inputStereoMeter->getTargetLevelDb (1) > -60.0f);
+    CHECK (outputStereoMeter->getTargetLevelDb (0) > -60.0f);
+    CHECK (outputStereoMeter->getTargetLevelDb (1) > -60.0f);
+
+    const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
+        "MAXXXTUDIO_ECHO_MASTER_SCREENSHOTS", {});
+    if (captureDirectory.isNotEmpty())
+    {
+        const juce::File outputDirectory (captureDirectory);
+        REQUIRE (outputDirectory.createDirectory());
+        editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
+        editor->setVisible (true);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        editor->repaint();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        const auto image = editor->createComponentSnapshot (
+            editor->getLocalBounds(), {}, true);
+        REQUIRE (image.isValid());
+        const auto screenshot = outputDirectory.getChildFile ("Echo-Master-L.png");
+        if (screenshot.existsAsFile())
+            REQUIRE (screenshot.deleteFile());
+        auto stream = screenshot.createOutputStream();
+        REQUIRE (stream != nullptr);
+        juce::PNGImageFormat png;
+        REQUIRE (png.writeImageToStream (image, *stream));
+    }
 }

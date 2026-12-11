@@ -7,7 +7,6 @@
 #include "MxKnob.h"
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
@@ -15,6 +14,7 @@
 #include "MxTabBar.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 
 #include <algorithm>
 #include <array>
@@ -304,97 +304,28 @@ private:
     bool compactLayout = false;
 };
 
-class EchoMeterChannel final : public juce::Component
-{
-public:
-    EchoMeterChannel (const juce::String& channel, const juce::String& componentName)
-    {
-        setName (componentName);
-        meter.setName (componentName + "_bar");
-        label.setText (channel, juce::dontSendNotification);
-        label.setTransparentBackground (true);
-        label.setTextRole (mx::MxValueField::TextRole::Secondary);
-        label.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
-        label.setJustificationType (juce::Justification::centred);
-        label.setInterceptsMouseClicks (false, false);
-        addAndMakeVisible (label);
-        addAndMakeVisible (meter);
-    }
-
-    void setSkin (mx::MxSkin skin)
-    {
-        label.setSkin (skin);
-        meter.setSkin (std::move (skin));
-    }
-
-    void setValue (float value)
-    {
-        meter.setValue (value);
-    }
-
-    void resized() override
-    {
-        juce::Grid grid;
-        grid.templateColumns = {
-            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
-            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::meterWidth)),
-            juce::Grid::TrackInfo (juce::Grid::Fr (1))
-        };
-        grid.templateRows = {
-            juce::Grid::TrackInfo (juce::Grid::Fr (1)),
-            juce::Grid::TrackInfo (juce::Grid::Px (
-                mx::MxLayoutTokens::meterCaptionHeight))
-        };
-        grid.items.add (juce::GridItem (meter).withArea (1, 2));
-        grid.items.add (juce::GridItem (label).withArea (2, 1, 3, 4));
-        grid.performLayout (getLocalBounds());
-    }
-
-private:
-    mx::MxValueField label;
-    mx::MxMeterBar meter;
-};
-
 class EchoStereoMeters final : public juce::Component
 {
 public:
     explicit EchoStereoMeters (const juce::String& name)
-        : left ("L", name + "_left"),
-          right ("R", name + "_right")
     {
         setName (name);
-        addAndMakeVisible (left);
-        addAndMakeVisible (right);
-    }
-
-    void setSkin (mx::MxSkin skin)
-    {
-        left.setSkin (skin);
-        right.setSkin (std::move (skin));
+        meter.setName (name + "_stereo");
+        addAndMakeVisible (meter);
     }
 
     void setLevels (float leftLevel, float rightLevel)
     {
-        left.setValue (leftLevel);
-        right.setValue (rightLevel);
+        meter.setLevels (leftLevel, rightLevel);
     }
 
     void resized() override
     {
-        juce::Grid grid;
-        grid.templateColumns = {
-            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::meterWidth)),
-            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::meterWidth))
-        };
-        grid.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
-        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap / 2);
-        grid.items.add (juce::GridItem (left));
-        grid.items.add (juce::GridItem (right));
-        grid.performLayout (getLocalBounds());
+        meter.setBounds (getLocalBounds());
     }
 
 private:
-    EchoMeterChannel left, right;
+    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
 };
 
 class EchoMainKnobs final : public juce::Component
@@ -634,8 +565,6 @@ public:
         for (auto* knob : { &input, &saturation, &output })
             knob->setSkin (skin);
         style.setSkin (skin);
-        inputMeters.setSkin (skin);
-        outputMeters.setSkin (std::move (skin));
     }
 
     void setLevels (float inputLeft, float inputRight,
@@ -651,6 +580,7 @@ public:
         const auto lowerHeight = style.getPreferredHeight();
         juce::Grid grid;
         grid.templateColumns = {
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::gap)),
             juce::Grid::TrackInfo (juce::Grid::Px (
                 mx::MxLayoutTokens::compactStereoMeterWidth)),
             juce::Grid::TrackInfo (juce::Grid::Px (
@@ -660,9 +590,9 @@ public:
             juce::Grid::TrackInfo (juce::Grid::Px (
                 mx::MxLayoutTokens::mainRightInputOutputCellWidth)),
             juce::Grid::TrackInfo (juce::Grid::Px (
-                mx::MxLayoutTokens::compactStereoMeterWidth))
+                mx::MxLayoutTokens::compactStereoMeterWidth)),
+            juce::Grid::TrackInfo (juce::Grid::Px (mx::MxLayoutTokens::gap))
         };
-        grid.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap / 2);
         grid.templateRows = {
             juce::Grid::TrackInfo (juce::Grid::Fr (1)),
             juce::Grid::TrackInfo (juce::Grid::Px (knobHeight)),
@@ -670,12 +600,12 @@ public:
             juce::Grid::TrackInfo (juce::Grid::Fr (1))
         };
         grid.rowGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
-        grid.items.add (juce::GridItem (inputMeters).withArea (2, 1));
-        grid.items.add (juce::GridItem (input).withArea (2, 2));
-        grid.items.add (juce::GridItem (saturation).withArea (2, 3));
-        grid.items.add (juce::GridItem (output).withArea (2, 4));
-        grid.items.add (juce::GridItem (outputMeters).withArea (2, 5));
-        grid.items.add (juce::GridItem (style).withArea (3, 2, 4, 5));
+        grid.items.add (juce::GridItem (inputMeters).withArea (2, 2));
+        grid.items.add (juce::GridItem (input).withArea (2, 3));
+        grid.items.add (juce::GridItem (saturation).withArea (2, 4));
+        grid.items.add (juce::GridItem (output).withArea (2, 5));
+        grid.items.add (juce::GridItem (outputMeters).withArea (2, 6));
+        grid.items.add (juce::GridItem (style).withArea (3, 3, 4, 6));
         grid.performLayout (getLocalBounds());
     }
 
@@ -1397,7 +1327,7 @@ public:
           processor (effect),
           state (effect.getParameters()),
           skin (mx::MxSkin::current()),
-          shell ("ECHO MASTER", "STEREO ECHO ENGINE", mx::MxSizeClass::L),
+          shell (juce::String(), juce::String(), mx::MxSizeClass::L),
           mainArea (state, processor),
           secondaryPanels (state, processor)
     {

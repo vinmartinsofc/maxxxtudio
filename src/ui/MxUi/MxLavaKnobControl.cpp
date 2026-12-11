@@ -5,6 +5,21 @@
 
 namespace mx
 {
+namespace
+{
+MxPluginKnobSize pluginSizeFor (KnobSize size)
+{
+    switch (size)
+    {
+        case KnobSize::S: return MxPluginKnobSize::Secondary;
+        case KnobSize::M: return MxPluginKnobSize::Main;
+        case KnobSize::L: return MxPluginKnobSize::Hero;
+    }
+
+    return MxPluginKnobSize::Main;
+}
+}
+
 MxLavaKnobControl::MxLavaKnobControl (
     juce::AudioProcessorValueTreeState& state, const juce::String& parameterId,
     const juce::String& label, MxPluginKnobSize knobSize,
@@ -19,6 +34,15 @@ MxLavaKnobControl::MxLavaKnobControl (
 }
 
 MxLavaKnobControl::MxLavaKnobControl (
+    juce::AudioProcessorValueTreeState& state, const juce::String& parameterId,
+    const juce::String& label, KnobSize knobSize,
+    MxValuePill::Unit unit, double minimum, double maximum)
+    : MxLavaKnobControl (state, parameterId, label, pluginSizeFor (knobSize),
+                         unit, minimum, maximum)
+{
+}
+
+MxLavaKnobControl::MxLavaKnobControl (
     const juce::String& parameterId, const juce::String& label,
     MxPluginKnobSize knobSize, MxValuePill::Unit unit,
     double minimum, double maximum)
@@ -29,6 +53,15 @@ MxLavaKnobControl::MxLavaKnobControl (
       maximumValue (maximum)
 {
     initialise();
+}
+
+MxLavaKnobControl::MxLavaKnobControl (
+    const juce::String& parameterId, const juce::String& label,
+    KnobSize knobSize, MxValuePill::Unit unit,
+    double minimum, double maximum)
+    : MxLavaKnobControl (parameterId, label, pluginSizeFor (knobSize),
+                         unit, minimum, maximum)
+{
 }
 
 void MxLavaKnobControl::initialise()

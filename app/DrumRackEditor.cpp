@@ -312,7 +312,7 @@ DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
     : juce::AudioProcessorEditor (owner),
       processor (owner),
       body (*this),
-      shell ("Drum Master", "DRUM RACK / 14 MIDI KEYS", mx::MxSizeClass::M)
+      shell ("", {}, mx::MxSizeClass::M)
 {
     setResizable (false, false);
     body.setName ("drum_master_body");
@@ -575,7 +575,7 @@ void DrumRackEditor::resizedBody()
     content.removeFromLeft (panelGap);
     inspectorPanel.setBounds (content);
 
-    const auto grid = padPanel.getLocalBounds().reduced (8);
+    auto grid = padPanel.getLocalBounds().reduced (8);
     constexpr std::array<int, 4> rowCounts { 4, 4, 3, 3 };
     constexpr int columnsPerPad = 4;
     constexpr int padGap = 4;
@@ -599,8 +599,8 @@ void DrumRackEditor::resizedBody()
                 startX + column * (uniformPadWidth + padGap),
                 grid.getY() + row * rowHeight + 2, uniformPadWidth, rowHeight - 4);
             padButton->setTooltip (
-                "Key " + padKeyboardKey (pad) + " - MIDI "
-                    + juce::String (DrumRackProcessor::firstMidiNote + pad));
+                "Pad " + juce::String (displayPadNumber (pad))
+                    + " - Key " + padKeyboardKey (pad));
         }
     }
 
@@ -734,8 +734,7 @@ void DrumRackEditor::filesDropped (const juce::StringArray& files, int x, int y)
 void DrumRackEditor::chooseSample()
 {
     fileChooser = std::make_unique<juce::FileChooser> (
-        "Load Sample for MIDI "
-            + juce::String (DrumRackProcessor::firstMidiNote + selectedPad), juce::File(),
+        "Load Sample for Pad " + juce::String (displayPadNumber (selectedPad)), juce::File(),
         "*.wav;*.aif;*.aiff;*.flac;*.ogg");
     juce::Component::SafePointer<DrumRackEditor> safeThis (this);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
@@ -1108,6 +1107,16 @@ juce::String DrumRackEditor::padKeyboardKey (int pad) const
         : juce::String::charToString (static_cast<juce::juce_wchar> (mapping->first));
 }
 
+int DrumRackEditor::displayPadNumber (int pad) const
+{
+    const auto found = std::find (DrumRackProcessor::visiblePadIndices.begin(),
+                                  DrumRackProcessor::visiblePadIndices.end(), pad);
+    return found == DrumRackProcessor::visiblePadIndices.end()
+        ? pad + 1
+        : static_cast<int> (std::distance (
+              DrumRackProcessor::visiblePadIndices.begin(), found)) + 1;
+}
+
 void DrumRackEditor::refreshPadLabels()
 {
     for (int index = 0; index < DrumRackProcessor::visiblePadCount; ++index)
@@ -1157,14 +1166,10 @@ void DrumRackEditor::refreshPadControls()
 void DrumRackEditor::refreshPadInspectorText()
 {
     const auto key = padKeyboardKey (selectedPad);
-    const auto midiNote = juce::String (DrumRackProcessor::firstMidiNote + selectedPad);
-    const auto sampleName = processor.padSampleLength (selectedPad) > 0
-        ? processor.padName (selectedPad) : juce::String ("Empty");
-    const auto inspectorText = "Selected pad: " + key + " - MIDI " + midiNote
-                             + " - " + sampleName;
-    keyButton.setButtonText ("KEY " + key + " - MIDI " + midiNote);
-    padTitle.setText (inspectorText, juce::dontSendNotification);
-    padTitle.setTooltip (inspectorText);
+    const auto padNumber = juce::String (displayPadNumber (selectedPad));
+    keyButton.setButtonText ("PAD " + padNumber + " - KEY " + key);
+    padTitle.setText ({}, juce::dontSendNotification);
+    padTitle.setTooltip ({});
 }
 
 void DrumRackEditor::updatePadValueLabels()

@@ -583,6 +583,10 @@ public:
 
     std::function<void()> onCollapseChanged;
     bool isCollapsed() const noexcept { return collapsed; }
+    int preferredHeight() const noexcept
+    {
+        return collapsed ? 28 : arrangement.getAutomationMode() ? 112 : 92;
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -614,9 +618,16 @@ public:
         arrangement.automationTargetControl().setBounds (automationRow);
 
         bounds.removeFromTop (3);
-        arrangement.automationStatusControl().setBounds (bounds.removeFromTop (20));
-        bounds.removeFromTop (3);
-        auto locatorRow = bounds.removeFromTop (24);
+        if (arrangement.getAutomationMode())
+        {
+            arrangement.automationStatusControl().setBounds (bounds.removeFromTop (20));
+            bounds.removeFromTop (3);
+        }
+        else
+        {
+            arrangement.automationStatusControl().setBounds ({});
+        }
+        auto locatorRow = bounds.removeFromTop (28);
         arrangement.locatorDeleteControl().setBounds (locatorRow.removeFromRight (34));
         locatorRow.removeFromRight (3);
         arrangement.locatorNextControl().setBounds (locatorRow.removeFromRight (26));
@@ -1586,15 +1597,10 @@ MainComponent::MainComponent (
     addAndMakeVisible (arrangement);
     if (auto* masterControl = arrangement.masterControlComponent())
         addAndMakeVisible (masterControl);
-    spectrumAnalyzer = std::make_unique<SpectrumAnalyzer>();
-    addAndMakeVisible (spectrumAnalyzer.get());
-    spectrumAnalyzer->onCollapseChanged = [this] { resized(); };
-    stereoImager = std::make_unique<StereoImager>();
-    addAndMakeVisible (stereoImager.get());
-    stereoImager->onCollapseChanged = [this] { resized(); };
     locatorAutomationPanel = std::make_unique<LocatorAutomationPanel> (arrangement);
     addAndMakeVisible (locatorAutomationPanel.get());
     locatorAutomationPanel->onCollapseChanged = [this] { resized(); };
+    arrangement.onAutomationModeChanged = [this] { resized(); };
     arrangement.setBpm (engine.graph().getBpm());
     arrangement.setAudioDataProvider ([this] (const std::string& path) -> const AudioFileData*
     {
@@ -3727,37 +3733,23 @@ void MainComponent::resized()
             transport.computerMidiIndicatorBounds().translated (transport.getX(), transport.getY()));
 
     auto workspace = area.reduced (8);
+    auto fullLowerWorkspace = workspace;
     monitorPanelWidth = std::clamp (workspace.getWidth() / 5, 220, 280);
     auto monitorArea = workspace.removeFromRight (monitorPanelWidth);
     workspace.removeFromRight (8);
 
+    int masterHeight = 0;
     if (auto* masterControl = arrangement.masterControlComponent())
     {
         masterControl->setVisible (true);
-        const int masterHeight = project.masterTrack != nullptr && project.masterTrack->collapsed ? 30 : 184;
+        masterHeight = project.masterTrack != nullptr && project.masterTrack->collapsed ? 30 : 184;
         masterControl->setBounds (monitorArea.removeFromTop (masterHeight));
     }
     monitorArea.removeFromTop (8);
-    const int collapsedAnalyzerHeight = 28;
-    const int controlsHeight = std::min (monitorArea.getHeight(),
-        locatorAutomationPanel->isCollapsed()
-            ? collapsedAnalyzerHeight : std::clamp (monitorArea.getHeight() / 5, 104, 120));
-    const int analysisHeight = std::max (1, monitorArea.getHeight() - controlsHeight - 16);
-    const int spectrumHeight = spectrumAnalyzer->isCollapsed()
-        ? collapsedAnalyzerHeight
-        : stereoImager->isCollapsed()
-            ? std::max (collapsedAnalyzerHeight,
-                        analysisHeight - 8 - collapsedAnalyzerHeight)
-            : std::clamp (analysisHeight / 2, 145, 220);
-    auto analysisArea = monitorArea.removeFromTop (analysisHeight);
-    spectrumAnalyzer->setBounds (analysisArea.removeFromTop (spectrumHeight));
-    analysisArea.removeFromTop (8);
-    const int stereoHeight = stereoImager->isCollapsed()
-        ? std::min (collapsedAnalyzerHeight, analysisArea.getHeight()) : analysisArea.getHeight();
-    stereoImager->setBounds (analysisArea.removeFromTop (stereoHeight));
-    monitorArea.removeFromTop (8);
+    const int locatorHeight = std::min (locatorAutomationPanel->preferredHeight(),
+                                        monitorArea.getHeight());
     locatorAutomationPanel->setBounds (monitorArea.removeFromTop (
-        std::min (controlsHeight, monitorArea.getHeight())));
+        std::min (locatorHeight, monitorArea.getHeight())));
 
     rightTop = workspace.getY();
     rightHeight = std::max (1, workspace.getHeight());
@@ -3767,21 +3759,32 @@ void MainComponent::resized()
     const int maxArrangementHeight = needsLowerPane
         ? std::max (130, workspace.getHeight() - lowerPaneMinimum - 8)
         : workspace.getHeight();
-    const int arrH = needsLowerPane
+    const int preferredArrangementHeight = needsLowerPane
         ? (arrangementHeight >= 0
             ? std::clamp (arrangementHeight, 130, maxArrangementHeight)
             : std::clamp (static_cast<int> (workspace.getHeight() * arrangementRatio),
                           130, maxArrangementHeight))
         : workspace.getHeight();
+    const int rightStackHeight = masterHeight + 8 + locatorHeight;
+    minimumArrangementHeight = std::min (rightStackHeight, maxArrangementHeight);
+    const int arrH = needsLowerPane
+        ? std::max (preferredArrangementHeight,
+                    std::min (rightStackHeight, maxArrangementHeight))
+        : preferredArrangementHeight;
     arrangement.setBounds (workspace.removeFromTop (arrH));
-    splitterRect = needsLowerPane ? workspace.removeFromTop (8) : juce::Rectangle<int>();
+    const int lowerTop = needsLowerPane ? workspace.getY() + 8
+                                        : workspace.getBottom();
+    splitterRect = needsLowerPane
+        ? juce::Rectangle<int> (fullLowerWorkspace.getX(), lowerTop - 8,
+                                fullLowerWorkspace.getWidth(), 8)
+        : juce::Rectangle<int>();
 
-    auto lower = workspace;
+    auto lower = fullLowerWorkspace.withTop (lowerTop);
     if (browserVisible)
     {
-        const int maxBrowserWidth = std::max (180, std::min (390, lower.getWidth() - 420));
-        browserWidth = std::clamp (browserWidth, 180, maxBrowserWidth);
-        auto browserBounds = lower.removeFromLeft (browserWidth);
+        const int maxBrowserWidth = std::max (180, std::min (430, lower.getWidth() - 420));
+        const int visibleBrowserWidth = std::clamp (browserWidth, 180, maxBrowserWidth);
+        auto browserBounds = lower.removeFromLeft (visibleBrowserWidth);
         browser.setBounds (browser.isVisible() ? browserBounds : juce::Rectangle<int>());
         audioBrowser.setBounds (audioBrowser.isVisible() ? browserBounds : juce::Rectangle<int>());
         browserSplitterRect = lower.removeFromLeft (8);
@@ -3865,14 +3868,17 @@ void MainComponent::mouseDrag (const juce::MouseEvent& e)
 {
     if (draggingBrowserSplitter)
     {
-        const int maxBrowserWidth = std::max (180, std::min (390, getWidth() - monitorPanelWidth - 440));
+        const int maxBrowserWidth = std::max (180, std::min (430, getWidth() - 436));
         browserWidth = std::clamp (e.x - 8, 180, maxBrowserWidth);
         resized();
         repaint();
     }
     else if (draggingSplitter)
     {
-        arrangementHeight = std::clamp (e.y - rightTop, 130, std::max (131, rightHeight - 230));
+        arrangementHeight = std::clamp (e.y - rightTop,
+                                        minimumArrangementHeight,
+                                        std::max (minimumArrangementHeight + 1,
+                                                  rightHeight - 230));
         arrangementRatio = std::clamp (static_cast<double> (arrangementHeight) / rightHeight, 0.15, 0.75);
         resized();
         repaint();
@@ -7183,14 +7189,6 @@ void MainComponent::timerCallback()
         audioBrowser.setPreviewPosition (engine.getAudioPreviewPositionSeconds()
                                          / currentAudioPreview->durationSeconds);
         audioBrowser.setPreviewPlaybackState (true, engine.isAudioPreviewPlaying());
-    }
-    std::array<float, SequencerGraph::visualizationSampleCount> leftSamples {};
-    std::array<float, SequencerGraph::visualizationSampleCount> rightSamples {};
-    double sampleRate = 44100.0;
-    if (engine.graph().copyVisualizationSamples (leftSamples, rightSamples, sampleRate))
-    {
-        spectrumAnalyzer->update (leftSamples, rightSamples, sampleRate);
-        stereoImager->update (leftSamples, rightSamples);
     }
     mixerView->refresh();
     for (const auto& gesture : engine.consumePluginParameterGestures())

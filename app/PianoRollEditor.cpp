@@ -1083,29 +1083,10 @@ void PianoRollOverview::paint (juce::Graphics& g)
         g.drawRect (visible, 1.0f);
     }
 
-    if (hovered)
-    {
-        const auto button = juce::Rectangle<float> (static_cast<float> (getWidth() - 28), 1.0f,
-                                                     26.0f, static_cast<float> (getHeight() - 2));
-        g.setColour (transportButtonHovered ? theme::accent().withAlpha (0.8f)
-                                   : theme::panel().brighter (0.12f));
-        g.fillRoundedRectangle (button, 3.0f);
-        const auto icon = isTransportPlaying && isTransportPlaying()
-            ? icons::Icon::Pause : icons::Icon::Play;
-        if (const auto* drawable = icons::get (icon, theme::text(), 16))
-            drawable->drawWithin (g, button.reduced (5.0f),
-                                  juce::RectanglePlacement::centred, 1.0f);
-    }
 }
 
 void PianoRollOverview::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.mods.isLeftButtonDown() && e.x >= getWidth() - 28)
-    {
-        if (onTransportToggle)
-            onTransportToggle();
-        return;
-    }
     if (! e.mods.isLeftButtonDown() || ! model.hasClip() || getWidth() <= 0)
         return;
 
@@ -1137,24 +1118,14 @@ void PianoRollOverview::mouseDown (const juce::MouseEvent& e)
 
 void PianoRollOverview::mouseMove (const juce::MouseEvent& e)
 {
-    if (! hovered)
-    {
-        hovered = true;
-    }
-    const bool overTransportButton = e.x >= getWidth() - 28;
-    if (transportButtonHovered != overTransportButton)
-    {
-        transportButtonHovered = overTransportButton;
-        repaint();
-    }
-    setMouseCursor (overTransportButton ? juce::MouseCursor::PointingHandCursor : ui::zoomCursor());
+    juce::ignoreUnused (e);
+    hovered = true;
+    setMouseCursor (ui::zoomCursor());
 }
 
 void PianoRollOverview::mouseExit (const juce::MouseEvent&)
 {
     hovered = false;
-    transportButtonHovered = false;
-    repaint();
     setMouseCursor (dragging ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
 }
 
@@ -1181,8 +1152,7 @@ void PianoRollOverview::mouseDrag (const juce::MouseEvent& e)
 void PianoRollOverview::mouseUp (const juce::MouseEvent&)
 {
     dragging = false;
-    setMouseCursor (transportButtonHovered ? juce::MouseCursor::PointingHandCursor
-                                   : hovered ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
+    setMouseCursor (hovered ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
 }
 
 void PianoRollOverview::mouseDoubleClick (const juce::MouseEvent&)
@@ -1322,11 +1292,6 @@ PianoRollEditor::PianoRollEditor (RollModel& m) : model (m)
     ruler.onZoom = [this] (double factor) { zoomHorizontal (factor); };
     grid.onZoomHorizontal = [this] (double factor) { zoomHorizontal (factor); };
     grid.onFocusChange = [this] { repaint(); };
-    overview.onTransportToggle = [this] { if (onTransportToggle) onTransportToggle(); };
-    overview.isTransportPlaying = [this]
-    {
-        return isTransportPlaying && isTransportPlaying();
-    };
     overview.onZoomAt = [this] (double requested, double anchorBeat, int anchorScreenX)
     {
         setHorizontalZoomAt (requested, anchorBeat, anchorScreenX);

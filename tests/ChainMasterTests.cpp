@@ -2,7 +2,10 @@
 #include "AudioEngine.h"
 #include "NativeEffectProcessors.h"
 #include "MxPluginShell.h"
+#include "StereoLevelMeter.h"
 #include <cmath>
+#include <functional>
+#include <memory>
 #include <vector>
 
 namespace
@@ -87,4 +90,91 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
     REQUIRE (editor != nullptr);
     CHECK (editor->getWidth() == mx::MxLayoutTokens::chainSizeMWidth);
     CHECK (editor->getHeight() == mx::MxLayoutTokens::chainSizeMHeight);
+
+    const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
+        "MAXXXTUDIO_CHAIN_MASTER_SCREENSHOTS", {});
+    if (captureDirectory.isNotEmpty())
+    {
+        const juce::File outputDirectory (captureDirectory);
+        REQUIRE (outputDirectory.createDirectory().wasOk());
+        editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
+        editor->setVisible (true);
+        mx::MxPluginShell* shell = nullptr;
+        for (int index = 0; index < editor->getNumChildComponents(); ++index)
+            if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (
+                    editor->getChildComponent (index)))
+                shell = candidate;
+        REQUIRE (shell != nullptr);
+        processor.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buffer (4, 256);
+        buffer.clear();
+        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+        {
+            buffer.setSample (0, sample, 0.25f);
+            buffer.setSample (1, sample, 0.25f);
+            buffer.setSample (2, sample, 0.125f);
+            buffer.setSample (3, sample, 0.125f);
+        }
+        juce::MidiBuffer midi;
+        processor.processBlock (buffer, midi);
+        REQUIRE (processor.inputLevel() > 0.0f);
+        REQUIRE (processor.outputLevel() > 0.0f);
+        REQUIRE (processor.sidechainLevel() > 0.0f);
+        std::vector<StereoLevelMeter*> meters;
+        const std::function<void (juce::Component&)> collectMeters =
+            [&] (juce::Component& component)
+        {
+            if (auto* meter = dynamic_cast<StereoLevelMeter*> (&component))
+                meters.push_back (meter);
+            for (auto* child : component.getChildren())
+                collectMeters (*child);
+        };
+        collectMeters (*editor);
+        REQUIRE (meters.size() == 3);
+        for (auto* meter : meters)
+            CHECK (meter->getChannelCount() == 1);
+
+        juce::PNGImageFormat png;
+        const auto capture = [&] (int width, int height, const juce::String& filename)
+        {
+            editor->setSize (width, height);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            for (auto* meter : meters)
+            {
+                if (meter->getName() == "input_level_meter")
+                    meter->setLevels (processor.inputLevel(), 0.0f);
+                else if (meter->getName() == "output_level_meter")
+                    meter->setLevels (processor.outputLevel(), 0.0f);
+                else if (meter->getName() == "sidechain_level_meter")
+                    meter->setLevels (processor.sidechainLevel(), 0.0f);
+            }
+            editor->repaint();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            auto image = editor->createComponentSnapshot (
+                editor->getLocalBounds(), {}, true);
+            REQUIRE (image.isValid());
+            auto* displayPanel = meters.front()->getParentComponent();
+            REQUIRE (displayPanel != nullptr);
+            const auto displayImage = displayPanel->createComponentSnapshot (
+                displayPanel->getLocalBounds(), {}, true);
+            REQUIRE (displayImage.isValid());
+            juce::Graphics imageGraphics (image);
+            const auto displayBounds = shell->getDisplayBounds();
+            imageGraphics.drawImageAt (displayImage,
+                                       shell->getX() + displayBounds.getX(),
+                                       shell->getY() + displayBounds.getY());
+            const auto screenshotFile = outputDirectory.getChildFile (filename);
+            if (screenshotFile.existsAsFile())
+                REQUIRE (screenshotFile.deleteFile());
+            auto output = screenshotFile.createOutputStream();
+            REQUIRE (output != nullptr);
+            REQUIRE (png.writeImageToStream (image, *output));
+        };
+        capture (mx::MxLayoutTokens::chainSizeSWidth,
+                 mx::MxLayoutTokens::chainSizeSHeight, "Chain-Master-S.png");
+        capture (mx::MxLayoutTokens::chainSizeMWidth,
+                 mx::MxLayoutTokens::chainSizeMHeight, "Chain-Master-M.png");
+        capture (mx::MxLayoutTokens::chainSizeLWidth,
+                 mx::MxLayoutTokens::chainSizeLHeight, "Chain-Master-L.png");
+    }
 }

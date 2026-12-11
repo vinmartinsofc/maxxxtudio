@@ -8064,10 +8064,15 @@ void ArrangementView::setAutomationMode (bool enabled)
         selectPluginAutomationParameter (
             automationTargetTrackId >= 0 ? automationTargetTrackId : project.selectedTrackId,
             automationTarget);
-        return;
     }
-    updateAutomationStatus();
-    lanes->repaint();
+    else
+    {
+        updateAutomationStatus();
+        lanes->repaint();
+    }
+
+    if (onAutomationModeChanged)
+        onAutomationModeChanged();
 }
 
 void ArrangementView::selectMixerAutomationParameter (

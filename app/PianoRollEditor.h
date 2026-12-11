@@ -133,13 +133,11 @@ class PianoRollOverview : public juce::Component, public juce::SettableTooltipCl
 public:
     PianoRollOverview (RollModel& m, SyncViewport& v) : model (m), viewport (v)
     {
-        setTooltip ("Click to play or pause. Drag to scroll and zoom; double-click to fit the clip.");
+        setTooltip ("Drag to scroll and zoom; double-click to fit the clip.");
     }
 
     std::function<void (double, double, int)> onZoomAt;
     std::function<void()> onFit;
-    std::function<void()> onTransportToggle;
-    std::function<bool()> isTransportPlaying;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -155,7 +153,7 @@ private:
     int startViewX = 0, anchorScreenX = 0;
     double zoomStart = 0.0, anchorBeat = 0.0;
     juce::Point<float> startPosition;
-    bool dragging = false, hovered = false, transportButtonHovered = false;
+    bool dragging = false, hovered = false;
 };
 
 // Velocity lane: one bar per note; drag to change the value.

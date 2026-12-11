@@ -60,24 +60,30 @@ juce::Point<float> knobIndicatorPoint (juce::Point<float> centre, float radius,
 juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
                              float proportion)
 {
-    const auto boundedProportion = juce::jlimit (0.0f, 1.0f, proportion);
-    const auto startAngle = radiansForKnobAngle (knobAngle (0.0f));
-    const auto endAngle = radiansForKnobAngle (knobAngle (boundedProportion));
+    return knobValueArcPath (centre, radius, 0.0f, proportion);
+}
+
+juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
+                             float startProportion, float endProportion)
+{
+    const auto start = juce::jlimit (0.0f, 1.0f, startProportion);
+    const auto end = juce::jlimit (0.0f, 1.0f, endProportion);
+    const auto startAngle = radiansForKnobAngle (knobAngle (start));
+    const auto endAngle = radiansForKnobAngle (knobAngle (end));
     juce::Path arc;
-
-    if (boundedProportion <= 0.0f)
-        arc.startNewSubPath (pointOnCircle (centre, radius, startAngle));
-    else
+    arc.startNewSubPath (pointOnCircle (centre, radius, startAngle));
+    if (std::abs (end - start) >= 0.000001f)
         arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
-                           startAngle, endAngle, true);
-
+                           startAngle, endAngle, end > start);
     return arc;
 }
 
 void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
                        float radius, float proportion, const MxSkin& skin,
-                       float knobDiameter)
+                       float knobDiameter, float startProportion)
 {
+    const auto startValue = juce::jlimit (0.0f, 1.0f, startProportion);
+    const auto endValue = juce::jlimit (0.0f, 1.0f, proportion);
     const auto track = knobValueArcPath (centre, radius, 1.0f);
     const auto thickness = skin.isLava
         ? lavaArcThicknessForDiameter (knobDiameter > 0.0f ? knobDiameter : radius * 2.0f)
@@ -88,12 +94,15 @@ void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
         skin.isLava ? MxSkin::lavaArcTrackThickness : thickness,
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    const auto value = knobValueArcPath (centre, radius, proportion);
+    const auto value = knobValueArcPath (centre, radius, startValue, endValue);
+    const auto arcRange = startValue == 0.5f ? 0.5f : 1.0f;
+    const auto activeProportion = juce::jlimit (
+        0.0f, 1.0f, std::abs (endValue - startValue) / arcRange);
     if (skin.isLava)
     {
-        const auto intensity = 0.25f + 0.75f * juce::jlimit (0.0f, 1.0f, proportion);
-        const auto start = knobIndicatorPoint (centre, radius, 0.0f);
-        const auto end = knobIndicatorPoint (centre, radius, 1.0f);
+        const auto intensity = 0.25f + 0.75f * activeProportion;
+        const auto start = knobIndicatorPoint (centre, radius, startValue);
+        const auto end = knobIndicatorPoint (centre, radius, endValue);
         for (std::size_t layer = 0; layer < MxSkin::lavaArcGlowAlpha.size(); ++layer)
         {
             graphics.setColour (skin.lavaGlowToken.withAlpha (
@@ -192,6 +201,12 @@ MxKnob::MxKnob (const juce::String& parameterId, const juce::String& label,
 {
 }
 
+MxKnob::MxKnob (const juce::String& parameterId, const juce::String& label,
+                KnobSize knobSize, ValueFormat format)
+    : MxKnob (nullptr, parameterId, label, diameterFor (knobSize), format, false)
+{
+}
+
 MxKnob::MxKnob (juce::AudioProcessorValueTreeState* state,
                 const juce::String& parameterId, const juce::String& label,
                 int knobDiameter, ValueFormat format, bool useStandardPluginStyle)
@@ -280,6 +295,12 @@ void MxKnob::setValueFieldVisible (bool shouldBeVisible)
 void MxKnob::setOriginMarkerVisible (bool shouldBeVisible)
 {
     originMarkerVisible = shouldBeVisible;
+    repaint();
+}
+
+void MxKnob::setBipolarValueArcVisible (bool shouldBeVisible)
+{
+    bipolarValueArcVisible = shouldBeVisible;
     repaint();
 }
 
@@ -424,15 +445,16 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
 
     const auto proportion = proportionForStep (detail::quantizedKnobProportionStep (
         static_cast<float> (slider.valueToProportionOfLength (slider.getValue()))));
+    const auto arcStart = bipolarValueArcVisible ? 0.5f : 0.0f;
     detail::drawKnobValueArc (
         g, centre,
         skin.isLava ? lavaKnobArcRadius (static_cast<float> (diameter))
                     : radius * 0.975f,
-        proportion, skin, static_cast<float> (diameter));
+        proportion, skin, static_cast<float> (diameter), arcStart);
     if (originMarkerVisible && skin.isLava)
     {
         const auto origin = detail::knobIndicatorPoint (
-            centre, lavaKnobArcRadius (static_cast<float> (diameter)), 0.0f);
+            centre, lavaKnobArcRadius (static_cast<float> (diameter)), arcStart);
         const auto marker = juce::Rectangle<float> (
             origin.x - MxLayoutTokens::knobOriginMarkerRadius,
             origin.y - MxLayoutTokens::knobOriginMarkerRadius,

@@ -5,7 +5,7 @@
 #include "MxKnob.h"
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
+#include "StereoLevelMeter.h"
 #include "MxPluginShell.h"
 #include "MxTabBar.h"
 #include "MxToggle.h"
@@ -359,14 +359,12 @@ TEST_CASE ("Delay Master editor puts all controls on a single L-size screen",
     CHECK (linkToggle->getRight() <= lowPass->getX());
     CHECK (lowPass->getRight() <= lowPassToggle->getX());
 
-    auto* leftMeter = findNamedComponent<mx::MxMeterBar> (*editor, "output_meter_left");
-    auto* rightMeter = findNamedComponent<mx::MxMeterBar> (*editor, "output_meter_right");
-    REQUIRE (leftMeter != nullptr);
-    REQUIRE (rightMeter != nullptr);
-    CHECK (leftMeter->getWidth() == mx::MxLayoutTokens::meterWidth);
-    CHECK (rightMeter->getWidth() == mx::MxLayoutTokens::meterWidth);
-    CHECK (leftMeter->getHeight() > 0);
-    CHECK (rightMeter->getHeight() > 0);
+    auto* stereoMeter = findNamedComponent<StereoLevelMeter> (
+        *editor, "output_level_meter");
+    REQUIRE (stereoMeter != nullptr);
+    CHECK (stereoMeter->getChannelCount() == 2);
+    CHECK (stereoMeter->getWidth() > 0);
+    CHECK (stereoMeter->getHeight() > 0);
     processor.setParameterValue ("mix", 0.0f);
     processor.prepareToPlay (44100.0, 64);
     juce::AudioBuffer<float> signal (2, 64);
@@ -378,8 +376,8 @@ TEST_CASE ("Delay Master editor puts all controls on a single L-size screen",
     REQUIRE (processor.getOutputPeakLeft() > 0.0f);
     REQUIRE (processor.getOutputPeakRight() > 0.0f);
     juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-    CHECK (leftMeter->getValue() > 0.0f);
-    CHECK (rightMeter->getValue() > 0.0f);
+    CHECK (stereoMeter->getTargetLevelDb (0) > -60.0f);
+    CHECK (stereoMeter->getTargetLevelDb (1) > -60.0f);
 
     bool hasTapAction = false;
     mx::MxButton* resetButton = nullptr;

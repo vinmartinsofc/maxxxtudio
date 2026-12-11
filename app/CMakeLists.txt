@@ -63,6 +63,7 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/pan_master_wood.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver 2.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite.jpg"
@@ -203,6 +204,7 @@ add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxTabBar.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxToggle.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxValuePill.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxVuMeter.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxValueField.cpp")
 target_include_directories(MxUi
     PUBLIC
@@ -536,6 +538,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/MxPluginDemoWindow.cpp
         ChainMasterProcessor.cpp
         ChainMasterEditor.cpp
+        StereoLevelMeter.cpp
         ChorusMasterProcessor.cpp
         ChorusMasterEditor.cpp
         FilterMasterProcessor.cpp

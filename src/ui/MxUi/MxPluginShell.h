@@ -18,10 +18,14 @@ public:
 
     void setTitle (const juce::String&);
     void setSubtitle (const juce::String&);
+    void setHeaderIdentityLeftInset (int pixels);
     void setSizeClass (MxSizeClass);
     MxSizeClass getSizeClass() const noexcept { return sizeClass; }
     void setDisplayHeightOverride (int height);
     void clearDisplayHeightOverride();
+    void setSecondaryPanelHeightOverride (int height);
+    void clearSecondaryPanelHeightOverride();
+    void setSideFrameTexture (juce::Image, int width);
     void setPresetControlsVisible (bool);
     bool arePresetControlsVisible() const noexcept;
     void setResetControlVisible (bool);
@@ -76,6 +80,9 @@ private:
     juce::Image backgroundCache;
     MxSizeClass sizeClass;
     int displayHeightOverride = -1;
+    int secondaryPanelHeightOverride = -1;
+    juce::Image sideFrameTexture;
+    int sideFrameWidth = 0;
     bool secondaryPanelVisible = true;
     bool footerVisible = true;
     juce::Rectangle<int> bodyBounds;

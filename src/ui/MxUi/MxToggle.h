@@ -24,6 +24,7 @@ public:
     void setToggleEnabled (bool);
     std::function<void(bool)> onStateChange;
     bool isPairLeftAligned() const noexcept { return pairLeftAligned; }
+    std::function<void()> onDoubleClick;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -31,6 +32,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void buttonClicked (juce::Button*) override;
     void buttonStateChanged (juce::Button*) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     juce::Rectangle<float> getTrackBounds() const;
     void rebuildGlowCache();
     class InvisibleToggleLookAndFeel final : public juce::LookAndFeel_V4

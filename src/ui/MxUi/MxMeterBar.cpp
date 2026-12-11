@@ -49,42 +49,43 @@ void MxMeterBar::setDbScaleVisible (bool shouldShow)
     repaint();
 }
 
-void MxMeterBar::setDbScaleZeroVisible (bool shouldShow)
+void MxMeterBar::setDbRange (float newRange) noexcept
 {
-    if (dbScaleZeroVisible == shouldShow)
-        return;
-
-    dbScaleZeroVisible = shouldShow;
+    dbRange = juce::jlimit (1.0f, 48.0f, newRange);
     repaint();
 }
 
-void MxMeterBar::setScaleLabel (const juce::String& label)
+void MxMeterBar::setPeakHoldEnabled (bool shouldUsePeakHold) noexcept
 {
-    if (scaleLabel == label)
-        return;
-
-    scaleLabel = label;
+    peakHoldEnabled = shouldUsePeakHold;
+    peakHoldValue = 0.0f;
+    peakHoldUntilMs = 0.0;
     repaint();
+}
+
+void MxMeterBar::setPeakHoldSeconds (float seconds) noexcept
+{
+    peakHoldSeconds = juce::jlimit (0.05f, 3.0f, seconds);
 }
 
 void MxMeterBar::paint (juce::Graphics& graphics)
 {
-    auto bounds = getLocalBounds().toFloat();
+    auto bounds = getLocalBounds().toFloat().reduced (2.0f);
     if (bounds.isEmpty())
         return;
 
-    auto meterBounds = bounds;
+    auto meterBounds = bounds.withY (4.0f)
+                            .withHeight (juce::jmax (0.0f, getHeight() - 8.0f));
     if (dbScaleVisible)
     {
-        auto scaleBounds = meterBounds.removeFromLeft (
+        auto scaleBounds = bounds.removeFromLeft (
             static_cast<float> (dbScaleColumnWidth));
-        drawDbScale (graphics, scaleBounds);
+        drawDbScale (graphics, scaleBounds.reduced (0.0f, 4.0f));
         meterBounds.removeFromLeft (static_cast<float> (dbScaleGap));
-        if (scaleLabel.isNotEmpty())
-            meterBounds.removeFromTop (dbScaleHeaderHeight);
+        meterBounds.removeFromLeft (static_cast<float> (dbScaleColumnWidth));
     }
 
-    const auto tubeWidth = skin.isLava ? 9.0f : 5.0f;
+    constexpr float tubeWidth = 5.0f;
     const auto tube = meterBounds.withWidth (juce::jmin (tubeWidth, meterBounds.getWidth()))
                              .withX (meterBounds.getCentreX()
                                      - juce::jmin (tubeWidth, meterBounds.getWidth()) * 0.5f);
@@ -126,6 +127,15 @@ void MxMeterBar::paint (juce::Graphics& graphics)
                                         fillBounds.getHeight() * 0.5f));
         }
     }
+
+    if (peakHoldEnabled && peakHoldValue > 0.0f)
+    {
+        const float holdY = tube.getBottom()
+                          - tube.getHeight() * juce::jlimit (0.0f, 1.0f, peakHoldValue);
+        graphics.setColour (skin.lavaCoreToken);
+        graphics.fillRect (tube.getX() - 1.0f, holdY - 0.5f,
+                           tube.getWidth() + 2.0f, 1.0f);
+    }
 }
 
 void MxMeterBar::drawDbScale (juce::Graphics& graphics,
@@ -134,65 +144,28 @@ void MxMeterBar::drawDbScale (juce::Graphics& graphics,
     if (bounds.isEmpty())
         return;
 
-    const auto reservedHeaderHeight = scaleLabel.isNotEmpty()
-        ? dbScaleHeaderHeight : 0.0f;
-    const auto scaleBounds = bounds.withTrimmedTop (
-        juce::jmin (reservedHeaderHeight, bounds.getHeight()));
-    if (scaleLabel.isNotEmpty())
+    juce::StringArray dbLabels;
+    const int labelCount = dbRange <= 20.0f ? 5 : 9;
+    for (int index = 0; index < labelCount; ++index)
     {
-        graphics.setColour (skin.meterScale);
-        graphics.setFont (Fonts::label (11.0f));
-        graphics.drawFittedText (scaleLabel.toUpperCase(),
-                                 bounds.toNearestInt().removeFromTop (
-                                     juce::roundToInt (dbScaleHeaderHeight)),
-                                 juce::Justification::centred, 1);
+        const float db = -dbRange * static_cast<float> (index)
+                       / static_cast<float> (labelCount - 1);
+        dbLabels.add (index == 0 ? juce::String ("0")
+                                 : juce::String (juce::roundToInt (db)));
     }
-
-    const auto drawZeroMark = [&]
-    {
-        const auto y = scaleBounds.getY();
-        const auto textY = juce::jlimit (
-            scaleBounds.getY(), scaleBounds.getBottom() - 12.0f, y - 6.0f);
-        graphics.setColour (skin.meterScale);
-        graphics.setFont (Fonts::mono (11.0f));
-        graphics.drawText ("0", juce::roundToInt (bounds.getX()),
-                           juce::roundToInt (textY),
-                           juce::roundToInt (bounds.getWidth() - 6.0f), 12,
-                           juce::Justification::centredRight, false);
-        graphics.drawHorizontalLine (
-            juce::roundToInt (y), bounds.getRight() - 5.0f,
-            bounds.getRight() - 1.0f);
-    };
-
-    if (skin.isLava && skin.lavaMeterScaleImage.isValid())
-    {
-        const auto imageBounds = scaleBounds.reduced (0.0f, 3.0f);
-        graphics.drawImage (skin.lavaMeterScaleImage, imageBounds);
-        if (dbScaleZeroVisible)
-            drawZeroMark();
-        return;
-    }
-
-    if (dbScaleZeroVisible)
-        drawZeroMark();
-
-    constexpr std::array<std::pair<const char*, float>, 4> marks {{
-        { "-6", 0.125f }, { "-12", 0.25f }, { "-24", 0.5f }, { "-48", 1.0f }
-    }};
     graphics.setColour (skin.meterScale);
-    graphics.setFont (Fonts::mono (11.0f));
-    for (const auto& mark : marks)
+    graphics.setFont (Fonts::mono (Fonts::TextTokens::valueText));
+    for (int index = 0; index < dbLabels.size(); ++index)
     {
-        const auto y = scaleBounds.getY() + mark.second * scaleBounds.getHeight();
-        const auto textY = juce::jlimit (
-            scaleBounds.getY(), scaleBounds.getBottom() - 12.0f, y - 6.0f);
-        graphics.drawText (mark.first, juce::roundToInt (bounds.getX()),
-                           juce::roundToInt (textY),
-                           juce::roundToInt (bounds.getWidth() - 6.0f), 12,
-                           juce::Justification::centredRight, false);
-        graphics.drawHorizontalLine (
-            juce::roundToInt (y), bounds.getRight() - 5.0f,
-            bounds.getRight() - 1.0f);
+        const auto proportion = static_cast<float> (index)
+                              / static_cast<float> (dbLabels.size() - 1);
+        const auto y = bounds.getY() + proportion * bounds.getHeight();
+        const auto labelY = juce::roundToInt (y) - 6;
+        graphics.drawText (dbLabels[index],
+                           juce::roundToInt (bounds.getX()), labelY,
+                           juce::jmax (20, juce::roundToInt (bounds.getWidth()) - 3),
+                           12, juce::Justification::centredRight, false);
+        graphics.fillRect (bounds.getRight() - 2.0f, std::round (y), 2.0f, 1.0f);
     }
 }
 
@@ -216,10 +189,28 @@ void MxMeterBar::timerCallback()
         displayedValue = nextValue;
         repaint();
     }
+
+    if (peakHoldEnabled)
+    {
+        const double holdNow = juce::Time::getMillisecondCounterHiRes();
+        if (target > peakHoldValue)
+        {
+            peakHoldValue = target;
+            peakHoldUntilMs = holdNow + peakHoldSeconds * 1000.0;
+            repaint();
+        }
+        else if (peakHoldUntilMs > 0.0 && holdNow >= peakHoldUntilMs)
+        {
+            peakHoldValue = juce::jmax (target, peakHoldValue * 0.92f);
+            peakHoldUntilMs = peakHoldValue > target
+                ? holdNow + peakHoldSeconds * 100.0 : 0.0;
+            repaint();
+        }
+    }
 }
 
 void MxMeterBar::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    setSkin (MxSkin::current (getPreferredWidth(), 256, getDesktopScaleFactor()));
+    setSkin (MxSkin::current (256, 256, getDesktopScaleFactor()));
 }
 }

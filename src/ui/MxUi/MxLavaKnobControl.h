@@ -15,8 +15,15 @@ public:
                        const juce::String& parameterId, const juce::String& label,
                        MxPluginKnobSize, MxValuePill::Unit,
                        double minimumValue, double maximumValue);
+    MxLavaKnobControl (juce::AudioProcessorValueTreeState&,
+                       const juce::String& parameterId, const juce::String& label,
+                       KnobSize, MxValuePill::Unit,
+                       double minimumValue, double maximumValue);
     MxLavaKnobControl (const juce::String& parameterId, const juce::String& label,
                        MxPluginKnobSize, MxValuePill::Unit,
+                       double minimumValue, double maximumValue);
+    MxLavaKnobControl (const juce::String& parameterId, const juce::String& label,
+                       KnobSize, MxValuePill::Unit,
                        double minimumValue, double maximumValue);
     ~MxLavaKnobControl() override;
 

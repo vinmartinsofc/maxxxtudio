@@ -3,6 +3,7 @@
 #include "MxLookAndFeel.h"
 #include "MxSkin.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
 
 namespace mx
 {
@@ -24,6 +25,7 @@ public:
     juce::ComboBox& getComboBox() noexcept { return comboBox; }
     void attachTo (juce::AudioProcessorValueTreeState&, const juce::String& parameterId);
     void resized() override;
+    std::function<void()> onDoubleClick;
 
 private:
     class ComboBoxLookAndFeel final : public MxLookAndFeel
@@ -42,6 +44,7 @@ private:
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     MxSkin skin;
     ComboBoxLookAndFeel lookAndFeel;

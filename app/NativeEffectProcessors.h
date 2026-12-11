@@ -34,6 +34,12 @@ public:
         return normalizedFromRate (oldRate);
     }
     double modulationPhase() const { return currentLfoPhase.load (std::memory_order_relaxed); }
+    float outputPeak (int channel) const
+    {
+        return channel >= 0 && channel < 2
+             ? outputPeaks[static_cast<std::size_t> (channel)].load (std::memory_order_relaxed)
+             : 0.0f;
+    }
     const juce::String getName() const override { return "Volume Master"; }
     void prepareToPlay (double, int) override;
     void releaseResources() override {}
@@ -58,6 +64,7 @@ private:
     float dcPreviousOutput[2] {};
     float bassLowpass[2] {};
     std::atomic<double> currentLfoPhase { 0.0 };
+    std::array<std::atomic<float>, 2> outputPeaks {};
 };
 
 class AutoPanProcessor final : public juce::AudioProcessor
@@ -121,6 +128,8 @@ public:
     int copyScopeSnapshot (ScopeColumn* destination, int capacity) const;
     float inputPeak (int channel) const;
     float outputPeak (int channel) const;
+    float inputRms (int channel) const;
+    float outputRms (int channel) const;
     float outputPeakHold() const { return outputPeakHoldValue.load (std::memory_order_relaxed); }
     void resetVisualization();
     float gainReductionDb() const { return gainReduction.load (std::memory_order_relaxed); }
@@ -141,6 +150,7 @@ private:
     std::unique_ptr<std::atomic<float>[]> scopeMinimums, scopeMaximums;
     std::unique_ptr<std::atomic<float>[]> scopeGainReductions;
     std::array<std::atomic<float>, 2> inputPeaks {}, outputPeaks {};
+    std::array<std::atomic<float>, 2> inputRmsValues {}, outputRmsValues {};
     std::atomic<float> outputPeakHoldValue { 0.0f };
     std::atomic<float> gainReduction { 0.0f };
     std::array<std::array<float, 11>, 2> abState {};

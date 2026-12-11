@@ -81,6 +81,7 @@ public:
         automationParameterValueTextProvider;
     std::function<void (double startBeat, double endBeat, int firstTrack, int lastTrack)> onConsolidateRequested;
     std::function<void()> onGridChanged;
+    std::function<void()> onAutomationModeChanged;
     std::function<void (bool)> onLoopToggleRequested;
     std::function<void (double beats)> onLocatorLaunchRequested;
     std::function<void (double beats)> onArrangementSeekRequested;
@@ -210,9 +211,9 @@ private:
     IconActionButton headerToggleButton { icons::IconId::ChevronLeft, "Hide track headers" };
     IconActionButton addTrackButton { icons::IconId::Plus, "Add MIDI track", "MIDI", 12.0f },
                      addAudioTrackButton { icons::IconId::Plus, "Add audio track", "Audio", 12.0f };
-    IconActionButton locatorPreviousButton { icons::IconId::ChevronLeft, "Previous locator" },
-                     locatorSetButton { icons::IconId::Plus, "Add locator", {}, 12.0f },
-                     locatorNextButton { icons::IconId::ChevronRight, "Next locator" },
+    IconActionButton locatorPreviousButton { icons::IconId::ChevronLeft, "Previous locator", {}, 16.0f },
+                     locatorSetButton { icons::IconId::Plus, "Add locator", {}, 16.0f },
+                     locatorNextButton { icons::IconId::ChevronRight, "Next locator", {}, 16.0f },
                      locatorOverflowButton { icons::IconId::ChevronDown, "More locator actions" };
     juce::TextButton locatorDeleteButton { "Del" };
     juce::ComboBox gridBox;

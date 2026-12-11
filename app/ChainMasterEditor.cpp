@@ -6,16 +6,17 @@
 #include "MxGlassDisplay.h"
 #include "MxLavaKnobControl.h"
 #include "MxLayoutTokens.h"
-#include "MxMeterBar.h"
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 #include "Fonts.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 namespace chainMasterOptions
@@ -292,20 +293,41 @@ class ChainDisplayPanel final : public juce::Component
 {
 public:
     ChainDisplayPanel (mx::MxGlassDisplay& waveform,
-                      std::array<mx::MxMeterBar*, mx::MxLayoutTokens::chainMeterColumns> meterBars)
+                      std::array<StereoLevelMeter*,
+                                 mx::MxLayoutTokens::chainMeterColumns> meterBars)
         : display (waveform), meters (meterBars)
     {
         addAndMakeVisible (display);
-        for (auto* meter : meters)
+        const std::array<const char*, mx::MxLayoutTokens::chainMeterColumns> labels {{
+            "IN", "OUT", "SC"
+        }};
+        const auto skin = mx::MxSkin::current();
+        for (std::size_t index = 0; index < meters.size(); ++index)
+        {
+            auto* meter = meters[index];
             addAndMakeVisible (*meter);
+            channelLabels[index].setSkin (skin);
+            channelLabels[index].setTransparentBackground (true);
+            channelLabels[index].setTextRole (mx::MxValueField::TextRole::Secondary);
+            channelLabels[index].setFont (Fonts::label (10.0f));
+            channelLabels[index].setJustificationType (juce::Justification::centred);
+            channelLabels[index].setColour (juce::Label::textColourId,
+                                             skin.meterScale);
+            channelLabels[index].setText (labels[index], juce::dontSendNotification);
+            addAndMakeVisible (channelLabels[index]);
+        }
     }
 
     void resized() override
     {
         auto bounds = getLocalBounds();
-        const auto meterWidth = mx::MxMeterBar::preferredWidth (true);
+        const std::array<int, mx::MxLayoutTokens::chainMeterColumns> meterWidths {{
+            42 + 2 + mx::MxLayoutTokens::meterWidth,
+            24,
+            24
+        }};
         const auto meterGroupWidth =
-            meterWidth * mx::MxLayoutTokens::chainMeterColumns
+            std::accumulate (meterWidths.begin(), meterWidths.end(), 0)
             + mx::MxLayoutTokens::chainMeterColumnGap
                 * (mx::MxLayoutTokens::chainMeterColumns - 1);
         auto meterGroup = bounds.removeFromRight (meterGroupWidth);
@@ -314,7 +336,18 @@ public:
 
         for (std::size_t index = 0; index < meters.size(); ++index)
         {
-            meters[index]->setBounds (meterGroup.removeFromLeft (meterWidth));
+            auto column = meterGroup.removeFromLeft (meterWidths[index]);
+            auto meterArea = column;
+            const auto labelHeight = 14;
+            auto labelRow = meterArea.removeFromTop (labelHeight);
+            const auto meterCentre = index == 0
+                ? static_cast<float> (column.getRight()) - 4.5f
+                : static_cast<float> (column.getCentreX());
+            constexpr int labelWidth = 24;
+            channelLabels[index].setBounds (
+                juce::roundToInt (meterCentre - labelWidth * 0.5f),
+                labelRow.getY(), labelWidth, labelRow.getHeight());
+            meters[index]->setBounds (meterArea);
             if (index + 1 < meters.size())
                 meterGroup.removeFromLeft (mx::MxLayoutTokens::chainMeterColumnGap);
         }
@@ -322,7 +355,8 @@ public:
 
 private:
     mx::MxGlassDisplay& display;
-    std::array<mx::MxMeterBar*, mx::MxLayoutTokens::chainMeterColumns> meters;
+    std::array<StereoLevelMeter*, mx::MxLayoutTokens::chainMeterColumns> meters;
+    std::array<mx::MxValueField, mx::MxLayoutTokens::chainMeterColumns> channelLabels;
 };
 
 class ChainControlPanel final : public juce::Component
@@ -394,18 +428,14 @@ public:
             label->setJustificationType (juce::Justification::centredLeft);
             addAndMakeVisible (*label);
         }
-        inputMeter.setSkin (skin);
-        outputMeter.setSkin (skin);
-        sidechainMeter.setSkin (skin);
-        inputMeter.setDbScaleVisible (true);
-        outputMeter.setDbScaleVisible (true);
-        sidechainMeter.setDbScaleVisible (true);
-        inputMeter.setDbScaleZeroVisible (true);
-        outputMeter.setDbScaleZeroVisible (true);
-        sidechainMeter.setDbScaleZeroVisible (true);
-        inputMeter.setScaleLabel ("IN");
-        outputMeter.setScaleLabel ("OUT");
-        sidechainMeter.setScaleLabel ("SC");
+        inputMeter.setName ("input_level_meter");
+        outputMeter.setName ("output_level_meter");
+        sidechainMeter.setName ("sidechain_level_meter");
+        for (auto* meter : { &inputMeter, &outputMeter, &sidechainMeter })
+        {
+            meter->setChannelCount (1);
+            meter->setChannelLabel (0, {});
+        }
         rateUnit.getComboBox().onChange = [this] { updateRateUnitVisibility(); };
         updateRateUnitVisibility();
 
@@ -484,9 +514,9 @@ public:
     void setSnapEnabled (bool enabled) { shapeEditor.setSnapEnabled (enabled); }
     void setLevels (float input, float output, float sidechain)
     {
-        inputMeter.setValue (input);
-        outputMeter.setValue (output);
-        sidechainMeter.setValue (sidechain);
+        inputMeter.setLevels (input, 0.0f);
+        outputMeter.setLevels (output, 0.0f);
+        sidechainMeter.setLevels (sidechain, 0.0f);
     }
 
 private:
@@ -512,7 +542,9 @@ private:
     mx::MxToggle bypass, snap;
     mx::MxValueField modeLabel, divisionLabel, loopLabel, triggerLabel, rateUnitLabel { "RATE UNIT" };
     mx::MxButton copy, paste, invert, flip, shift;
-    mx::MxMeterBar inputMeter, outputMeter, sidechainMeter;
+    StereoLevelMeter inputMeter { StereoLevelMeter::Density::Scope, true };
+    StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact };
+    StereoLevelMeter sidechainMeter { StereoLevelMeter::Density::Compact };
     mx::MxGlassDisplay display;
     ChainDisplayPanel displayAndMeters;
     ChainShapeEditorController shapeEditor;
@@ -547,8 +579,6 @@ public:
         : juce::AudioProcessorEditor (processor), chainProcessor (processor),
           controls (processor)
     {
-        shell.setTitle ("CHAIN MASTER");
-        shell.setSubtitle ("VOLUME / ENVELOPE SHAPER");
         shell.setSizeClass (mx::MxSizeClass::M);
         shell.setDisplay (&controls.displayAndMetersPanel());
         shell.setBody (controls);
@@ -563,11 +593,7 @@ public:
             controls.shapeDisplay().repaint();
         };
         addAndMakeVisible (shell);
-        setResizable (true, true);
-        setResizeLimits (mx::MxLayoutTokens::chainWindowMinWidth,
-                         mx::MxLayoutTokens::chainWindowMinHeight,
-                         mx::MxLayoutTokens::chainWindowMaxWidth,
-                         mx::MxLayoutTokens::chainWindowMaxHeight);
+        setResizable (false, false);
         setSize (mx::MxLayoutTokens::chainSizeMWidth,
                  mx::MxLayoutTokens::chainSizeMHeight);
         startTimerHz (30);
@@ -599,7 +625,7 @@ private:
 
     ChainMasterProcessor& chainProcessor;
     ChainControlPanel controls;
-    mx::MxPluginShell shell { "CHAIN MASTER", "VOLUME / ENVELOPE SHAPER", mx::MxSizeClass::L };
+    mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
 };
 }
 
