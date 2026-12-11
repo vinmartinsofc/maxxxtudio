@@ -6,6 +6,7 @@
 #include "HarmonicMasterProcessor.h"
 #include "DelayMasterProcessor.h"
 #include "EchoMasterProcessor.h"
+#include "ReverbMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
 #include "FilterMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
@@ -2921,6 +2922,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Echo Master";
         device.node = seqGraph.addNode (std::make_unique<EchoMasterProcessor>());
+    }
+    else if (identifier == reverbMasterPluginIdentifier)
+    {
+        device.name = "Reverb Master";
+        device.node = seqGraph.addNode (std::make_unique<ReverbMasterProcessor>());
     }
     else if (identifier == scopeMasterPluginIdentifier)
     {

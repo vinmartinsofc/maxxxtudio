@@ -242,6 +242,8 @@ target_sources(MaXXXtudio PRIVATE
     HarmonicMasterProcessor.cpp
     EchoMasterEditor.cpp
     EchoMasterProcessor.cpp
+    ReverbMasterEditor.cpp
+    ReverbMasterProcessor.cpp
     FilterMasterEditor.cpp
     FilterMasterProcessor.cpp
     ScopeMasterProcessor.cpp
@@ -435,6 +437,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/HarmonicMasterTests.cpp
         ../tests/DelayMasterTests.cpp
         ../tests/EchoMasterTests.cpp
+        ../tests/ReverbMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
         ../tests/FilterMasterTests.cpp
         ../tests/ChainMasterTests.cpp
@@ -458,6 +461,8 @@ if(ROLL_BUILD_TESTS)
         HarmonicMasterProcessor.cpp
         EchoMasterEditor.cpp
         EchoMasterProcessor.cpp
+        ReverbMasterEditor.cpp
+        ReverbMasterProcessor.cpp
         FilterMasterEditor.cpp
         FilterMasterProcessor.cpp
         ScopeMasterProcessor.cpp

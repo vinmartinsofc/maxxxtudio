@@ -298,6 +298,8 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                        "plugin:MaXXXtudio.DelayMaster"),
       echoMasterCard ("Echo Master", "Single, dual, ping-pong, and editable rhythm echoes",
                       "plugin:MaXXXtudio.EchoMaster"),
+      reverbMasterCard ("Reverb Master", "Room, plate, and hall reverberation",
+                        "plugin:MaXXXtudio.ReverbMaster"),
       scopeMasterCard ("Scope Master", "Real-time waveform display with freeze control",
                        "plugin:MaXXXtudio.ScopeMaster"),
       filterMasterCard ("Filter Master", "Four filters, spectrum display, and modulation",
@@ -428,6 +430,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddEchoMasterRequested)
             setStatus (onAddEchoMasterRequested());
     };
+    reverbMasterCard.onClick = [this]
+    {
+        if (onAddReverbMasterRequested)
+            setStatus (onAddReverbMasterRequested());
+    };
     scopeMasterCard.onClick = [this]
     {
         if (onAddScopeMasterRequested)
@@ -452,12 +459,13 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (eqMasterCard);
     addAndMakeVisible (delayMasterCard);
     addAndMakeVisible (echoMasterCard);
+    addAndMakeVisible (reverbMasterCard);
     addAndMakeVisible (scopeMasterCard);
     addAndMakeVisible (filterMasterCard);
     addAndMakeVisible (referenceCard);
     for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
                         &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
-                        &delayMasterCard, &echoMasterCard, &scopeMasterCard,
+                        &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
                         &filterMasterCard, &referenceCard })
     {
         card->addKeyListener (this);
@@ -543,6 +551,7 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     eqMasterCard.setVisible (showTools);
     delayMasterCard.setVisible (showTools);
     echoMasterCard.setVisible (showTools);
+    reverbMasterCard.setVisible (showTools);
     scopeMasterCard.setVisible (showTools);
     filterMasterCard.setVisible (showTools);
     referenceCard.setVisible (showTools);
@@ -1054,7 +1063,7 @@ void BrowserPanel::resized()
         y += 32;
         for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
                             &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
-                            &delayMasterCard, &echoMasterCard, &scopeMasterCard,
+                            &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
                             &filterMasterCard, &referenceCard })
         {
             card->setBounds (0, y, contentWidth, 68);

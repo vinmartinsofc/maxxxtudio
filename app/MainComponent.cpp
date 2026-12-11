@@ -2803,6 +2803,11 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::echoMasterPluginIdentifier);
     };
+    browser.onAddReverbMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (
+            project.selectedTrackId, AudioEngine::reverbMasterPluginIdentifier);
+    };
     browser.onAddScopeMasterRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::scopeMasterPluginIdentifier);

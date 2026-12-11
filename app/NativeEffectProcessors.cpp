@@ -4,12 +4,14 @@
 #include "ChorusMasterProcessor.h"
 #include "DelayMasterProcessor.h"
 #include "EchoMasterProcessor.h"
+#include "ReverbMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
 #include "FilterMasterProcessor.h"
 #include "MxComboBox.h"
 #include "MxAssets.h"
 #include "MxButton.h"
 #include "MxGlassDisplay.h"
+#include "MxKnob.h"
 #include "MxLavaKnobControl.h"
 #include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
@@ -213,32 +215,6 @@ float autoPanWaveform (float phase, float shape)
     const float sine = std::sin (phase);
     return std::copysign (std::pow (std::abs (sine), 1.0f - shape), sine);
 }
-
-class ParameterButton final : public juce::TextButton
-{
-public:
-    std::function<void()> onDoubleClick;
-    void mouseDoubleClick (const juce::MouseEvent& event) override
-    {
-        if (onDoubleClick != nullptr)
-            onDoubleClick();
-        else
-            juce::TextButton::mouseDoubleClick (event);
-    }
-};
-
-class ParameterComboBox final : public juce::ComboBox
-{
-public:
-    std::function<void()> onDoubleClick;
-    void mouseDoubleClick (const juce::MouseEvent& event) override
-    {
-        if (onDoubleClick != nullptr)
-            onDoubleClick();
-        else
-            juce::ComboBox::mouseDoubleClick (event);
-    }
-};
 
 juce::AudioProcessorParameter& utilityParameter (UtilityProcessor& processor,
                                                  const juce::String& parameterId)
@@ -1099,85 +1075,6 @@ void UtilityProcessor::setStateInformation (const void* data, int size)
 
 namespace
 {
-class ParameterKnob final : public juce::Component
-{
-public:
-    explicit ParameterKnob (juce::AudioProcessorParameter& parameter,
-                             int knobDiameter = nativePluginUi::kKnobStandard)
-        : diameter (knobDiameter)
-    {
-        nativePluginUi::styleParameterLabel (label);
-        nativePluginUi::styleParameterValue (value);
-        label.setFont (theme::fontOptions (11.5f));
-        addAndMakeVisible (label);
-
-        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        nativePluginUi::styleRotarySlider (slider);
-        slider.setRange (0.0, 1.0, 0.001);
-        slider.onDragStart = [this]
-        {
-            if (onGestureStarted != nullptr)
-                onGestureStarted();
-            else if (target != nullptr)
-                target->beginChangeGesture();
-        };
-        slider.onDragEnd = [this]
-        {
-            if (onGestureEnded != nullptr)
-                onGestureEnded();
-            else if (target != nullptr)
-                target->endChangeGesture();
-        };
-        slider.onValueChange = [this]
-        {
-            if (onValueChanged != nullptr)
-                onValueChanged (static_cast<float> (slider.getValue()));
-            else if (target != nullptr)
-                target->setValue (static_cast<float> (slider.getValue()));
-        };
-        addAndMakeVisible (slider);
-        addAndMakeVisible (value);
-        setParameter (parameter);
-    }
-
-    void setParameter (juce::AudioProcessorParameter& parameter)
-    {
-        target = &parameter;
-        label.setText (target->getName (48), juce::dontSendNotification);
-        slider.setName (target->getName (48));
-        slider.setDoubleClickReturnValue (true, target->getDefaultValue());
-        refresh();
-    }
-
-    void refresh()
-    {
-        if (target != nullptr)
-        {
-            slider.setValue (target->getValue(), juce::dontSendNotification);
-            value.setText (target->getText (target->getValue(), 24),
-                           juce::dontSendNotification);
-        }
-    }
-
-    std::function<void (float)> onValueChanged;
-    std::function<void()> onGestureStarted, onGestureEnded;
-
-    void resized() override
-    {
-        auto area = getLocalBounds();
-        label.setBounds (area.removeFromTop (18).reduced (4, 0));
-        value.setBounds (area.removeFromBottom (16).reduced (4, 0));
-        auto dialArea = area.reduced (6, 0);
-        const int dialDiameter = std::min ({ diameter, dialArea.getWidth(), dialArea.getHeight() });
-        slider.setBounds (dialArea.withSizeKeepingCentre (dialDiameter, dialDiameter));
-    }
-
-private:
-    juce::AudioProcessorParameter* target = nullptr;
-    juce::Label label, value;
-    ThemeKnobSlider slider;
-    int diameter;
-};
 
 class ParameterStrip final : public juce::Component
 {
@@ -1842,7 +1739,7 @@ public:
         : juce::AudioProcessorEditor (processor),
           compressor (processor),
           controls (processor),
-          shell ("COMP MASTER", "COMPRESSOR", mx::MxSizeClass::M)
+          shell ({}, {}, mx::MxSizeClass::M)
     {
         const auto skin = mx::MxSkin::current();
         controls.setSkin (skin);
@@ -1852,9 +1749,7 @@ public:
         shell.setBody (controls);
         addAndMakeVisible (shell);
 
-        setResizable (true, true);
-        getConstrainer()->setMinimumSize (520, 300);
-        getConstrainer()->setMaximumSize (760, 440);
+        setResizable (false, false);
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
         setSize (size.x, size.y);
         resized();
@@ -1891,26 +1786,66 @@ private:
     mx::MxPluginShell shell;
 };
 
-class EqMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class EqMasterControlsBody final : public juce::Component
+{
+public:
+    std::function<void()> onResize;
+
+    void resized() override
+    {
+        if (onResize)
+            onResize();
+    }
+};
+
+class EqMasterEditor final : public juce::AudioProcessorEditor,
+                             private juce::Timer
 {
 public:
     explicit EqMasterEditor (EqMasterProcessor& processor)
-        : juce::AudioProcessorEditor (processor), equalizer (processor), fft (11)
+        : juce::AudioProcessorEditor (processor), equalizer (processor), fft (11),
+          shell ({}, {}, mx::MxSizeClass::M)
     {
-        setSize (640, 452);
         setResizable (false, false);
+        const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
+        setSize (size.x, size.y);
         selectedBands[0] = true;
+
+        shell.setPresetControlsVisible (false);
+        shell.setResetControlVisible (false);
+        shell.setDisplayHeightOverride (160);
+        shell.setDisplay (&display);
+        shell.setBody (body);
+        addAndMakeVisible (shell);
+        display.setContentPainter ([this] (juce::Graphics& graphics,
+                                            juce::Rectangle<float> bounds)
+        {
+            graphBounds = bounds;
+            drawResponseGraph (graphics, bounds);
+        });
+        display.onMouseDown = [this] (const juce::MouseEvent& event)
+        {
+            handleGraphMouseDown (event);
+        };
+        display.onMouseDrag = [this] (const juce::MouseEvent& event)
+        {
+            handleGraphMouseDrag (event);
+        };
+        display.onMouseUp = [this] (const juce::MouseEvent& event)
+        {
+            handleGraphMouseUp (event);
+        };
 
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         {
-            auto& button = bandButtons[static_cast<std::size_t> (band)];
-            button.setButtonText (juce::String (band + 1));
-            nativePluginUi::styleButton (button);
-            button.setClickingTogglesState (true);
-            button.setRadioGroupId (9814);
-            button.setToggleState (band == 0, juce::dontSendNotification);
-            button.setTooltip ("Toggle this band; select its graph node to edit");
-            button.onClick = [this, band]
+            auto button = std::make_unique<mx::MxButton> (juce::String (band + 1));
+            button->setPluginStandardStyle (true);
+            button->setClickingTogglesState (true);
+            button->setRadioGroupId (9814);
+            button->setToggleState (band == 0, juce::dontSendNotification);
+            button->setTooltip ("Toggle this band; select its graph node to edit");
+            button->addMouseListener (this, false);
+            button->onClick = [this, band]
             {
                 selectedBand = band;
                 selectedBands.fill (false);
@@ -1924,36 +1859,40 @@ public:
                 }
                 refreshSelectedBand();
                 refreshBandPads();
-                repaint();
+                display.repaint();
             };
-            button.onDoubleClick = [this, band] { resetBand (band); };
-            addAndMakeVisible (button);
+            body.addAndMakeVisible (*button);
+            bandButtons[static_cast<std::size_t> (band)] = std::move (button);
         }
 
-        type.setTextWhenNothingSelected ("Filter");
+        type.getComboBox().setTextWhenNothingSelected ("Filter");
         type.addItem ("Bell", 1);
         type.addItem ("Low Shelf", 2);
         type.addItem ("High Shelf", 3);
         type.addItem ("HPF", 4);
         type.addItem ("LPF", 5);
-        type.onChange = [this] { setSelectedParameter (4, (type.getSelectedId() - 1) / 4.0f); };
+        type.getComboBox().onChange = [this]
+        {
+            setSelectedParameter (4, (type.getSelectedId() - 1) / 4.0f);
+        };
         type.onDoubleClick = [this] { resetSelectedParameter (4); };
-        addAndMakeVisible (type);
+        body.addAndMakeVisible (type);
 
-        slope.setTextWhenNothingSelected ("Slope");
+        slope.getComboBox().setTextWhenNothingSelected ("Slope");
         slope.addItem ("12 dB/oct", 1);
         slope.addItem ("24 dB/oct", 2);
         slope.addItem ("48 dB/oct", 3);
-        slope.onChange = [this] { setSelectedParameter (5, (slope.getSelectedId() - 1) * 0.5f); };
+        slope.getComboBox().onChange = [this]
+        {
+            setSelectedParameter (5, (slope.getSelectedId() - 1) * 0.5f);
+        };
         slope.onDoubleClick = [this] { resetSelectedParameter (5); };
-        nativePluginUi::styleComboBox (type);
-        nativePluginUi::styleComboBox (slope);
-        addAndMakeVisible (slope);
+        body.addAndMakeVisible (slope);
 
         channelMode.addItem ("Stereo", 1);
         channelMode.addItem ("Mid", 2);
         channelMode.addItem ("Side", 3);
-        channelMode.onChange = [this]
+        channelMode.getComboBox().onChange = [this]
         {
             auto* parameter = parameterWithId (equalizer, "mode");
             if (parameter != nullptr)
@@ -1963,12 +1902,11 @@ public:
                 parameter->endChangeGesture();
             }
         };
-        nativePluginUi::styleComboBox (channelMode);
-        addAndMakeVisible (channelMode);
+        body.addAndMakeVisible (channelMode);
 
         analyzerMode.addItem ("Analyzer: Pre", 1);
         analyzerMode.addItem ("Analyzer: Post", 2);
-        analyzerMode.onChange = [this]
+        analyzerMode.getComboBox().onChange = [this]
         {
             if (auto* parameter = parameterWithId (equalizer, "analyzer_mode"))
             {
@@ -1977,37 +1915,62 @@ public:
                 parameter->endChangeGesture();
             }
         };
-        nativePluginUi::styleComboBox (analyzerMode);
-        addAndMakeVisible (analyzerMode);
+        body.addAndMakeVisible (analyzerMode);
 
-        resetAnalyzerButton.setButtonText ("Reset");
+        resetAnalyzerButton.setActionStyle (true);
+        resetAnalyzerButton.setPluginStandardStyle (true);
         resetAnalyzerButton.setTooltip ("Reset the spectrum peak hold");
-        nativePluginUi::styleButton (resetAnalyzerButton);
         resetAnalyzerButton.onClick = [this]
         {
             equalizer.resetAnalyzer();
             analyzerPeakMagnitudes.fill (0.0f);
-            repaint();
+            display.repaint();
         };
-        addAndMakeVisible (resetAnalyzerButton);
+        body.addAndMakeVisible (resetAnalyzerButton);
+
         preset.addItem ("< Preset >", 1);
         preset.addItem ("Flat", 2);
         preset.addItem ("Smile", 3);
         preset.setSelectedId (2, juce::dontSendNotification);
-        nativePluginUi::styleComboBox (preset);
-        preset.onChange = [this] { applyPreset (preset.getSelectedId()); };
-        addAndMakeVisible (preset);
+        preset.getComboBox().onChange = [this] { applyPreset (preset.getSelectedId()); };
+        shell.addExtraAction (preset, mx::MxLayoutTokens::presetSelectorWidth);
 
         bypass.setVisible (false);
         ab.setVisible (false);
 
         for (int offset = 1; offset <= 3; ++offset)
         {
-            auto control = std::make_unique<ParameterKnob> (*selectedParameter (offset));
-            addAndMakeVisible (*control);
+            const auto index = static_cast<std::size_t> (offset - 1);
+            const auto label = offset == 1 ? "FREQ" : offset == 2 ? "GAIN" : "Q";
+            auto control = std::make_unique<mx::MxKnob> (
+                "band1_" + juce::String (offset == 1 ? "frequency"
+                                           : offset == 2 ? "gain" : "quality"),
+                label, mx::KnobSize::S);
+            control->getSlider().setRange (0.0, 1.0, 0.001);
+            control->setValueTextOverride ([this, index]
+            {
+                if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
+                    return parameter->getText (parameter->getValue(), 24);
+                return juce::String();
+            });
+            auto refreshValue = control->getSlider().onValueChange;
+            control->getSlider().onValueChange =
+                [this, index, refreshValue = std::move (refreshValue)]
+            {
+                const auto value = static_cast<float> (
+                    controls[index]->getSlider().getValue());
+                if (index == 0)
+                    setSelectedFrequenciesFromKnob (value);
+                else if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
+                    parameter->setValue (value);
+
+                if (refreshValue)
+                    refreshValue();
+            };
+            body.addAndMakeVisible (*control);
             controls.push_back (std::move (control));
         }
-        controls.front()->onGestureStarted = [this]
+        controls.front()->getSlider().onDragStart = [this]
         {
             const bool hasSelection = hasEnabledSelection();
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
@@ -2017,7 +1980,7 @@ public:
                     if (auto* frequency = bandParameter (band, 1))
                         frequency->beginChangeGesture();
         };
-        controls.front()->onGestureEnded = [this]
+        controls.front()->getSlider().onDragEnd = [this]
         {
             const bool hasSelection = hasEnabledSelection();
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
@@ -2027,79 +1990,35 @@ public:
                     if (auto* frequency = bandParameter (band, 1))
                         frequency->endChangeGesture();
         };
-        controls.front()->onValueChanged = [this] (float value)
+        for (std::size_t index = 1; index < controls.size(); ++index)
         {
-            setSelectedFrequenciesFromKnob (value);
-        };
+            controls[index]->getSlider().onDragStart = [this, index]
+            {
+                if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
+                    parameter->beginChangeGesture();
+            };
+            controls[index]->getSlider().onDragEnd = [this, index]
+            {
+                if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
+                    parameter->endChangeGesture();
+            };
+        }
+
+        body.onResize = [this] { layoutControls(); };
+        layoutControls();
         refreshSelectedBand();
         refreshBandPads();
-        resized();
         startTimerHz (30);
     }
 
     ~EqMasterEditor() override { stopTimer(); }
 
-    void paint (juce::Graphics& g) override
-    {
-        nativePluginUi::drawChassis (g, getLocalBounds());
-        nativePluginUi::drawHeader (g, { 12, 8, 200, 32 }, "EQ MASTER", "8-BAND EQUALIZER");
-        nativePluginUi::drawWell (g, graphBounds.toNearestInt());
-        drawResponseGraph (g, graphBounds.reduced (4.0f, 4.0f).withTrimmedBottom (14.0f));
-    }
-
     void resized() override
     {
-        auto area = getLocalBounds().reduced (16);
-        preset.setBounds (getWidth() - 136, 10, 120, 26);
-        area.removeFromTop (40);
-        graphBounds = area.removeFromTop (188).toFloat();
-        area.removeFromTop (8);
-        auto leftColumn = area.removeFromLeft (250);
-        area.removeFromLeft (12);
-        auto rightColumn = area;
-
-        leftColumn.removeFromTop (16);
-        auto selectors = leftColumn.removeFromTop (24);
-        constexpr int bandGap = 4;
-        const int buttonWidth = (selectors.getWidth()
-                                 - bandGap * (EqMasterProcessor::bandCount - 1))
-                              / EqMasterProcessor::bandCount;
-        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
-        {
-            const int x = selectors.getX() + band * (buttonWidth + bandGap);
-            const int width = band + 1 == EqMasterProcessor::bandCount
-                ? selectors.getRight() - x : buttonWidth;
-            bandButtons[static_cast<std::size_t> (band)].setBounds (
-                x, selectors.getY(), width, selectors.getHeight());
-        }
-        leftColumn.removeFromTop (6);
-        auto filterRow = leftColumn.removeFromTop (24);
-        type.setBounds (filterRow.removeFromLeft (122));
-        filterRow.removeFromLeft (6);
-        slope.setBounds (filterRow.removeFromLeft (122));
-        leftColumn.removeFromTop (6);
-        auto modeRow = leftColumn.removeFromTop (24);
-        channelMode.setBounds (modeRow.removeFromLeft (72));
-        modeRow.removeFromLeft (4);
-        analyzerMode.setBounds (modeRow.removeFromLeft (120));
-        modeRow.removeFromLeft (6);
-        resetAnalyzerButton.setBounds (modeRow.removeFromLeft (48));
-
-        auto knobsArea = rightColumn.withHeight (108).withY (
-            rightColumn.getY() + (rightColumn.getHeight() - 108) / 2);
-        const int knobCellWidth = knobsArea.getWidth() / 3;
-        for (std::size_t index = 0; index < controls.size(); ++index)
-        {
-            const auto cell = knobsArea.withX (knobsArea.getX()
-                + static_cast<int> (index) * knobCellWidth)
-                .withWidth (index == 2 ? knobsArea.getRight()
-                    - (knobsArea.getX() + static_cast<int> (index) * knobCellWidth)
-                    : knobCellWidth);
-            controls[index]->setBounds (cell.reduced (4, 0));
-        }
+        shell.setBounds (getLocalBounds());
     }
 
-    void mouseDown (const juce::MouseEvent& event) override
+    void handleGraphMouseDown (const juce::MouseEvent& event)
     {
         const auto graph = responseGraphBounds();
         if (! graph.contains (event.position))
@@ -2157,7 +2076,7 @@ public:
             if (selected)
                 ++selectedCount;
         if (selectedCount == 1)
-            bandButtons[static_cast<std::size_t> (selectedBand)].setToggleState (
+            bandButtons[static_cast<std::size_t> (selectedBand)]->setToggleState (
                 true, juce::dontSendNotification);
         refreshSelectedBand();
         draggingNode = true;
@@ -2181,20 +2100,20 @@ public:
         updateSelectedNodes (point, graph);
     }
 
-    void mouseDrag (const juce::MouseEvent& event) override
+    void handleGraphMouseDrag (const juce::MouseEvent& event)
     {
         const auto graph = responseGraphBounds();
         if (selectingMarquee)
         {
             marqueeTo = event.position;
             updateMarqueeSelection (graph);
-            repaint();
+            display.repaint();
         }
         else if (draggingNode)
             updateSelectedNodes (event.position, graph);
     }
 
-    void mouseUp (const juce::MouseEvent&) override
+    void handleGraphMouseUp (const juce::MouseEvent&)
     {
         if (draggingNode)
         {
@@ -2213,10 +2132,61 @@ public:
         selectingMarquee = false;
         marqueeFrom = {};
         marqueeTo = {};
-        repaint();
+        display.repaint();
     }
 
 private:
+    void mouseDoubleClick (const juce::MouseEvent& event) override
+    {
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+            if (event.eventComponent == bandButtons[static_cast<std::size_t> (band)].get())
+            {
+                resetBand (band);
+                return;
+            }
+    }
+
+    void layoutControls()
+    {
+        const auto bounds = body.getLocalBounds();
+        constexpr int buttonGap = 4;
+        constexpr int buttonHeight = 24;
+        const int buttonWidth = (bounds.getWidth()
+                                 - buttonGap * (EqMasterProcessor::bandCount - 1))
+                              / EqMasterProcessor::bandCount;
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            const int x = band * (buttonWidth + buttonGap);
+            const int width = band + 1 == EqMasterProcessor::bandCount
+                ? bounds.getRight() - x : buttonWidth;
+            bandButtons[static_cast<std::size_t> (band)]->setBounds (
+                x, 0, width, buttonHeight);
+        }
+
+        constexpr int stripHeight = 86;
+        const int stripY = bounds.getHeight() - stripHeight;
+        constexpr int comboHeight = 28;
+        constexpr int controlGap = 4;
+        int x = 0;
+        type.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 72, comboHeight);
+        x += 72 + controlGap;
+        slope.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 80, comboHeight);
+        x += 80 + controlGap;
+        channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 66, comboHeight);
+        x += 66 + controlGap;
+        analyzerMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 100, comboHeight);
+        x += 100 + controlGap;
+        resetAnalyzerButton.setBounds (
+            x, stripY + (stripHeight - comboHeight) / 2, 48, comboHeight);
+
+        constexpr int knobCellWidth = 72;
+        const int knobsX = bounds.getRight() - 3 * knobCellWidth;
+        for (std::size_t index = 0; index < controls.size(); ++index)
+            controls[index]->setBounds (
+                knobsX + static_cast<int> (index) * knobCellWidth,
+                stripY, knobCellWidth, stripHeight);
+    }
+
     juce::Rectangle<float> marqueeRectangle() const
     {
         return juce::Rectangle<float>::leftTopRightBottom (
@@ -2300,9 +2270,19 @@ private:
         for (std::size_t index = 0; index < controls.size(); ++index)
         {
             if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
-                controls[index]->setParameter (*parameter);
+            {
+                controls[index]->getSlider().setDoubleClickReturnValue (
+                    true, parameter->getDefaultValue());
+                controls[index]->getSlider().setValue (
+                    parameter->getValue(), juce::dontSendNotification);
+                controls[index]->setValueTextOverride ([this, index]
+                {
+                    if (auto* selected = selectedParameter (static_cast<int> (index) + 1))
+                        return selected->getText (selected->getValue(), 24);
+                    return juce::String();
+                });
+            }
             controls[index]->setVisible (index != 1 || filterType <= 2);
-            controls[index]->refresh();
         }
         type.setSelectedId (filterType + 1, juce::dontSendNotification);
         slope.setSelectedId (static_cast<int> (std::round (
@@ -2315,7 +2295,7 @@ private:
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         {
             const auto number = juce::String (band + 1);
-            auto& button = bandButtons[static_cast<std::size_t> (band)];
+            auto& button = *bandButtons[static_cast<std::size_t> (band)];
             const auto text = isBandEnabled (band) ? number : number + " OFF";
             if (button.getButtonText() != text)
                 button.setButtonText (text);
@@ -2345,7 +2325,7 @@ private:
                     std::log (frequency / 20.0) / std::log (1000.0)));
         }
         refreshSelectedBand();
-        repaint();
+        display.repaint();
     }
 
     int currentFilterType() const
@@ -2362,7 +2342,7 @@ private:
             parameter->setValue (value);
             parameter->endChangeGesture();
             refreshSelectedBand();
-            repaint();
+            display.repaint();
         }
     }
 
@@ -2384,7 +2364,7 @@ private:
         if (selectedBand == band)
             refreshSelectedBand();
         refreshBandPads();
-        repaint();
+        display.repaint();
     }
 
     juce::AudioProcessorParameter* bandParameter (int band, int offset) const
@@ -2430,9 +2410,8 @@ private:
             if (auto* parameter = selectedParameter (2))
                 parameter->setValue ((gain + 18.0f) / 36.0f);
         }
-        for (auto& control : controls)
-            control->refresh();
-        repaint();
+        refreshSelectedBand();
+        display.repaint();
     }
 
     void updateSelectedNodes (juce::Point<float> point, juce::Rectangle<float> graph)
@@ -2464,18 +2443,11 @@ private:
             }
         }
         refreshSelectedBand();
-        for (auto& control : controls)
-            control->refresh();
-        repaint();
+        display.repaint();
     }
 
     void drawResponseGraph (juce::Graphics& g, juce::Rectangle<float> graph)
     {
-        g.setColour (nativePluginUi::well);
-        g.fillRoundedRectangle (graph, 5.0f);
-        g.setColour (nativePluginUi::wellBorder);
-        g.drawRoundedRectangle (graph.reduced (0.5f), 5.0f, 1.0f);
-
         constexpr std::array<double, 10> frequencies {
             20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0
         };
@@ -2489,9 +2461,13 @@ private:
             const auto label = frequency >= 1000.0
                 ? juce::String (frequency / 1000.0, frequency >= 10000.0 ? 0 : 1) + "k"
                 : juce::String (static_cast<int> (frequency));
-            g.drawText (label,             juce::Rectangle<float> (x - 20.0f, graph.getBottom() - 17.0f,
-                                           40.0f, 14.0f),
-                        juce::Justification::centred);
+            auto labelBounds = juce::Rectangle<float> (
+                x - 20.0f, graph.getBottom() - 17.0f, 40.0f, 14.0f);
+            if (frequency == frequencies.front())
+                labelBounds.setX (graph.getX());
+            else if (frequency == frequencies.back())
+                labelBounds.setX (graph.getRight() - labelBounds.getWidth());
+            g.drawText (label, labelBounds, juce::Justification::centred);
         }
         for (int db = -12; db <= 12; db += 6)
         {
@@ -2562,11 +2538,11 @@ private:
             const auto centre = juce::Point<float> (
                 graphXForFrequency (graph, frequency), graphYForGain (graph, gain));
             const bool isSelected = selectedBands[static_cast<std::size_t> (band)];
-            static const std::array<juce::Colour, EqMasterProcessor::bandCount> nodeColours {
-                juce::Colour (0xfff06c6c), juce::Colour (0xfff09b5f),
-                juce::Colour (0xffe3c85b), juce::Colour (0xff8fc86b),
-                juce::Colour (0xff53c8a4), juce::Colour (0xff58b9dc),
-                juce::Colour (0xff7d8fe6), juce::Colour (0xffbd7fd4)
+            const auto& skin = display.getSkin();
+            const std::array<juce::Colour, EqMasterProcessor::bandCount> nodeColours {
+                skin.accentWarning, skin.lavaAmberToken, skin.accent,
+                skin.meterGreen, skin.meterYellow, skin.accentStart,
+                skin.accentEnd, skin.accentClip
             };
             g.setColour (nodeColours[static_cast<std::size_t> (band)]);
             g.fillEllipse (juce::Rectangle<float> (centre.x - (isSelected ? 6.0f : 4.0f),
@@ -2614,7 +2590,7 @@ private:
         selectedBands.fill (false);
         selectedBands[0] = true;
         refreshSelectedBand();
-        repaint();
+        display.repaint();
     }
 
     void timerCallback() override
@@ -2622,15 +2598,16 @@ private:
         refreshSelectedBand();
         refreshBandPads();
         if (auto* mode = parameterWithId (equalizer, "mode"))
-            channelMode.setSelectedId (static_cast<int> (std::round (mode->getValue() * 2.0f)) + 1,
-                                       juce::dontSendNotification);
+            channelMode.setSelectedId (
+                static_cast<int> (std::round (mode->getValue() * 2.0f)) + 1,
+                juce::dontSendNotification);
         if (auto* analyzer = parameterWithId (equalizer, "analyzer_mode"))
             analyzerMode.setSelectedId (static_cast<int> (std::round (analyzer->getValue())) + 1,
                                         juce::dontSendNotification);
         bypass.setVisible (false);
         ab.setVisible (false);
         updateAnalyzer();
-        repaint();
+        display.repaint();
     }
 
     void updateAnalyzer()
@@ -2719,17 +2696,18 @@ private:
     }
 
     EqMasterProcessor& equalizer;
-    std::array<ParameterButton, EqMasterProcessor::bandCount> bandButtons;
-    juce::ComboBox preset;
-    ParameterComboBox type, slope;
-    juce::ComboBox channelMode, analyzerMode;
-    juce::TextButton bypass, ab, resetAnalyzerButton;
     juce::dsp::FFT fft;
+    mx::MxGlassDisplay display;
+    EqMasterControlsBody body;
+    std::array<std::unique_ptr<mx::MxButton>, EqMasterProcessor::bandCount> bandButtons;
+    mx::MxComboBox preset, type, slope, channelMode, analyzerMode;
+    juce::TextButton bypass, ab;
+    mx::MxButton resetAnalyzerButton { "Reset" };
     std::array<float, EqMasterProcessor::analyzerBufferSize * 2> fftData {};
     std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerSamples {};
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerMagnitudes {};
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPeakMagnitudes {};
-    std::vector<std::unique_ptr<ParameterKnob>> controls;
+    std::vector<std::unique_ptr<mx::MxKnob>> controls;
     juce::Rectangle<float> graphBounds;
     int selectedBand = 0;
     bool draggingNode = false;
@@ -2738,6 +2716,7 @@ private:
     std::array<bool, EqMasterProcessor::bandCount> selectedBands {};
     std::array<float, EqMasterProcessor::bandCount> dragStartFrequency {};
     std::array<float, EqMasterProcessor::bandCount> dragStartGain {};
+    mx::MxPluginShell shell;
 };
 }
 
@@ -3274,6 +3253,8 @@ std::unique_ptr<juce::AudioProcessor> createNativeAudioEffectProcessor (
         return std::make_unique<DelayMasterProcessor>();
     if (identifier == EchoMasterProcessor::pluginIdentifier)
         return std::make_unique<EchoMasterProcessor>();
+    if (identifier == ReverbMasterProcessor::pluginIdentifier)
+        return std::make_unique<ReverbMasterProcessor>();
     if (identifier == ScopeMasterProcessor::pluginIdentifier)
         return std::make_unique<ScopeMasterProcessor>();
     if (identifier == FilterMasterProcessor::pluginIdentifier)

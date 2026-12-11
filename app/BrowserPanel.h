@@ -27,6 +27,7 @@ public:
     std::function<juce::String()> onAddEqMasterRequested;
     std::function<juce::String()> onAddDelayMasterRequested;
     std::function<juce::String()> onAddEchoMasterRequested;
+    std::function<juce::String()> onAddReverbMasterRequested;
     std::function<juce::String()> onAddScopeMasterRequested;
     std::function<juce::String()> onAddFilterMasterRequested;
     std::function<juce::String()> onOpenReferenceRequested;
@@ -103,6 +104,7 @@ private:
     NativeToolCard eqMasterCard;
     NativeToolCard delayMasterCard;
     NativeToolCard echoMasterCard;
+    NativeToolCard reverbMasterCard;
     NativeToolCard scopeMasterCard;
     NativeToolCard filterMasterCard;
     NativeToolCard referenceCard;

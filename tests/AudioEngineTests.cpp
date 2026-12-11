@@ -784,7 +784,7 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     buffer.getWritePointer (0)[0] = 1.0f;
     buffer.getWritePointer (1)[0] = 1.0f;
     juce::MidiBuffer midi;
-    pan.processBlock (buffer, midi);
+    utility.processBlock (buffer, midi);
     REQUIRE (buffer.getNumChannels() == 2);
 
     juce::XmlElement oldPanState ("NativeEffect");
