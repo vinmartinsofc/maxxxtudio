@@ -779,10 +779,6 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     CHECK (std::abs (meteredUtility.outputPeak (0) - 0.75f) < 0.000001f);
     CHECK (std::abs (meteredUtility.outputPeak (1) - 0.5f) < 0.000001f);
 
-    AutoPanProcessor pan;
-    REQUIRE (pan.getName() == "Pan Master");
-    REQUIRE (pan.getParameters().size() == 3);
-    pan.prepareToPlay (44100.0, 128);
     juce::AudioBuffer<float> buffer (2, 128);
     buffer.clear();
     buffer.getWritePointer (0)[0] = 1.0f;

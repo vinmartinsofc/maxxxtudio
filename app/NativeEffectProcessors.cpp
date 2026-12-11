@@ -1,6 +1,5 @@
 #include "NativeEffectProcessors.h"
 #include "NativePluginUi.h"
-#include "PanMasterProcessor.h"
 #include "HarmonicMasterProcessor.h"
 #include "ChorusMasterProcessor.h"
 #include "DelayMasterProcessor.h"
@@ -923,53 +922,6 @@ void UtilityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
 juce::AudioProcessorEditor* UtilityProcessor::createEditor() { return makeNativeEditor (*this); }
 
-AutoPanProcessor::AutoPanProcessor()
-    : juce::AudioProcessor (BusesProperties()
-        .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-        .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
-{
-    addParameter (new EffectParameter ("rate", "Rate", 0.5f, 0.5f,
-                                       EffectParameter::Kind::Rate));
-    addParameter (new EffectParameter ("depth", "Depth", 0.5f, 0.5f,
-                                       EffectParameter::Kind::Percent));
-    addParameter (new EffectParameter ("phase", "Phase", 0.0f, 0.0f,
-                                       EffectParameter::Kind::Degrees));
-}
-
-void AutoPanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
-{
-    if (buffer.getNumChannels() < 2)
-        return;
-    float rate = 0.05f;
-    float depth = 0.5f;
-    float offset = 0.0f;
-    for (auto* parameter : getParameters())
-        if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter))
-        {
-            if (identified->paramID == "rate")
-                rate = UtilityProcessor::rateFromNormalized (parameter->getValue());
-            else if (identified->paramID == "depth")
-                depth = parameter->getValue();
-            else if (identified->paramID == "phase")
-                offset = parameter->getValue() * juce::MathConstants<float>::twoPi;
-        }
-    const double advance = juce::MathConstants<double>::twoPi * rate / std::max (sampleRate, 1.0);
-    for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-    {
-        const float pan = std::sin (static_cast<float> (phase) + static_cast<float> (offset)) * depth;
-        buffer.applyGain (0, sample, 1, juce::jlimit (0.0f, 1.0f, 1.0f - pan * 0.5f));
-        buffer.applyGain (1, sample, 1, juce::jlimit (0.0f, 1.0f, 1.0f + pan * 0.5f));
-        phase += advance;
-        if (phase > juce::MathConstants<double>::twoPi)
-            phase -= juce::MathConstants<double>::twoPi;
-    }
-}
-
-juce::AudioProcessorEditor* AutoPanProcessor::createEditor()
-{
-    return new juce::GenericAudioProcessorEditor (*this);
-}
-
 namespace
 {
 void storeNativeParameterState (juce::AudioProcessor& processor, juce::MemoryBlock& destination)
@@ -1141,16 +1093,6 @@ void UtilityProcessor::getStateInformation (juce::MemoryBlock& destination)
 }
 
 void UtilityProcessor::setStateInformation (const void* data, int size)
-{
-    restoreNativeParameterState (*this, data, size);
-}
-
-void AutoPanProcessor::getStateInformation (juce::MemoryBlock& destination)
-{
-    storeNativeParameterState (*this, destination);
-}
-
-void AutoPanProcessor::setStateInformation (const void* data, int size)
 {
     restoreNativeParameterState (*this, data, size);
 }
@@ -3318,8 +3260,6 @@ std::unique_ptr<juce::AudioProcessor> createNativeAudioEffectProcessor (
 {
     if (identifier == UtilityProcessor::pluginIdentifier)
         return std::make_unique<UtilityProcessor>();
-    if (identifier == PanMasterProcessor::pluginIdentifier)
-        return std::make_unique<PanMasterProcessor>();
     if (identifier == HarmonicMasterProcessor::pluginIdentifier)
         return std::make_unique<HarmonicMasterProcessor>();
     if (identifier == CompMasterProcessor::pluginIdentifier)

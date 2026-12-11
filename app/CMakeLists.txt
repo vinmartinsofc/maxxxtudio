@@ -63,7 +63,6 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/pan_master_wood.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver 2.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite.jpg"
@@ -239,8 +238,6 @@ target_sources(MaXXXtudio PRIVATE
     ChorusMasterEditor.cpp
     DelayMasterEditor.cpp
     DelayMasterProcessor.cpp
-    PanMasterEditor.cpp
-    PanMasterProcessor.cpp
     HarmonicMasterEditor.cpp
     HarmonicMasterProcessor.cpp
     EchoMasterEditor.cpp
@@ -435,7 +432,6 @@ if(ROLL_BUILD_TESTS)
 
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
-        ../tests/PanMasterTests.cpp
         ../tests/HarmonicMasterTests.cpp
         ../tests/DelayMasterTests.cpp
         ../tests/EchoMasterTests.cpp
@@ -458,8 +454,6 @@ if(ROLL_BUILD_TESTS)
         ChorusMasterEditor.cpp
         DelayMasterEditor.cpp
         DelayMasterProcessor.cpp
-        PanMasterEditor.cpp
-        PanMasterProcessor.cpp
         HarmonicMasterEditor.cpp
         HarmonicMasterProcessor.cpp
         EchoMasterEditor.cpp

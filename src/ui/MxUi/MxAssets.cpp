@@ -25,7 +25,6 @@ const char* resourceName (mx::Asset asset)
         case mx::Asset::ledOffDark:  return "led_off_dark_png";
         case mx::Asset::ledOnDark:   return "led_on_dark_png";
         case mx::Asset::panelDark:   return "panel_dark_2_jpg";
-        case mx::Asset::panMasterWood: return "pan_master_wood_jpg";
         case mx::Asset::panelSilver: return "panel_silver_jpg";
         case mx::Asset::panelSilverSoft: return "panel_silver_2_jpg";
         case mx::Asset::sectionGraphite: return "section_graphite_jpg";

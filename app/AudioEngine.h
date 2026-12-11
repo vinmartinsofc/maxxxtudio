@@ -335,8 +335,6 @@ public:
     static constexpr int masterTrackId = 0;
     static constexpr const char* drumRackPluginIdentifier = "MaXXXtudio.DrumRack";
     static constexpr const char* utilityPluginIdentifier = "MaXXXtudio.Utility";
-    static constexpr const char* autoPanPluginIdentifier = "MaXXXtudio.AutoPan";
-    static constexpr const char* panMasterPluginIdentifier = "MaXXXtudio.PanMaster";
     static constexpr const char* harmonicMasterPluginIdentifier = "MaXXXtudio.HarmonicMaster";
     static constexpr const char* compMasterPluginIdentifier = "MaXXXtudio.CompMaster";
     static constexpr const char* chainMasterPluginIdentifier = "MaXXXtudio.ChainMaster";
@@ -349,7 +347,6 @@ public:
     static bool isNativeEffectIdentifier (const juce::String& identifier)
     {
         return identifier == utilityPluginIdentifier
-            || identifier == panMasterPluginIdentifier
             || identifier == harmonicMasterPluginIdentifier
             || identifier == compMasterPluginIdentifier
             || identifier == chainMasterPluginIdentifier

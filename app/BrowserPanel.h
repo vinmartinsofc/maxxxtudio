@@ -20,7 +20,6 @@ public:
     std::function<void (const juce::PluginDescription&)> onLoadRequested;
     std::function<juce::String()> onAddDrumRackRequested;
     std::function<juce::String()> onAddUtilityRequested;
-    std::function<juce::String()> onAddPanMasterRequested;
     std::function<juce::String()> onAddHarmonicMasterRequested;
     std::function<juce::String()> onAddCompMasterRequested;
     std::function<juce::String()> onAddChainMasterRequested;
@@ -97,7 +96,6 @@ private:
     juce::TextButton maXXXtudioTab { "MaXXXtudio" };
     NativeToolCard drumRackCard;
     NativeToolCard utilityCard;
-    NativeToolCard panMasterCard;
     NativeToolCard harmonicMasterCard;
     NativeToolCard compMasterCard;
     NativeToolCard chainMasterCard;

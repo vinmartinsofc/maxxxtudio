@@ -2201,8 +2201,7 @@ MainComponent::MainComponent (
             return false;
         if (sourceDevice->pluginIdentifier == DrumRackProcessor::pluginIdentifier)
             return targetTrack != nullptr && targetTrack->type == roll::TrackType::Midi;
-        if (AudioEngine::isNativeEffectIdentifier (sourceDevice->pluginIdentifier)
-            || sourceDevice->pluginIdentifier == AudioEngine::autoPanPluginIdentifier)
+        if (AudioEngine::isNativeEffectIdentifier (sourceDevice->pluginIdentifier))
             return true;
 
         const auto description = scanner.list().getTypeForIdentifierString (
@@ -2774,10 +2773,6 @@ MainComponent::MainComponent (
     {
         return addNativeEffectToTrack (project.selectedTrackId);
     };
-    browser.onAddPanMasterRequested = [this]
-    {
-        return addNativeEffectToTrack (project.selectedTrackId, AudioEngine::panMasterPluginIdentifier);
-    };
     browser.onAddHarmonicMasterRequested = [this]
     {
         return addNativeEffectToTrack (
@@ -2986,9 +2981,6 @@ void MainComponent::restoreNextPluginHistoryState()
             nativeDeviceId = engine.addDrumRack (state.trackId);
         else if (AudioEngine::isNativeEffectIdentifier (state.identifier))
             nativeDeviceId = engine.addNativeEffect (state.trackId, state.identifier);
-        else if (state.identifier == AudioEngine::autoPanPluginIdentifier)
-            nativeDeviceId = engine.addUtility (state.trackId);
-
         if (nativeDeviceId > 0)
         {
             if (! engine.restorePluginState (state.trackId, nativeDeviceId, state.state))
@@ -3157,8 +3149,7 @@ void MainComponent::transferDeviceToTrack (int sourceTrackId, int sourceDeviceId
             return;
         }
     }
-    else if (! AudioEngine::isNativeEffectIdentifier (sourceDevice->pluginIdentifier)
-             && sourceDevice->pluginIdentifier != AudioEngine::autoPanPluginIdentifier)
+    else if (! AudioEngine::isNativeEffectIdentifier (sourceDevice->pluginIdentifier))
     {
         const auto description = scanner.list().getTypeForIdentifierString (
             sourceDevice->pluginIdentifier);
@@ -3265,14 +3256,6 @@ void MainComponent::transferDeviceToTrack (int sourceTrackId, int sourceDeviceId
                                                      insertionIndex, true));
         return;
     }
-    if (plugin.identifier == AudioEngine::autoPanPluginIdentifier)
-    {
-        const int deviceId = engine.addNativeEffect (
-            targetTrackId, AudioEngine::utilityPluginIdentifier, insertionIndex, true);
-        finishTransfer ({}, deviceId);
-        return;
-    }
-
     const auto description = scanner.list().getTypeForIdentifierString (plugin.identifier);
     if (description == nullptr)
     {
@@ -3351,8 +3334,7 @@ void MainComponent::pasteDevicesToTrack (int trackId)
         {
             if (state.identifier == DrumRackProcessor::pluginIdentifier)
                 return true;
-            if (AudioEngine::isNativeEffectIdentifier (state.identifier)
-                || state.identifier == AudioEngine::autoPanPluginIdentifier)
+            if (AudioEngine::isNativeEffectIdentifier (state.identifier))
                 return false;
             const auto description = scanner.list().getTypeForIdentifierString (state.identifier);
             return description != nullptr && description->isInstrument;
@@ -3394,11 +3376,6 @@ void MainComponent::pasteNextDevice()
         else if (AudioEngine::isNativeEffectIdentifier (state.identifier))
         {
             deviceId = engine.addNativeEffect (operation->targetTrackId, state.identifier, -1, true);
-        }
-        else if (state.identifier == AudioEngine::autoPanPluginIdentifier)
-        {
-            deviceId = engine.addNativeEffect (
-                operation->targetTrackId, AudioEngine::utilityPluginIdentifier, -1, true);
         }
         else
         {
@@ -5173,7 +5150,7 @@ void MainComponent::requestMidiLearn (int trackId, MidiMappingTarget target)
                            : target == MidiMappingTarget::TrackMute ? "Mute"
                            : target == MidiMappingTarget::TrackSolo ? "Solo"
                            : target == MidiMappingTarget::MasterVolume ? "Volume Master"
-                           : "Pan Master";
+                                              : "Track Pan";
     setProjectStatus (juce::String ("MIDI Learn: move a control to ") + controlName
                       + " (CC; Mute/Solo also accept notes; Esc cancels).");
 }
@@ -6736,23 +6713,6 @@ void MainComponent::restoreNextProjectPlugin()
             advanceProjectLoadTask();
             continue;
         }
-        if (plugin.identifier == AudioEngine::autoPanPluginIdentifier)
-        {
-            const int deviceId = engine.addUtility (plugin.trackId);
-            if (deviceId <= 0)
-                ++missingProjectPlugins;
-            else
-            {
-                if (! engine.restorePluginState (plugin.trackId, deviceId, plugin.state))
-                    ++missingProjectPlugins;
-                engine.setDeviceBypassed (plugin.trackId, deviceId, plugin.bypassed);
-                loadedProjectPlugins.emplace_back (plugin, deviceId);
-                refreshDeviceView();
-            }
-            ++projectLoadWorkDone;
-            advanceProjectLoadTask();
-            continue;
-        }
         if (plugin.identifier == AudioEngine::drumRackPluginIdentifier)
         {
             const int deviceId = engine.addDrumRack (plugin.trackId);
@@ -7530,25 +7490,6 @@ void MainComponent::duplicateSelectedTrack (int trackId)
             copyNextPlugin (copyNextPlugin, index + 1);
             return;
         }
-        if (state.identifier == AudioEngine::autoPanPluginIdentifier)
-        {
-            const int deviceId = engine.addUtility (operation->targetTrackId);
-            if (deviceId <= 0)
-                ++operation->failures;
-            else
-            {
-                if (! engine.restorePluginState (operation->targetTrackId, deviceId, state.state))
-                    ++operation->failures;
-                engine.setDeviceBypassed (operation->targetTrackId, deviceId, state.bypassed);
-                if (state.groupId > 0)
-                    operation->groups[state.groupId].push_back (deviceId);
-            }
-            ++operation->completed;
-            operation->task->setProgress (static_cast<double> (operation->completed)
-                                            / operation->plugins.size());
-            copyNextPlugin (copyNextPlugin, index + 1);
-            return;
-        }
         auto description = scanner.list().getTypeForIdentifierString (state.identifier);
         if (description == nullptr)
         {
@@ -7598,7 +7539,6 @@ juce::String MainComponent::addNativeEffectToTrack (
 
     const juce::String effectName = identifier == AudioEngine::harmonicMasterPluginIdentifier
         ? "Harmonic Master"
-        : identifier == AudioEngine::panMasterPluginIdentifier ? "Pan Master"
         : identifier == AudioEngine::compMasterPluginIdentifier ? "Comp Master"
         : identifier == AudioEngine::chainMasterPluginIdentifier ? "Chain Master"
         : identifier == AudioEngine::chorusMasterPluginIdentifier ? "Chorus Master"

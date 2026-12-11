@@ -1100,20 +1100,10 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
             value *= 6.0 / 7.0;
         return value;
     };
-    std::set<int> legacyUtilityTracks, legacyAutoPanTracks, legacyRateTracks;
+    std::set<int> legacyUtilityTracks, legacyRateTracks;
     std::map<int, int> legacyGainTracks;
     for (auto& plugin : loaded.plugins)
     {
-        if (plugin.identifier == AutoPanProcessor::pluginIdentifier)
-        {
-            legacyAutoPanTracks.insert (plugin.trackId);
-            std::unique_ptr<juce::XmlElement> stateXml;
-            if (plugin.state.getSize() > 0)
-                stateXml = juce::XmlDocument::parse (xmlStringFromBlock (plugin.state));
-            if (stateXml == nullptr || stateXml->getIntAttribute ("rateRangeVersion", 0) < 1)
-                legacyRateTracks.insert (plugin.trackId);
-            continue;
-        }
         if (plugin.identifier != UtilityProcessor::pluginIdentifier)
             continue;
 
@@ -1172,29 +1162,6 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
             if (target.type != roll::AutomationParameterType::PluginParameter)
                 continue;
 
-            if (legacyAutoPanTracks.contains (track.id)
-                && target.pluginIdentifier == AutoPanProcessor::pluginIdentifier)
-            {
-                target.pluginIdentifier = UtilityProcessor::pluginIdentifier;
-                if (target.parameterId == "rate")
-                {
-                    target.parameterId = "pan_rate";
-                    target.parameterName = "Rate";
-                    target.parameterIndex = 7;
-                }
-                else if (target.parameterId == "depth")
-                {
-                    target.parameterId = "pan_amount";
-                    target.parameterName = "Amount";
-                    target.parameterIndex = 6;
-                }
-                else if (target.parameterId == "phase")
-                {
-                    target.parameterId = "pan_phase";
-                    target.parameterName = "Phase";
-                    target.parameterIndex = 8;
-                }
-            }
 
             if (legacyUtilityTracks.contains (track.id)
                 && target.pluginIdentifier == UtilityProcessor::pluginIdentifier)

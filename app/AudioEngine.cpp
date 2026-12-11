@@ -3,7 +3,6 @@
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
 #include "ChorusMasterProcessor.h"
-#include "PanMasterProcessor.h"
 #include "HarmonicMasterProcessor.h"
 #include "DelayMasterProcessor.h"
 #include "EchoMasterProcessor.h"
@@ -2887,11 +2886,6 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Volume Master";
         device.node = seqGraph.addNode (std::make_unique<UtilityProcessor>());
-    }
-    else if (identifier == panMasterPluginIdentifier)
-    {
-        device.name = "Pan Master";
-        device.node = seqGraph.addNode (std::make_unique<PanMasterProcessor>());
     }
     else if (identifier == harmonicMasterPluginIdentifier)
     {
