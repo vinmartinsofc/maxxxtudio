@@ -292,6 +292,7 @@ private:
     bool createFadesOnClipEdges = false;
     bool audioClipEditorOpen = false;
     bool pianoRollVisible = true;
+    bool rightMonitorPanelVisible = true;
     bool suppressSongStartOnce = false;
     bool pendingArrangementSeek = false;
     bool transportPaused = false;
@@ -318,6 +319,7 @@ private:
     int browserWidth = 350;
     int monitorPanelWidth = 260;
     juce::Rectangle<int> browserSplitterRect;
+    IconActionButton rightMonitorPanelToggle { icons::IconId::ChevronRight, "Hide right panel" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

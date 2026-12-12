@@ -13,7 +13,8 @@ public:
     {
         Value,
         Primary,
-        Secondary
+        Secondary,
+        Warning
     };
 
     explicit MxValueField (const juce::String& text = {});

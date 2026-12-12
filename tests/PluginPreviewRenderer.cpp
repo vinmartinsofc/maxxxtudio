@@ -1,6 +1,7 @@
 #include "NativeEffectProcessors.h"
 #include "ChorusMasterProcessor.h"
 #include "HarmonicMasterProcessor.h"
+#include "MeterMasterProcessor.h"
 #include "ReverbMasterProcessor.h"
 #include "MxButton.h"
 #include "MxComboBox.h"
@@ -133,6 +134,32 @@ void feedEqualizer (EqMasterProcessor& processor)
     });
 }
 
+void feedMeterMaster (MeterMasterProcessor& processor, float leftAmplitude,
+                      float rightAmplitude)
+{
+    processor.setRateAndBufferSizeDetails (previewSampleRate, 256);
+    processor.prepareToPlay (previewSampleRate, 256);
+    double phase = 0.0;
+    constexpr int blockCount = 600;
+    constexpr int blockSize = 256;
+    const auto phaseIncrement = 2.0 * juce::MathConstants<double>::pi
+                              * 1000.0 / previewSampleRate;
+    feed (processor, blockCount, blockSize,
+          [&phase, phaseIncrement, leftAmplitude, rightAmplitude]
+          (juce::AudioBuffer<float>& block, int)
+    {
+        for (int sample = 0; sample < block.getNumSamples(); ++sample)
+        {
+            const auto value = static_cast<float> (std::sin (phase));
+            phase += phaseIncrement;
+            if (phase >= 2.0 * juce::MathConstants<double>::pi)
+                phase -= 2.0 * juce::MathConstants<double>::pi;
+            block.setSample (0, sample, value * leftAmplitude);
+            block.setSample (1, sample, value * rightAmplitude);
+        }
+    });
+}
+
 juce::Component* findNamed (juce::Component& root, const juce::String& name)
 {
     if (root.getName() == name)
@@ -207,6 +234,39 @@ int main (int argc, char* argv[])
         ? juce::File (argv[1])
         : juce::File::getCurrentWorkingDirectory()
               .getChildFile ("docs").getChildFile ("previews");
+
+    if (previewStage == "--meter-master-previews")
+    {
+        struct MeterPreview
+        {
+            const char* filename;
+            float leftAmplitude;
+            float rightAmplitude;
+        };
+        constexpr std::array<MeterPreview, 4> previews {{
+            { "meter_master_stereo_sine.png", 0.5f, 0.5f },
+            { "meter_master_left_only.png", 0.5f, 0.0f },
+            { "meter_master_inverted_right.png", 0.5f, -0.5f },
+            { "meter_master_over.png", 1.5f, 1.5f }
+        }};
+
+        for (const auto& specification : previews)
+        {
+            MeterMasterProcessor meter;
+            feedMeterMaster (meter, specification.leftAmplitude,
+                             specification.rightAmplitude);
+            const auto preview = outputDirectory.getChildFile (specification.filename);
+            if (! capture (std::unique_ptr<juce::AudioProcessorEditor> (
+                               meter.createEditor()), preview))
+            {
+                std::cerr << "Failed to write Meter Master preview: "
+                          << specification.filename << '\n';
+                return 1;
+            }
+            std::cout << preview.getFullPathName() << '\n';
+        }
+        return 0;
+    }
 
     if (previewStage == "--stage5-previews")
     {

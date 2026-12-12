@@ -65,6 +65,8 @@ private:
     void navigateHistory (int direction);
     void updateHistoryButtons();
     void moveSelectedItemsToDirectory (const juce::File&);
+    void startRename (const juce::File&);
+    void renameFile (const juce::File&, const juce::String&);
     void moveItemToTrash (const juce::File&);
     void createFolderInDirectory (const juce::File&);
     void previewFile (const juce::File&);

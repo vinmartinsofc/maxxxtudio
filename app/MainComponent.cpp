@@ -1595,6 +1595,17 @@ MainComponent::MainComponent (
     addAndMakeVisible (audioBrowser);
     audioBrowser.setVisible (false);
     addAndMakeVisible (arrangement);
+    addAndMakeVisible (rightMonitorPanelToggle);
+    rightMonitorPanelToggle.setMouseClickGrabsKeyboardFocus (false);
+    rightMonitorPanelToggle.onClick = [this]
+    {
+        rightMonitorPanelVisible = ! rightMonitorPanelVisible;
+        rightMonitorPanelToggle.setIcon (rightMonitorPanelVisible
+            ? icons::IconId::ChevronRight : icons::IconId::ChevronLeft);
+        rightMonitorPanelToggle.setTooltip (rightMonitorPanelVisible
+            ? "Hide right panel" : "Show right panel");
+        resized();
+    };
     if (auto* masterControl = arrangement.masterControlComponent())
         addAndMakeVisible (masterControl);
     locatorAutomationPanel = std::make_unique<LocatorAutomationPanel> (arrangement);
@@ -2817,6 +2828,11 @@ MainComponent::MainComponent (
         return addNativeEffectToTrack (
             project.selectedTrackId, AudioEngine::filterMasterPluginIdentifier);
     };
+    browser.onAddMeterMasterRequested = [this]
+    {
+        return addNativeEffectToTrack (
+            project.selectedTrackId, AudioEngine::meterMasterPluginIdentifier);
+    };
     scanner.onStarted = [this]
     {
         scanningPlugins = true;
@@ -3724,21 +3740,34 @@ void MainComponent::resized()
     auto workspace = area.reduced (8);
     auto fullLowerWorkspace = workspace;
     monitorPanelWidth = std::clamp (workspace.getWidth() / 5, 220, 280);
-    auto monitorArea = workspace.removeFromRight (monitorPanelWidth);
-    workspace.removeFromRight (8);
+    auto monitorArea = rightMonitorPanelVisible
+        ? workspace.removeFromRight (monitorPanelWidth)
+        : juce::Rectangle<int>();
+    if (rightMonitorPanelVisible)
+        workspace.removeFromRight (8);
 
     int masterHeight = 0;
     if (auto* masterControl = arrangement.masterControlComponent())
     {
-        masterControl->setVisible (true);
-        masterHeight = project.masterTrack != nullptr && project.masterTrack->collapsed ? 30 : 184;
-        masterControl->setBounds (monitorArea.removeFromTop (masterHeight));
+        masterControl->setVisible (rightMonitorPanelVisible);
+        masterHeight = rightMonitorPanelVisible
+            ? (project.masterTrack != nullptr && project.masterTrack->collapsed ? 30 : 184)
+            : 0;
+        masterControl->setBounds (rightMonitorPanelVisible
+            ? monitorArea.removeFromTop (masterHeight) : juce::Rectangle<int>());
     }
-    monitorArea.removeFromTop (8);
+    if (rightMonitorPanelVisible)
+        monitorArea.removeFromTop (8);
     const int locatorHeight = std::min (locatorAutomationPanel->preferredHeight(),
                                         monitorArea.getHeight());
-    locatorAutomationPanel->setBounds (monitorArea.removeFromTop (
-        std::min (locatorHeight, monitorArea.getHeight())));
+    locatorAutomationPanel->setVisible (rightMonitorPanelVisible);
+    locatorAutomationPanel->setBounds (rightMonitorPanelVisible
+        ? monitorArea.removeFromTop (std::min (locatorHeight, monitorArea.getHeight()))
+        : juce::Rectangle<int>());
+    rightMonitorPanelToggle.setBounds (
+        workspace.getRight() - 30,
+        arrangement.getY() + ArrangementView::overviewHeight + 4,
+        26, 26);
 
     rightTop = workspace.getY();
     rightHeight = std::max (1, workspace.getHeight());
@@ -3754,7 +3783,8 @@ void MainComponent::resized()
             : std::clamp (static_cast<int> (workspace.getHeight() * arrangementRatio),
                           130, maxArrangementHeight))
         : workspace.getHeight();
-    const int rightStackHeight = masterHeight + 8 + locatorHeight;
+    const int rightStackHeight = rightMonitorPanelVisible
+        ? masterHeight + 8 + locatorHeight : 130;
     minimumArrangementHeight = std::min (rightStackHeight, maxArrangementHeight);
     const int arrH = needsLowerPane
         ? std::max (preferredArrangementHeight,
@@ -7557,7 +7587,8 @@ juce::String MainComponent::addNativeEffectToTrack (
         : identifier == AudioEngine::eqMasterPluginIdentifier ? "EQ Master"
         : identifier == AudioEngine::delayMasterPluginIdentifier ? "Delay Master"
         : identifier == AudioEngine::scopeMasterPluginIdentifier ? "Scope Master"
-        : identifier == AudioEngine::filterMasterPluginIdentifier ? "Filter Master" : "Volume Master";
+        : identifier == AudioEngine::filterMasterPluginIdentifier ? "Filter Master"
+        : identifier == AudioEngine::meterMasterPluginIdentifier ? "Meter Master" : "Volume Master";
     const auto existing = engine.devices (trackId);
     if (std::any_of (existing.begin(), existing.end(), [&identifier] (const DeviceInfo& device)
         {

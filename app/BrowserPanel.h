@@ -30,6 +30,7 @@ public:
     std::function<juce::String()> onAddReverbMasterRequested;
     std::function<juce::String()> onAddScopeMasterRequested;
     std::function<juce::String()> onAddFilterMasterRequested;
+    std::function<juce::String()> onAddMeterMasterRequested;
     std::function<juce::String()> onOpenReferenceRequested;
 
     void setStatus (const juce::String& text) { status.setText (text, juce::dontSendNotification); }
@@ -107,6 +108,7 @@ private:
     NativeToolCard reverbMasterCard;
     NativeToolCard scopeMasterCard;
     NativeToolCard filterMasterCard;
+    NativeToolCard meterMasterCard;
     NativeToolCard referenceCard;
     juce::Label maXXXtudioDescription { {}, "MaXXXtudio Tools" };
     juce::TextButton allButton { "All" }, instrumentsButton { "Instruments" },

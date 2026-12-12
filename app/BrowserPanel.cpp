@@ -304,6 +304,8 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
                        "plugin:MaXXXtudio.ScopeMaster"),
       filterMasterCard ("Filter Master", "Four filters, spectrum display, and modulation",
                         "plugin:MaXXXtudio.FilterMaster"),
+      meterMasterCard ("Meter Master", "Peak, RMS, dynamic range, balance, and correlation",
+                       "plugin:MaXXXtudio.MeterMaster"),
       referenceCard ("Reference Master",
                      "Reference deck: BPM, key, waveform, and spectrum",
                      "tool:reference-master")
@@ -445,6 +447,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddFilterMasterRequested)
             setStatus (onAddFilterMasterRequested());
     };
+    meterMasterCard.onClick = [this]
+    {
+        if (onAddMeterMasterRequested)
+            setStatus (onAddMeterMasterRequested());
+    };
     referenceCard.onClick = [this]
     {
         if (onOpenReferenceRequested)
@@ -462,11 +469,12 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (reverbMasterCard);
     addAndMakeVisible (scopeMasterCard);
     addAndMakeVisible (filterMasterCard);
+    addAndMakeVisible (meterMasterCard);
     addAndMakeVisible (referenceCard);
     for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
                         &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                         &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
-                        &filterMasterCard, &referenceCard })
+                        &filterMasterCard, &meterMasterCard, &referenceCard })
     {
         card->addKeyListener (this);
         toolsContent.addAndMakeVisible (*card);
@@ -554,6 +562,7 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     reverbMasterCard.setVisible (showTools);
     scopeMasterCard.setVisible (showTools);
     filterMasterCard.setVisible (showTools);
+    meterMasterCard.setVisible (showTools);
     referenceCard.setVisible (showTools);
     resized();
     if (showTools)
@@ -1064,7 +1073,7 @@ void BrowserPanel::resized()
         for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
                             &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                             &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
-                            &filterMasterCard, &referenceCard })
+                            &filterMasterCard, &meterMasterCard, &referenceCard })
         {
             card->setBounds (0, y, contentWidth, 68);
             y += 74;

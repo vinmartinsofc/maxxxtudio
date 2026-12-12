@@ -114,11 +114,9 @@ void MxValueField::updateColours()
     setColour (juce::Label::outlineColourId,
         transparentBackground || accentBackground
             ? juce::Colours::transparentBlack : skin.panelBorder);
-    const auto textColour = textRole == TextRole::Primary
-        ? skin.textPrimary
-        : textRole == TextRole::Secondary
-            ? skin.textSecondary
-            : skin.textPrimary;
+    const auto textColour = textRole == TextRole::Warning
+        ? skin.meterRed
+        : textRole == TextRole::Secondary ? skin.textSecondary : skin.textPrimary;
     setColour (juce::Label::textColourId, textColour);
     repaint();
 }

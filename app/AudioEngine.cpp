@@ -9,6 +9,7 @@
 #include "ReverbMasterProcessor.h"
 #include "ScopeMasterProcessor.h"
 #include "FilterMasterProcessor.h"
+#include "MeterMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <chrono>
@@ -2937,6 +2938,11 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     {
         device.name = "Filter Master";
         device.node = seqGraph.addNode (std::make_unique<FilterMasterProcessor>());
+    }
+    else if (identifier == meterMasterPluginIdentifier)
+    {
+        device.name = "Meter Master";
+        device.node = seqGraph.addNode (std::make_unique<MeterMasterProcessor>());
     }
     else
     {

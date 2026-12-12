@@ -216,6 +216,15 @@ bool AudioFileBrowser::FileTreeView::keyPressed (const juce::KeyPress& key)
         return true;
     }
     auto* selectedItem = dynamic_cast<FileTreeItem*> (getSelectedItem (0));
+    if (! ctrl && ! key.getModifiers().isShiftDown() && ! key.getModifiers().isAltDown()
+        && key.isKeyCode (juce::KeyPress::F2Key)
+        && selectedItem != nullptr && selectedItem->isFileEntry()
+        && selectedItem->getFile().exists())
+    {
+        owner.startRename (selectedItem->getFile());
+        return true;
+    }
+
     if ((key.isKeyCode (juce::KeyPress::deleteKey) || key.isKeyCode (juce::KeyPress::backspaceKey))
         && selectedItem != nullptr && selectedItem->isFileEntry()
         && selectedItem->getFile().exists())
@@ -390,6 +399,138 @@ void AudioFileBrowser::moveSelectedItemsToDirectory (const juce::File& destinati
     if (! failedNames.isEmpty())
         message << ". Failed to move: " << failedNames.joinIntoString (", ");
     setStatus (message);
+}
+
+void AudioFileBrowser::startRename (const juce::File& file)
+{
+    if (! file.exists())
+    {
+        setStatus ("The file or folder no longer exists.");
+        return;
+    }
+    if (file.isDirectory() && file.getParentDirectory() == file)
+    {
+        setStatus ("A drive root cannot be renamed.");
+        return;
+    }
+    if (canDeleteFile && ! canDeleteFile (file))
+    {
+        setStatus ("This file or folder is currently used in the Arrangement and cannot be renamed.");
+        return;
+    }
+
+    const auto extension = file.isDirectory() ? juce::String() : file.getFileExtension();
+    const auto initialName = file.isDirectory()
+        ? file.getFileName() : file.getFileNameWithoutExtension();
+    const auto message = extension.isNotEmpty()
+        ? "Enter a new name. The " + extension + " extension will be kept."
+        : "Enter a new name:";
+    juce::Component::SafePointer<AudioFileBrowser> safeThis (this);
+    AppModalDialog::showInput (
+        *this, "Rename File or Folder", message, initialName, "Name",
+        { { "Rename", 1, AppModalDialog::ButtonStyle::Primary },
+          { "Cancel", 0, AppModalDialog::ButtonStyle::Tertiary } },
+        [safeThis, file] (int result, juce::String name)
+        {
+            if (safeThis != nullptr && result == 1)
+                safeThis->renameFile (file, name);
+        });
+}
+
+void AudioFileBrowser::renameFile (const juce::File& file, const juce::String& input)
+{
+    const auto name = input.trim();
+    if (! file.exists())
+    {
+        setStatus ("The file or folder no longer exists.");
+        return;
+    }
+    if (name.isEmpty() || name == "." || name == ".."
+        || name.containsChar ('/') || name.containsChar ('\\'))
+    {
+        setStatus ("Enter a valid file or folder name.");
+        return;
+    }
+    if (file.isDirectory() && file.getParentDirectory() == file)
+    {
+        setStatus ("A drive root cannot be renamed.");
+        return;
+    }
+    if (canDeleteFile && ! canDeleteFile (file))
+    {
+        setStatus ("This file or folder is currently used in the Arrangement and cannot be renamed.");
+        return;
+    }
+
+    const auto extension = file.isDirectory() ? juce::String() : file.getFileExtension();
+    const auto newName = name + extension;
+    if (juce::File::createLegalFileName (newName) != newName)
+    {
+        setStatus ("Enter a valid file or folder name.");
+        return;
+    }
+
+    const auto target = file.getParentDirectory().getChildFile (newName);
+    if (target == file)
+    {
+        setStatus ("The name has not changed.");
+        return;
+    }
+    if (target.exists())
+    {
+        setStatus ("A file or folder with that name already exists.");
+        return;
+    }
+
+    const bool isDirectory = file.isDirectory();
+    const auto updatePath = [&file, &target, isDirectory] (const juce::File& path)
+    {
+        if (path == file)
+            return target;
+        if (isDirectory && path.isAChildOf (file))
+            return target.getChildFile (path.getRelativePathFrom (file));
+        return path;
+    };
+
+    const bool selectedFileIsAffected = selectedFile == file
+        || (isDirectory && selectedFile.existsAsFile() && selectedFile.isAChildOf (file));
+    if (selectedFileIsAffected)
+        stopPreview();
+
+    std::error_code renameError;
+    std::filesystem::rename (
+        std::filesystem::path (file.getFullPathName().toWideCharPointer()),
+        std::filesystem::path (target.getFullPathName().toWideCharPointer()), renameError);
+    if (renameError)
+    {
+        setStatus ("Failed to rename: " + renameError.message());
+        return;
+    }
+
+    for (auto& favorite : favorites)
+        favorite.file = updatePath (favorite.file);
+
+    const auto updateExpandedPaths = [&updatePath] (std::set<juce::String>& paths)
+    {
+        std::set<juce::String> updated;
+        for (const auto& path : paths)
+            updated.insert (updatePath (juce::File (path)).getFullPathName());
+        paths = std::move (updated);
+    };
+    updateExpandedPaths (expandedFilesystemItems);
+    updateExpandedPaths (expandedFavoriteItems);
+    searchDirectory = updatePath (searchDirectory);
+    selectedFile = updatePath (selectedFile);
+    for (auto& state : navigationHistory)
+        state.directory = updatePath (state.directory);
+    for (auto& result : searchResults)
+        result = updatePath (result);
+
+    saveFavorites();
+    saveExpandedItems();
+    refreshTree();
+    previewButton.setEnabled (selectedFile.existsAsFile());
+    setStatus ("Renamed to: " + newName);
 }
 
 AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats)

@@ -218,6 +218,8 @@ add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxEqBandButtonAccent.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxEqSpectrum.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxButton.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxBipolarMeter.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxDynamicRangeMeter.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCheckBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCard.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCompCurve.cpp"
@@ -289,6 +291,8 @@ target_sources(MaXXXtudio PRIVATE
     ReverbMasterProcessor.cpp
     FilterMasterEditor.cpp
     FilterMasterProcessor.cpp
+    MeterMasterEditor.cpp
+    MeterMasterProcessor.cpp
     ScopeMasterProcessor.cpp
     OptionsWindow.cpp
     AudioClipEditor.cpp
@@ -498,6 +502,8 @@ if(ROLL_BUILD_TESTS)
         ReverbMasterProcessor.cpp
         FilterMasterEditor.cpp
         FilterMasterProcessor.cpp
+        MeterMasterEditor.cpp
+        MeterMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         Theme.cpp
         ThemeKnobSlider.cpp
@@ -557,6 +563,12 @@ if(ROLL_BUILD_TESTS)
         DEPENDS plugin_preview_renderer
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         VERBATIM)
+    add_custom_target(generate_meter_master_previews
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${CMAKE_BINARY_DIR}/screenshots" "--meter-master-previews"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
 
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
@@ -566,6 +578,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/ReverbMasterTests.cpp
         ../tests/ScopeMasterTests.cpp
         ../tests/FilterMasterTests.cpp
+        ../tests/MeterMasterTests.cpp
         ../tests/ChainMasterTests.cpp
         ../tests/ChorusMasterTests.cpp
         AudioEngine.cpp
@@ -592,6 +605,8 @@ if(ROLL_BUILD_TESTS)
         ReverbMasterProcessor.cpp
         FilterMasterEditor.cpp
         FilterMasterProcessor.cpp
+        MeterMasterEditor.cpp
+        MeterMasterProcessor.cpp
         ScopeMasterProcessor.cpp
         StereoLevelMeter.cpp
         Icons.cpp)
@@ -674,7 +689,9 @@ if(ROLL_BUILD_TESTS)
         ChorusMasterProcessor.cpp
         ChorusMasterEditor.cpp
         FilterMasterProcessor.cpp
-        FilterMasterEditor.cpp)
+        FilterMasterEditor.cpp
+        MeterMasterProcessor.cpp
+        MeterMasterEditor.cpp)
     target_include_directories(MxPluginDemoWindow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(MxPluginDemoWindow PRIVATE
         JUCE_WEB_BROWSER=0

@@ -345,6 +345,7 @@ public:
     static constexpr const char* reverbMasterPluginIdentifier = "MaXXXtudio.ReverbMaster";
     static constexpr const char* scopeMasterPluginIdentifier = "MaXXXtudio.ScopeMaster";
     static constexpr const char* filterMasterPluginIdentifier = "MaXXXtudio.FilterMaster";
+    static constexpr const char* meterMasterPluginIdentifier = "MaXXXtudio.MeterMaster";
     static bool isNativeEffectIdentifier (const juce::String& identifier)
     {
         return identifier == utilityPluginIdentifier
@@ -357,7 +358,8 @@ public:
             || identifier == echoMasterPluginIdentifier
             || identifier == reverbMasterPluginIdentifier
             || identifier == scopeMasterPluginIdentifier
-            || identifier == filterMasterPluginIdentifier;
+            || identifier == filterMasterPluginIdentifier
+            || identifier == meterMasterPluginIdentifier;
     }
 
     AudioEngine();

@@ -1,6 +1,8 @@
 #include "MxAssets.h"
+#include "MxBipolarMeter.h"
 #include "MxCard.h"
 #include "MxComboBox.h"
+#include "MxDynamicRangeMeter.h"
 #include "MxGlassDisplay.h"
 #include "MxKnob.h"
 #include "MxMeter.h"
@@ -609,6 +611,115 @@ TEST_CASE ("MxMeter supports stereo values and keeps setValue compatible", "[mx-
     CHECK (meter.getValue() == 0.42f);
     CHECK (meter.getLeftValue() == 0.42f);
     CHECK (meter.getRightValue() == 0.42f);
+}
+
+TEST_CASE ("MxMeter hold markers expire against a simulated clock", "[mx-ui]")
+{
+    mx::MxMeter meter { mx::MxMeter::Mode::stereo };
+    meter.setSize (160, 180);
+    meter.setStereoLevelsWithPeakHold (0.3f, 0.2f, false, 1000.0);
+    meter.setStereoLevelsWithPeakHold (0.8f, 0.6f, false, 2000.0);
+    meter.setStereoLevelsWithPeakHold (0.4f, 0.3f, false, 3999.0);
+    CHECK (meter.getLeftPeakHoldMarker() == 0.8f);
+    CHECK (meter.getRightPeakHoldMarker() == 0.6f);
+
+    meter.setStereoLevelsWithPeakHold (0.1f, 0.2f, false, 5001.0);
+    CHECK (meter.getLeftPeakHoldMarker() == 0.4f);
+    CHECK (meter.getRightPeakHoldMarker() == 0.3f);
+
+    meter.resetPeakHoldMarkers();
+    CHECK (meter.getLeftPeakHoldMarker() == 0.0f);
+    CHECK (meter.getRightPeakHoldMarker() == 0.0f);
+}
+
+TEST_CASE ("MxMeter hides a hold marker for a silent stereo channel", "[mx-ui]")
+{
+    const auto skin = mx::MxSkin::current();
+    mx::MxMeter meter { mx::MxMeter::Mode::stereo };
+    meter.setThemeTokenStyle (true);
+    meter.setSize (160, 180);
+    meter.setStereoLevelsWithPeakHold (0.5f, 0.0f, false, 1000.0);
+
+    juce::Image image (juce::Image::ARGB, 160, 180, true);
+    {
+        juce::Graphics graphics (image);
+        meter.paint (graphics);
+    }
+
+    CHECK (meter.getRightPeakHoldMarker() == 0.0f);
+    CHECK (image.getPixelAt (120, 169) != skin.lavaCoreToken);
+}
+
+TEST_CASE ("MxBipolarMeter clamps readings and renders with the active skin", "[mx-ui]")
+{
+    mx::MxBipolarMeter meter;
+    meter.setSize (180, 24);
+    meter.setValue (1.5f);
+    CHECK (meter.getValue() == 1.0f);
+    meter.setValue (-1.5f);
+    CHECK (meter.getValue() == -1.0f);
+    meter.setValue (std::numeric_limits<float>::quiet_NaN());
+    CHECK (meter.getValue() == 0.0f);
+
+    juce::Image image (juce::Image::ARGB, 180, 24, true);
+    juce::Graphics graphics (image);
+    meter.paint (graphics);
+    CHECK (image.isValid());
+}
+
+TEST_CASE ("MxBipolarMeter colors positive correlation green and negative red", "[mx-ui]")
+{
+    const auto originalVariant = mx::MxTheme::activePluginVariant;
+    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+    const auto skin = mx::MxSkin::current();
+    mx::MxBipolarMeter meter;
+    meter.setSkin (skin);
+    meter.setColourMode (mx::MxBipolarMeter::ColourMode::correlation);
+    meter.setSize (180, 36);
+
+    juce::Image image (juce::Image::ARGB, 180, 36, true);
+    meter.setValue (1.0f);
+    {
+        juce::Graphics graphics (image);
+        meter.paint (graphics);
+    }
+    CHECK (image.getPixelAt (160, 9) == skin.meterGreen);
+
+    image.clear (image.getBounds(), juce::Colours::transparentBlack);
+    meter.setValue (-1.0f);
+    {
+        juce::Graphics graphics (image);
+        meter.paint (graphics);
+    }
+    CHECK (image.getPixelAt (20, 9) == skin.meterRed);
+
+    mx::MxTheme::setPluginVariant (originalVariant);
+}
+
+TEST_CASE ("MxDynamicRangeMeter maps 0 to 12 dB into cyan vertical fills", "[mx-ui]")
+{
+    mx::MxDynamicRangeMeter meter;
+    meter.setSize (160, 110);
+    meter.setValues (0.0f, 12.0f);
+
+    juce::Image image (juce::Image::ARGB, 160, 110, true);
+    {
+        juce::Graphics graphics (image);
+        meter.paint (graphics);
+    }
+
+    CHECK (image.getPixelAt (73, 50) != mx::MxTheme::state_active);
+    CHECK (image.getPixelAt (103, 50) == mx::MxTheme::state_active);
+
+    image.clear (image.getBounds(), juce::Colours::transparentBlack);
+    meter.setValues (6.0f, 0.0f);
+    {
+        juce::Graphics graphics (image);
+        meter.paint (graphics);
+    }
+
+    CHECK (image.getPixelAt (73, 68) == mx::MxTheme::state_active);
+    CHECK (image.getPixelAt (73, 28) != mx::MxTheme::state_active);
 }
 
 TEST_CASE ("MxMeterBar keeps its dB scale optional", "[mx-ui]")
