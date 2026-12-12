@@ -1956,6 +1956,116 @@ public:
     }
 };
 
+std::vector<mx::MxFactoryPreset> loadEqMasterFactoryPresets (
+    EqMasterProcessor& processor)
+{
+    const auto json = mx::MxAssets::getTextResource ("eq_master_presets_json");
+    const auto root = juce::JSON::parse (json);
+    auto* rootObject = root.getDynamicObject();
+    const auto* presets = rootObject != nullptr
+        ? rootObject->getProperty ("presets").getArray() : nullptr;
+    if (rootObject == nullptr
+        || rootObject->getProperty ("schemaVersion").toString().getIntValue() != 1
+        || presets == nullptr)
+    {
+        juce::Logger::writeToLog ("EQ Master: invalid factory preset JSON.");
+        return {};
+    }
+
+    const auto parameterForId = [&processor] (const juce::String& id)
+        -> juce::AudioProcessorParameter*
+    {
+        for (auto* parameter : processor.getParameters())
+            if (auto* identified =
+                    dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                identified != nullptr && identified->paramID == id)
+                return parameter;
+        return nullptr;
+    };
+
+    const auto addValue = [&] (std::vector<mx::MxPresetValue>& values,
+                               const juce::String& id, const juce::String& text)
+    {
+        auto* parameter = parameterForId (id);
+        if (parameter == nullptr)
+            return false;
+        values.push_back ({ id, parameter->getValueForText (text) });
+        return true;
+    };
+
+    std::vector<mx::MxFactoryPreset> result;
+    result.reserve (static_cast<std::size_t> (presets->size()));
+    for (const auto& presetValue : *presets)
+    {
+        const auto* preset = presetValue.getDynamicObject();
+        const auto* bands = preset != nullptr
+            ? preset->getProperty ("bands").getArray() : nullptr;
+        if (preset == nullptr || bands == nullptr
+            || bands->size() != EqMasterProcessor::bandCount)
+        {
+            juce::Logger::writeToLog ("EQ Master: malformed factory preset entry.");
+            return {};
+        }
+
+        mx::MxFactoryPreset factory;
+        factory.name = preset->getProperty ("name").toString();
+        factory.category = preset->getProperty ("category").toString();
+        if (factory.name.isEmpty() || factory.category.isEmpty())
+        {
+            juce::Logger::writeToLog ("EQ Master: factory preset is missing its name or category.");
+            return {};
+        }
+
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            const auto* values = (*bands)[band].getArray();
+            if (values == nullptr || values->size() != 6)
+            {
+                juce::Logger::writeToLog (
+                    "EQ Master: factory preset must specify all six values for every band.");
+                return {};
+            }
+
+            const auto prefix = "band" + juce::String (band + 1) + "_";
+            const auto type = (*values)[1].toString();
+            const auto frequency = (*values)[2].toString() + " Hz";
+            const auto gain = (*values)[3].toString() + " dB";
+            const auto quality = (*values)[4].toString();
+            const auto slope = (*values)[5].toString() + " dB/oct";
+            if (! addValue (factory.values, prefix + "enabled",
+                            static_cast<bool> ((*values)[0]) ? "On" : "Off")
+                || ! addValue (factory.values, prefix + "type", type)
+                || ! addValue (factory.values, prefix + "frequency", frequency)
+                || ! addValue (factory.values, prefix + "gain", gain)
+                || ! addValue (factory.values, prefix + "quality", quality)
+                || ! addValue (factory.values, prefix + "slope", slope))
+            {
+                juce::Logger::writeToLog ("EQ Master: factory preset references an unknown parameter.");
+                return {};
+            }
+        }
+
+        const auto mode = preset->getProperty ("mode").toString();
+        const auto bypass = static_cast<bool> (preset->getProperty ("bypass"));
+        const auto analyzerMode = preset->getProperty ("analyzerMode").toString()
+                .equalsIgnoreCase ("Post") ? "On" : "Off";
+        const auto outputGain = preset->getProperty ("outputGainDb").toString() + " dB";
+        if (! addValue (factory.values, "mode", mode)
+            || ! addValue (factory.values, "bypass", bypass ? "On" : "Off")
+            || ! addValue (factory.values, "analyzer_mode", analyzerMode)
+            || ! addValue (factory.values, "output_gain", outputGain)
+            || factory.values.size() != static_cast<std::size_t> (
+                processor.getParameters().size()))
+        {
+            juce::Logger::writeToLog (
+                "EQ Master: factory preset does not contain every current parameter.");
+            return {};
+        }
+        result.push_back (std::move (factory));
+    }
+    return result;
+}
+
 class EqMasterEditor final : public juce::AudioProcessorEditor,
                              private juce::Timer
 {
@@ -1975,6 +2085,7 @@ public:
         shell.setDisplay (&display);
         shell.setBody (body);
         addAndMakeVisible (shell);
+        shell.addExtraAction (category, 118);
         display.setContentPainter ([this] (juce::Graphics& graphics,
                                             juce::Rectangle<float> bounds)
         {
@@ -2118,53 +2229,18 @@ public:
         bypass.setVisible (false);
         ab.setVisible (false);
 
-        auto makePreset = [&processor] (
-            const juce::String& name,
-            std::initializer_list<std::pair<juce::String, juce::String>> changes)
+        auto presets = loadEqMasterFactoryPresets (processor);
+        for (std::size_t index = 0; index < presets.size(); ++index)
         {
-            std::vector<mx::MxPresetValue> values;
-            for (auto* parameter : processor.getParameters())
-                if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter))
-                    values.push_back ({ identified->paramID, parameter->getValue() });
-            for (const auto& change : changes)
+            const auto& preset = presets[index];
+            auto categoryIndex = factoryCategories.indexOf (preset.category);
+            if (categoryIndex < 0)
             {
-                for (auto& value : values)
-                    if (value.parameterId == change.first)
-                        for (auto* parameter : processor.getParameters())
-                            if (auto* identified =
-                                    dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
-                                identified != nullptr && identified->paramID == change.first)
-                                value.normalizedValue =
-                                    parameter->getValueForText (change.second);
+                factoryCategories.add (preset.category);
+                categoryPresetIndices.push_back (static_cast<int> (index));
             }
-            return mx::MxFactoryPreset { name, std::move (values) };
-        };
-        std::vector<mx::MxFactoryPreset> presets;
-        presets.push_back (makePreset ("Flat", {}));
-        presets.push_back (makePreset ("Vocal Clarity", {
-            {"band1_enabled", "On"}, {"band1_frequency", "200 Hz"},
-            {"band1_gain", "-1 dB"}, {"band1_quality", "1.2"},
-            {"band4_enabled", "On"}, {"band4_frequency", "2500 Hz"},
-            {"band4_gain", "3 dB"}, {"band4_quality", "1.5"},
-            {"band7_enabled", "On"}, {"band7_frequency", "10000 Hz"},
-            {"band7_gain", "2 dB"}, {"band7_quality", "0.8"} }));
-        presets.push_back (makePreset ("Low Cut + Air", {
-            {"band1_enabled", "On"}, {"band1_frequency", "80 Hz"},
-            {"band1_type", "HPF"}, {"band1_slope", "24 dB/oct"},
-            {"band7_enabled", "On"}, {"band7_frequency", "12000 Hz"},
-            {"band7_gain", "3 dB"}, {"band7_type", "High Shelf"},
-            {"band7_quality", "0.7"} }));
-        presets.push_back (makePreset ("Bass Boost", {
-            {"band1_enabled", "On"}, {"band1_frequency", "80 Hz"},
-            {"band1_gain", "4 dB"}, {"band1_type", "Low Shelf"},
-            {"band1_quality", "0.7"},
-            {"band2_enabled", "On"}, {"band2_frequency", "180 Hz"},
-            {"band2_gain", "2 dB"}, {"band2_quality", "0.9"} }));
-        presets.push_back (makePreset ("Presence", {
-            {"band4_enabled", "On"}, {"band4_frequency", "2500 Hz"},
-            {"band4_gain", "3 dB"}, {"band4_quality", "1.5"},
-            {"band5_enabled", "On"}, {"band5_frequency", "5000 Hz"},
-            {"band5_gain", "2 dB"}, {"band5_quality", "1.2"} }));
+            presetCategoryNames.add (preset.category);
+        }
         presetManager = std::make_unique<mx::MxPresetManager> (
             processor, "EQ Master", std::move (presets),
             processor.getPresetName().isEmpty() ? "Flat" : processor.getPresetName(),
@@ -2177,8 +2253,60 @@ public:
             selectedBands[0] = true;
             refreshSelectedBand();
             refreshBandPads();
+            refreshOutputGain();
+            selectCategoryForCurrentPreset();
             display.repaint();
         };
+        category.addItemList (factoryCategories, 1);
+        category.getComboBox().setTextWhenNothingSelected ("Category");
+        category.getComboBox().onChange = [this]
+        {
+            const auto selectedCategory = category.getSelectedId() - 1;
+            if (selectedCategory < 0
+                || selectedCategory >= static_cast<int> (categoryPresetIndices.size()))
+                return;
+            juce::String error;
+            if (! presetManager->loadPreset (
+                    categoryPresetIndices[static_cast<std::size_t> (selectedCategory)], error))
+            {
+                juce::Logger::writeToLog ("EQ Master: " + error);
+                juce::AlertWindow::showMessageBoxAsync (
+                    juce::AlertWindow::WarningIcon, "Preset", error, "OK", &shell);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
+        };
+        selectCategoryForCurrentPreset();
+
+        outputGainControl = std::make_unique<mx::MxKnob> (
+            "output_gain", "OUT", mx::KnobSize::S, mx::ValueFormat::decibels);
+        outputGainControl->getSlider().setRange (0.0, 1.0, 0.001);
+        outputGainControl->setValueTextOverride ([this]
+        {
+            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+                return parameter->getText (parameter->getValue(), 24);
+            return juce::String();
+        });
+        outputGainControl->getSlider().onValueChange = [this]
+        {
+            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+                parameter->setValueNotifyingHost (static_cast<float> (
+                    outputGainControl->getSlider().getValue()));
+        };
+        outputGainControl->getSlider().onDragStart = [this]
+        {
+            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+                parameter->beginChangeGesture();
+        };
+        outputGainControl->getSlider().onDragEnd = [this]
+        {
+            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+                parameter->endChangeGesture();
+        };
+        body.addAndMakeVisible (*outputGainControl);
+        refreshOutputGain();
 
         for (int offset = 1; offset <= 3; ++offset)
         {
@@ -2403,6 +2531,27 @@ public:
     }
 
 private:
+    void refreshOutputGain()
+    {
+        if (outputGainControl != nullptr)
+            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+                outputGainControl->getSlider().setValue (
+                    parameter->getValue(), juce::dontSendNotification);
+    }
+
+    void selectCategoryForCurrentPreset()
+    {
+        if (presetManager == nullptr)
+            return;
+        const auto presetIndex = presetManager->getCurrentPresetIndex();
+        if (presetIndex < 0 || presetIndex >= presetCategoryNames.size())
+            return;
+        const auto categoryIndex = factoryCategories.indexOf (
+            presetCategoryNames[presetIndex]);
+        if (categoryIndex >= 0)
+            category.setSelectedId (categoryIndex + 1, juce::dontSendNotification);
+    }
+
     juce::Colour bandColour (int band) const
     {
         const auto& skin = display.getSkin();
@@ -2451,26 +2600,29 @@ private:
         constexpr int comboHeight = 28;
         constexpr int controlGap = 2;
         int x = 0;
-        type.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 72, comboHeight);
-        x += 72 + controlGap;
-        slope.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 80, comboHeight);
-        x += 80 + controlGap;
-        channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 66, comboHeight);
-        x += 66 + controlGap;
-        const int knobsX = bounds.getRight() - 3 * 72;
+        constexpr int knobCellWidth = 64;
+        const int knobsX = bounds.getRight() - 4 * knobCellWidth;
         const int analyzerWidth = juce::jmax (
-            80, juce::jmin (110, knobsX - 4 * controlGap - 72 - 80 - 66 - 48));
+            80, juce::jmin (110, knobsX - 4 * controlGap - 64 - 72 - 58 - 40));
+        type.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 64, comboHeight);
+        x += 64 + controlGap;
+        slope.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 72, comboHeight);
+        x += 72 + controlGap;
+        channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 58, comboHeight);
+        x += 58 + controlGap;
         analyzerMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2,
                                 analyzerWidth, comboHeight);
         x += analyzerWidth + controlGap;
         resetAnalyzerButton.setBounds (
-            x, stripY + (stripHeight - comboHeight) / 2, 48, comboHeight);
+            x, stripY + (stripHeight - comboHeight) / 2, 40, comboHeight);
 
-        constexpr int knobCellWidth = 72;
         for (std::size_t index = 0; index < controls.size(); ++index)
             controls[index]->setBounds (
                 knobsX + static_cast<int> (index) * knobCellWidth,
                 stripY, knobCellWidth, stripHeight);
+        if (outputGainControl != nullptr)
+            outputGainControl->setBounds (
+                knobsX + 3 * knobCellWidth, stripY, knobCellWidth, stripHeight);
     }
 
     juce::Rectangle<float> marqueeRectangle() const
@@ -2801,7 +2953,8 @@ private:
         for (int point = 0; point <= points; ++point)
         {
             const double frequency = 20.0 * std::pow (1000.0, static_cast<double> (point) / points);
-            double totalGain = 0.0;
+            double totalGain = parameterWithId (equalizer, "output_gain")->getValue()
+                             * 48.0 - 24.0;
             double selectedGain = 0.0;
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
             {
@@ -2935,33 +3088,11 @@ private:
         }
     }
 
-    void applyPreset (int presetId)
-    {
-        if (presetId <= 1)
-            return;
-        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
-        {
-            const auto prefix = "band" + juce::String (band + 1) + "_";
-            const bool enabledBand = presetId == 3 && (band == 0 || band == 7);
-            if (auto* enabledParameter = parameterWithId (equalizer, prefix + "enabled"))
-                enabledParameter->setValue (enabledBand ? 1.0f : 0.0f);
-            if (auto* typeParameter = parameterWithId (equalizer, prefix + "type"))
-                typeParameter->setValue (presetId == 3 ? (band == 0 ? 0.25f : 0.5f) : 0.0f);
-            if (auto* gainParameter = parameterWithId (equalizer, prefix + "gain"))
-                gainParameter->setValue (presetId == 3
-                    ? (band == 0 ? 0.62f : 0.38f) : 0.5f);
-        }
-        selectedBand = 0;
-        selectedBands.fill (false);
-        selectedBands[0] = true;
-        refreshSelectedBand();
-        display.repaint();
-    }
-
     void timerCallback() override
     {
         refreshSelectedBand();
         refreshBandPads();
+        refreshOutputGain();
         if (auto* mode = parameterWithId (equalizer, "mode"))
             channelMode.setSelectedId (
                 static_cast<int> (std::round (mode->getValue() * 2.0f)) + 1,
@@ -3142,7 +3273,7 @@ private:
     std::array<std::unique_ptr<mx::MxEqBandButtonAccent>,
                EqMasterProcessor::bandCount> bandButtonAccents;
 #endif
-    mx::MxComboBox type, slope, channelMode, analyzerMode;
+    mx::MxComboBox type, slope, channelMode, analyzerMode, category { "eq_preset_category" };
     juce::TextButton bypass, ab;
     mx::MxButton resetAnalyzerButton { "Reset" };
     std::array<float, EqMasterProcessor::analyzerBufferSize * 2> fftData {};
@@ -3153,6 +3284,9 @@ private:
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPostMagnitudes {};
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPeakMagnitudes {};
     std::vector<std::unique_ptr<mx::MxKnob>> controls;
+    std::unique_ptr<mx::MxKnob> outputGainControl;
+    juce::StringArray factoryCategories, presetCategoryNames;
+    std::vector<int> categoryPresetIndices;
     juce::Rectangle<float> graphBounds;
     int selectedBand = 0;
     int analyzerDisplayMode = 0;
@@ -3513,6 +3647,8 @@ EqMasterProcessor::EqMasterProcessor()
                                        EffectParameter::Kind::MidSide));
     addParameter (new EffectParameter ("bypass", "Bypass", 0.0f, 0.0f,
                                        EffectParameter::Kind::Toggle));
+    addParameter (new EffectParameter ("output_gain", "Output Gain", 0.5f, 0.5f,
+                                       EffectParameter::Kind::OutputGain));
     addParameter (new EffectParameter ("analyzer_mode", "Analyzer", 0.0f, 0.0f,
                                        EffectParameter::Kind::Toggle));
     initializeABState (*this, abState);
@@ -3541,6 +3677,8 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int mode = std::clamp (static_cast<int> (std::round (
         parameters[bandCount * 6]->getValue() * 2.0f)), 0, 2);
     const bool bypass = parameters[bandCount * 6 + 1]->getValue() >= 0.5f;
+    const double outputGain = juce::Decibels::decibelsToGain (
+        parameters[bandCount * 6 + 2]->getValue() * 48.0f - 24.0f);
     for (int band = 0; band < bandCount; ++band)
     {
         const int offset = band * 6;
@@ -3625,6 +3763,8 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 outputLeft = mid + side;
                 outputRight = mid - side;
             }
+            outputLeft *= outputGain;
+            outputRight *= outputGain;
         }
         left[sample] = static_cast<float> (outputLeft);
         if (channels > 1)

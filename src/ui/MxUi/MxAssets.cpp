@@ -325,6 +325,18 @@ std::unique_ptr<juce::Drawable> MxAssets::createSvgIcon (
     return drawable;
 }
 
+juce::String MxAssets::getTextResource (const char* name)
+{
+    int dataSize = 0;
+    const auto* data = MxUiBinaryData::getNamedResource (name, dataSize);
+    if (data == nullptr || dataSize <= 0)
+    {
+        juce::Logger::writeToLog (juce::String ("MxUi: missing text resource: ") + name);
+        return {};
+    }
+    return juce::String::fromUTF8 (static_cast<const char*> (data), dataSize);
+}
+
 void MxAssets::clearCache()
 {
     const juce::ScopedLock lock (cacheLock);

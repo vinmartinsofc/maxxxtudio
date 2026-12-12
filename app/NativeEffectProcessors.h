@@ -243,7 +243,7 @@ private:
     std::array<std::array<std::array<BiquadState, 2>, 4>, bandCount> states {};
     std::array<int, bandCount> lastFilterTypes {};
     std::array<int, bandCount> lastFilterSlopes {};
-    std::array<std::array<float, bandCount * 6 + 2>, 2> abState {};
+    std::array<std::array<float, bandCount * 6 + 3>, 2> abState {};
     int activeAB = 0;
     std::array<std::atomic<float>, analyzerRingBufferSize> analyzerPre {}, analyzerPost {};
     std::atomic<int> analyzerWritePosition { 0 };

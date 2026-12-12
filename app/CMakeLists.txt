@@ -85,6 +85,7 @@ else()
 endif()
 
 set(MAXXXTUDIO_UI_ASSET_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/presets/eq_master_presets.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/button_face.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_cap_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_face_bright.png"

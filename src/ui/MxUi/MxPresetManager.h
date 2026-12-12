@@ -16,6 +16,7 @@ struct MxFactoryPreset
 {
     juce::String name;
     std::vector<MxPresetValue> values;
+    juce::String category;
 };
 
 class MxPresetManager final

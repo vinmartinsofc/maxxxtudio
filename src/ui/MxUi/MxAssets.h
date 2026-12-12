@@ -126,6 +126,7 @@ public:
                                  float scaleFactor = 1.0f);
     static std::unique_ptr<juce::Drawable> createSvgIcon (
         MxSvgIcon icon, juce::Colour colour, int size = 24);
+    static juce::String getTextResource (const char* name);
     static void clearCache();
 };
 }

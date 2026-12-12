@@ -1276,7 +1276,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     EqMasterProcessor processor;
     REQUIRE (processor.getName() == "EQ Master");
-    REQUIRE (processor.getParameters().size() == EqMasterProcessor::bandCount * 6 + 3);
+    REQUIRE (processor.getParameters().size() == EqMasterProcessor::bandCount * 6 + 4);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     REQUIRE (editor->getWidth() == 640);
@@ -1288,7 +1288,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     CHECK_FALSE (hasEditableKnobEntry (*editor));
     std::vector<mx::MxKnob*> equalizerKnobs;
     collectDescendants (*editor, equalizerKnobs);
-    REQUIRE (equalizerKnobs.size() == 3);
+    REQUIRE (equalizerKnobs.size() == 4);
     for (const auto* knob : equalizerKnobs)
         CHECK (knob->getDiameter() == mx::MxKnob::diameterFor (mx::KnobSize::S));
     bool hasBandActivationToggle = false;
@@ -1423,7 +1423,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     REQUIRE (devices[0].name == "Comp Master");
     REQUIRE (devices[0].automatableParameters.size() == 9);
     REQUIRE (devices[1].name == "EQ Master");
-    REQUIRE (devices[1].automatableParameters.size() == EqMasterProcessor::bandCount * 6 + 3);
+    REQUIRE (devices[1].automatableParameters.size() == EqMasterProcessor::bandCount * 6 + 4);
     REQUIRE (devices[2].name == "Filter Master");
     REQUIRE (devices[2].automatableParameters.size() == 52);
     bool stateCaptureSucceeded = false;
@@ -1436,6 +1436,89 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     REQUIRE (states[0].state.getSize() > 0);
     REQUIRE (states[1].state.getSize() > 0);
     REQUIRE (states[2].state.getSize() > 0);
+}
+
+TEST_CASE ("EQ Master factory presets load from categories and include output gain")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    EqMasterProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+    std::vector<mx::MxComboBox*> comboBoxes;
+    collectDescendants (*editor, comboBoxes);
+    const auto category = std::find_if (comboBoxes.begin(), comboBoxes.end(),
+        [] (auto* combo) { return combo->getComboBox().getName() == "eq_preset_category"; });
+    REQUIRE (category != comboBoxes.end());
+    CHECK ((*category)->getComboBox().getNumItems() >= 10);
+
+    const auto bassCategory = [&] ()
+    {
+        for (int index = 0; index < (*category)->getComboBox().getNumItems(); ++index)
+            if ((*category)->getComboBox().getItemText (index) == "Bass")
+                return index + 1;
+        return 0;
+    }();
+    REQUIRE (bassCategory > 0);
+    (*category)->setSelectedId (bassCategory);
+
+    const auto parameter = [&processor] (const juce::String& id)
+        -> juce::AudioProcessorParameter*
+    {
+        for (auto* candidate : processor.getParameters())
+            if (auto* identified =
+                    dynamic_cast<juce::AudioProcessorParameterWithID*> (candidate);
+                identified != nullptr && identified->paramID == id)
+                return candidate;
+        return nullptr;
+    };
+    REQUIRE (parameter ("band1_type") != nullptr);
+    CHECK (parameter ("band1_type")->getText (
+        parameter ("band1_type")->getValue(), 24) == "HPF");
+    CHECK (parameter ("output_gain")->getText (
+        parameter ("output_gain")->getValue(), 24) == "-1.0 dB");
+    CHECK (processor.getPresetName() == "Bass DI Tight");
+}
+
+TEST_CASE ("EQ Master output gain is processed, bypassed, and A/B-captured")
+{
+    EqMasterProcessor processor;
+    auto* outputGain = processor.getParameters()[EqMasterProcessor::bandCount * 6 + 2];
+    auto* bypass = processor.getParameters()[EqMasterProcessor::bandCount * 6 + 1];
+    outputGain->setValue (outputGain->getValueForText ("6 dB"));
+    processor.prepareToPlay (48000.0, 64);
+    juce::AudioBuffer<float> buffer (2, 64);
+    buffer.clear();
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+    {
+        buffer.setSample (0, sample, 0.1f);
+        buffer.setSample (1, sample, 0.1f);
+    }
+    juce::MidiBuffer midi;
+    processor.processBlock (buffer, midi);
+    CHECK (std::abs (buffer.getSample (0, 32)
+                     - 0.1f * juce::Decibels::decibelsToGain (6.0f)) < 0.0001f);
+
+    processor.selectABState (1);
+    outputGain->setValue (outputGain->getValueForText ("0 dB"));
+    processor.selectABState (0);
+    CHECK (std::abs (outputGain->getValue() - 0.625f) < 0.0001f);
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    EqMasterProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (std::abs (restored.getParameters()[EqMasterProcessor::bandCount * 6 + 2]->getValue()
+                     - 0.625f) < 0.0001f);
+
+    bypass->setValue (1.0f);
+    buffer.clear();
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+    {
+        buffer.setSample (0, sample, 0.1f);
+        buffer.setSample (1, sample, 0.1f);
+    }
+    processor.processBlock (buffer, midi);
+    CHECK (std::abs (buffer.getSample (0, 32) - 0.1f) < 0.0001f);
 }
 
 TEST_CASE ("Native effects can be duplicated with their saved state")
