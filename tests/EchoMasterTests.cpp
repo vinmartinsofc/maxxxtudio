@@ -237,6 +237,8 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
 {
     juce::ScopedJuceInitialiser_GUI gui;
     EchoMasterProcessor processor;
+    const juce::String longPatternName = "A Very Long Saved Rhythm Pattern";
+    REQUIRE (processor.saveRhythmPattern (longPatternName));
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor->getWidth() == 760);
     REQUIRE (editor->getHeight() == 440);
@@ -360,8 +362,12 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     }
     for (const auto* id : { "grid_beats", "rhythm_shape", "pan_shape", "rhythm_preset" })
         REQUIRE (findNamedComponent<mx::MxComboBox> (*editor, id) != nullptr);
-    CHECK (findNamedComponent<mx::MxComboBox> (*editor, "rhythm_preset")->getWidth()
-           >= mx::MxLayoutTokens::savedPatternSelectorWidth);
+    auto* savedPatternSelector = findNamedComponent<mx::MxComboBox> (
+        *editor, "rhythm_preset");
+    REQUIRE (savedPatternSelector != nullptr);
+    CHECK (savedPatternSelector->getWidth()
+           == mx::MxLayoutTokens::savedPatternSelectorWidth);
+    CHECK (savedPatternSelector->getComboBox().getNumItems() == 1);
     auto* saveButton = findNamedComponent<mx::MxButton> (*editor, "save_pattern");
     REQUIRE (saveButton != nullptr);
     CHECK (saveButton->getWidth()
@@ -510,4 +516,6 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
         juce::PNGImageFormat png;
         REQUIRE (png.writeImageToStream (image, *stream));
     }
+    savedPatternSelector->setSelectedId (1, juce::sendNotificationSync);
+    CHECK (savedPatternSelector->getComboBox().getTooltip() == longPatternName);
 }

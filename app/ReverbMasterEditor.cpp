@@ -233,13 +233,13 @@ public:
         };
 
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
-        setSize (size.x, size.y);
+        setSize (size.x, size.y - 40);
         setResizable (false, false);
     }
 
     void resized() override
     {
-        shell.setBounds (getLocalBounds());
+        shell.setBounds (getLocalBounds().reduced (4));
     }
 
 private:

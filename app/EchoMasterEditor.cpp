@@ -1082,6 +1082,7 @@ public:
         savedPatterns.getCombo().getComboBox().setTextWhenNothingSelected ("No saved patterns");
         savedPatterns.getCombo().getComboBox().onChange = [this]
         {
+            updateSavedPatternTooltip();
             if (refreshingPatterns || savedPatterns.getCombo().getSelectedId() <= 0)
                 return;
             if (processor.loadRhythmPattern (savedPatterns.getCombo().getComboBox().getText()))
@@ -1143,7 +1144,7 @@ public:
             juce::Grid::Px (mx::MxLayoutTokens::knobCellWidth)));
         gridLayout.templateColumns.add (juce::Grid::TrackInfo (juce::Grid::Fr (1)));
         gridLayout.templateRows = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
-        gridLayout.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap);
+        gridLayout.columnGap = juce::Grid::Px (mx::MxLayoutTokens::gap - 2);
         gridLayout.items.add (juce::GridItem (repeats).withArea (1, 2));
         gridLayout.items.add (juce::GridItem (pattern).withArea (1, 3));
         gridLayout.items.add (juce::GridItem (groove).withArea (1, 4));
@@ -1175,11 +1176,20 @@ private:
     {
         refreshingPatterns = true;
         savedPatterns.clearItems();
-        const auto names = processor.getSavedRhythmPatternNames();
-        for (int i = 0; i < names.size(); ++i)
-            savedPatterns.addItem (names[i], i + 1);
+        savedPatternNames = processor.getSavedRhythmPatternNames();
+        for (int i = 0; i < savedPatternNames.size(); ++i)
+            savedPatterns.addItem (savedPatternNames[i], i + 1);
         savedPatterns.setSelectedId (0, juce::dontSendNotification);
         refreshingPatterns = false;
+        updateSavedPatternTooltip();
+    }
+
+    void updateSavedPatternTooltip()
+    {
+        const auto selectedIndex = savedPatterns.getCombo().getSelectedId() - 1;
+        savedPatterns.getComboBox().setTooltip (
+            juce::isPositiveAndBelow (selectedIndex, savedPatternNames.size())
+                ? savedPatternNames[selectedIndex] : juce::String());
     }
 
     void showSavePatternDialog()
@@ -1208,6 +1218,7 @@ private:
                     if (names[i].equalsIgnoreCase (name))
                         safeThis->savedPatterns.setSelectedId (
                             i + 1, juce::dontSendNotification);
+                safeThis->updateSavedPatternTooltip();
                 safeThis->tapEditor.setMessage ("Pattern saved");
             }), true);
     }
@@ -1216,6 +1227,7 @@ private:
     mx::MxKnob repeats, pattern, groove;
     EchoLabeledCombo grid, shape, pan, savedPatterns;
     mx::MxButton saveButton;
+    juce::StringArray savedPatternNames;
     juce::Component rhythmControls;
     RhythmTapEditor tapEditor;
     bool refreshingPatterns = false;

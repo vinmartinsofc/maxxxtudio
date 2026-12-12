@@ -268,8 +268,10 @@ int main (int argc, char* argv[])
     }
 
     EqMasterProcessor equalizer;
-    feedEqualizer (equalizer);
-    if (previewStage == "--eq-stage4")
+    const bool renderSilentEqPreview = previewStage == "--eq-stage4-silent";
+    if (! renderSilentEqPreview)
+        feedEqualizer (equalizer);
+    if (previewStage == "--eq-stage4" || renderSilentEqPreview)
     {
         auto editor = std::unique_ptr<juce::AudioProcessorEditor> (
             equalizer.createEditor());
@@ -281,7 +283,8 @@ int main (int argc, char* argv[])
         if (auto* analyzer = dynamic_cast<mx::MxComboBox*> (
                 findNamed (*editor, "eq_analyzer_mode")))
             analyzer->setSelectedId (3);
-        const auto preview = outputDirectory.getChildFile ("stage4_eq.png");
+        const auto preview = outputDirectory.getChildFile (
+            renderSilentEqPreview ? "stage4_eq_silent.png" : "stage4_eq.png");
         if (! capture (std::move (editor), preview))
         {
             std::cerr << "Failed to write the EQ Master Stage 4 preview.\n";

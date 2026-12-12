@@ -14,12 +14,22 @@ constexpr float maximumFrequency = 20000.0f;
 constexpr float minimumDb = -90.0f;
 constexpr float maximumDbRange = 0.0f;
 constexpr float peakHoldSeconds = 1.5f;
+constexpr float verticalPlotInset = 8.0f;
+constexpr float frequencyPlotLeftInset = 32.0f;
 
 float yForDb (float db, float height)
 {
     const auto normalized = juce::jlimit (0.0f, 1.0f, (db - minimumDb)
                                                             / (maximumDbRange - minimumDb));
-    return height * (1.0f - normalized);
+    return verticalPlotInset
+         + juce::jmax (0.0f, height - 2.0f * verticalPlotInset) * (1.0f - normalized);
+}
+
+float yForEqDb (float db, float height)
+{
+    const auto normalized = juce::jlimit (0.0f, 1.0f, (db + 12.0f) / 24.0f);
+    return verticalPlotInset
+         + juce::jmax (0.0f, height - 2.0f * verticalPlotInset) * (1.0f - normalized);
 }
 }
 
@@ -58,6 +68,15 @@ void MxEqSpectrum::setDisplayMode (DisplayMode newMode)
             ? std::max (prePeakDb[index], postPeakDb[index])
             : displayMode == DisplayMode::post ? postPeakDb[index] : prePeakDb[index];
     }
+    maximumDb = minimumDb;
+    for (int column = 0; column < columnCount; ++column)
+    {
+        const auto index = static_cast<std::size_t> (column);
+        const auto level = displayMode == DisplayMode::preAndPost
+            ? std::max (preDb[index], postDb[index])
+            : displayMode == DisplayMode::post ? postDb[index] : preDb[index];
+        maximumDb = std::max (maximumDb, level);
+    }
     rebuildPaths();
     repaint();
 }
@@ -81,11 +100,14 @@ void MxEqSpectrum::setAnalyzerData (const float* preBins, const float* postBins,
     for (int column = 0; column < columnCount; ++column)
     {
         const auto index = static_cast<std::size_t> (column);
+        const auto level = displayMode == DisplayMode::preAndPost
+            ? std::max (preDb[index], postDb[index])
+            : displayMode == DisplayMode::post ? postDb[index] : preDb[index];
+        maximumDb = std::max (maximumDb, level);
         const auto peak = displayMode == DisplayMode::preAndPost
             ? std::max (prePeakDb[index], postPeakDb[index])
             : displayMode == DisplayMode::post ? postPeakDb[index] : prePeakDb[index];
         combinedPeakDb[index] = peak;
-        maximumDb = std::max (maximumDb, std::max (preDb[index], postDb[index]));
     }
     rebuildPaths();
     repaint();
@@ -124,32 +146,94 @@ void MxEqSpectrum::drawInto (juce::Graphics& graphics, juce::Rectangle<float> ta
     const auto preColour = displayMode == DisplayMode::preAndPost
         ? skin.textSecondary.withAlpha (0.72f) : skin.lavaAmberToken;
     const auto postColour = skin.lavaAmberToken;
+    const auto analyzerOpacity = juce::jlimit (0.0f, 1.0f,
+                                               (maximumDb + 85.0f) / 10.0f);
 
-    if (preIsVisible)
+    if (preIsVisible && analyzerOpacity > 0.0f)
     {
         juce::ColourGradient fill (
-            preColour.withAlpha (displayMode == DisplayMode::preAndPost ? 0.18f : 0.35f),
+            preColour.withMultipliedAlpha (
+                (displayMode == DisplayMode::preAndPost ? 0.18f : 0.35f) * analyzerOpacity),
             getWidth() * 0.5f, 0.0f,
-            preColour.withAlpha (0.02f), getWidth() * 0.5f,
+            preColour.withMultipliedAlpha (0.02f * analyzerOpacity), getWidth() * 0.5f,
             static_cast<float> (getHeight()), false);
         graphics.setGradientFill (fill);
         graphics.fillPath (preFill);
-        graphics.setColour (preColour.withAlpha (0.85f));
+        graphics.setColour (preColour.withMultipliedAlpha (0.85f * analyzerOpacity));
         graphics.strokePath (preCurve, juce::PathStrokeType (1.5f));
     }
-    if (postIsVisible)
+    if (postIsVisible && analyzerOpacity > 0.0f)
     {
         juce::ColourGradient fill (
-            postColour.withAlpha (0.35f), getWidth() * 0.5f, 0.0f,
-            postColour.withAlpha (0.02f), getWidth() * 0.5f,
+            postColour.withMultipliedAlpha (0.35f * analyzerOpacity),
+            getWidth() * 0.5f, 0.0f,
+            postColour.withMultipliedAlpha (0.02f * analyzerOpacity),
+            getWidth() * 0.5f,
             static_cast<float> (getHeight()), false);
         graphics.setGradientFill (fill);
         graphics.fillPath (postFill);
-        graphics.setColour (postColour.withAlpha (0.90f));
+        graphics.setColour (postColour.withMultipliedAlpha (0.90f * analyzerOpacity));
         graphics.strokePath (postCurve, juce::PathStrokeType (1.5f));
     }
-    graphics.setColour (skin.lavaCoreToken.withAlpha (0.72f));
-    graphics.strokePath (peakCurve, juce::PathStrokeType (1.0f));
+    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
+    {
+        graphics.setColour (skin.lavaCoreToken.withAlpha (0.72f * analyzerOpacity));
+        graphics.strokePath (peakCurve, juce::PathStrokeType (1.0f));
+    }
+
+    graphics.setColour (skin.textSecondary.withAlpha (0.86f));
+    graphics.setFont (juce::Font (juce::FontOptions (11.0f)));
+    const auto caption = displayMode == DisplayMode::preAndPost ? "PRE + POST"
+        : displayMode == DisplayMode::post ? "POST" : "PRE";
+    graphics.drawText (caption, juce::Rectangle<int> (36, 4, 100, 15),
+                       juce::Justification::centredLeft);
+
+    struct LegendEntry
+    {
+        const char* label;
+        juce::Colour colour;
+        int width;
+        bool dashed;
+    };
+    std::array<LegendEntry, 3> entries {{
+        { "PRE", preColour, 38, false },
+        { "POST", postColour, 42, false },
+        { "PEAK", skin.lavaCoreToken.withAlpha (0.75f), 44, true }
+    }};
+    std::array<LegendEntry, 3> activeEntries {};
+    int activeEntryCount = 0;
+    if (preIsVisible)
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[0];
+    if (postIsVisible)
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[1];
+    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[2];
+
+    auto legendX = getWidth() - 8;
+    for (int index = activeEntryCount - 1; index >= 0; --index)
+        legendX -= activeEntries[static_cast<std::size_t> (index)].width;
+    legendX -= juce::jmax (0, activeEntryCount - 1) * 4;
+    auto itemX = legendX;
+    graphics.setFont (juce::Font (juce::FontOptions (10.0f)));
+    for (int index = 0; index < activeEntryCount; ++index)
+    {
+        const auto& entry = activeEntries[static_cast<std::size_t> (index)];
+        graphics.setColour (entry.colour);
+        if (entry.dashed)
+        {
+            for (int x = itemX; x < itemX + 10; x += 5)
+                graphics.drawLine (static_cast<float> (x), 13.0f,
+                                   static_cast<float> (juce::jmin (x + 3, itemX + 10)),
+                                   13.0f, 1.0f);
+        }
+        else
+            graphics.drawLine (static_cast<float> (itemX), 13.0f,
+                               static_cast<float> (itemX + 10), 13.0f, 1.5f);
+        graphics.setColour (skin.textSecondary.withAlpha (0.85f));
+        graphics.drawText (entry.label, itemX + 14, 7, entry.width - 14, 12,
+                           juce::Justification::centredLeft);
+        itemX += entry.width + 4;
+    }
 }
 
 void MxEqSpectrum::paint (juce::Graphics& graphics)
@@ -184,6 +268,9 @@ void MxEqSpectrum::rebuildGrid()
     constexpr std::array<double, 10> frequencies {
         20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0
     };
+    const auto plotLeft = juce::jmin (frequencyPlotLeftInset,
+                                      static_cast<float> (getWidth() - 1));
+    const auto plotWidth = static_cast<float> (getWidth() - 1) - plotLeft;
     for (int octave = 1; octave <= 10; ++octave)
     {
         const auto frequency = minimumFrequency * std::pow (2.0, octave);
@@ -191,7 +278,7 @@ void MxEqSpectrum::rebuildGrid()
             break;
         const auto normalized = std::log (frequency / minimumFrequency)
                               / std::log (maximumFrequency / minimumFrequency);
-        const auto x = static_cast<float> (normalized) * getWidth();
+        const auto x = plotLeft + static_cast<float> (normalized) * plotWidth;
         graphics.setColour (skin.textSecondary.withAlpha (0.16f));
         graphics.drawVerticalLine (juce::roundToInt (x), 0.0f,
                                    static_cast<float> (getHeight()));
@@ -200,7 +287,7 @@ void MxEqSpectrum::rebuildGrid()
     {
         const auto normalized = std::log (frequency / minimumFrequency)
                               / std::log (maximumFrequency / minimumFrequency);
-        const auto x = static_cast<float> (normalized) * getWidth();
+        const auto x = plotLeft + static_cast<float> (normalized) * plotWidth;
         graphics.setColour (skin.textSecondary.withAlpha (0.08f));
         graphics.drawVerticalLine (juce::roundToInt (x), 0.0f,
                                    static_cast<float> (getHeight()));
@@ -211,55 +298,25 @@ void MxEqSpectrum::rebuildGrid()
             : juce::String (static_cast<int> (frequency));
         auto labelBounds = juce::Rectangle<int> (
             juce::roundToInt (x - 20.0f), getHeight() - 17, 40, 14);
-        if (frequency == frequencies.front())
-            labelBounds.setX (0);
-        else if (frequency == frequencies.back())
+        if (frequency == frequencies.back())
             labelBounds.setX (getWidth() - labelBounds.getWidth());
         graphics.drawText (label, labelBounds, juce::Justification::centred);
     }
 
     for (const int db : { -12, -6, 0, 6, 12 })
     {
-        const auto y = getHeight() * (0.5f - static_cast<float> (db) / 24.0f);
+        const auto y = yForEqDb (static_cast<float> (db), static_cast<float> (getHeight()));
         graphics.setColour (skin.textSecondary.withAlpha (db == 0 ? 0.16f : 0.08f));
-        graphics.drawHorizontalLine (juce::roundToInt (y), 0.0f,
+        graphics.drawHorizontalLine (juce::roundToInt (y), plotLeft,
                                      static_cast<float> (getWidth()));
         graphics.setColour (skin.textSecondary.withAlpha (0.72f));
         graphics.setFont (Fonts::mono (Fonts::TextTokens::valueText));
-        graphics.drawText (juce::String (db),
+        const auto label = db > 0 ? "+" + juce::String (db) : juce::String (db);
+        graphics.drawText (label,
             juce::Rectangle<int> (2, juce::roundToInt (y - 7.0f), 28, 14),
             juce::Justification::centredLeft);
     }
 
-    graphics.setColour (skin.textSecondary.withAlpha (0.86f));
-    graphics.setFont (juce::Font (juce::FontOptions (11.0f)));
-    graphics.drawText ("PRE + POST  "
-                           + juce::String::charToString (0x00b7)
-                           + "  1/6 oct",
-                       juce::Rectangle<int> (8, 4, 170, 15),
-                       juce::Justification::centredLeft);
-
-    const int legendY = 8;
-    const int legendX = getWidth() - 164;
-    graphics.setFont (juce::Font (juce::FontOptions (10.0f)));
-    graphics.setColour (skin.lavaAmberToken);
-    graphics.drawLine (static_cast<float> (legendX), static_cast<float> (legendY + 5),
-                       static_cast<float> (legendX + 12), static_cast<float> (legendY + 5), 1.5f);
-    graphics.drawText ("POST", legendX + 16, legendY - 1, 34, 12,
-                       juce::Justification::centredLeft);
-    graphics.setColour (skin.textSecondary.withAlpha (0.85f));
-    graphics.drawLine (static_cast<float> (legendX + 54), static_cast<float> (legendY + 5),
-                       static_cast<float> (legendX + 66), static_cast<float> (legendY + 5), 1.5f);
-    graphics.drawText ("PRE", legendX + 70, legendY - 1, 28, 12,
-                       juce::Justification::centredLeft);
-    graphics.setColour (skin.lavaCoreToken.withAlpha (0.75f));
-    for (int x = legendX + 102; x < legendX + 114; x += 5)
-        graphics.drawLine (static_cast<float> (x), static_cast<float> (legendY + 5),
-                           static_cast<float> (juce::jmin (x + 3, legendX + 114)),
-                           static_cast<float> (legendY + 5), 1.0f);
-    graphics.setColour (skin.textSecondary.withAlpha (0.85f));
-    graphics.drawText ("PEAK", legendX + 118, legendY - 1, 36, 12,
-                       juce::Justification::centredLeft);
 }
 
 void MxEqSpectrum::rebuildPaths()
@@ -302,8 +359,9 @@ void MxEqSpectrum::updateBand (const float* bins,
         const auto magnitude = samples > 0
             ? std::sqrt (power / static_cast<double> (samples)) : 0.0;
         auto targetDb = magnitude > 0.0
-            ? 20.0f * std::log10 (static_cast<float> (magnitude)) : minimumDb;
-        targetDb += 4.5f * std::log2 (frequency / 1000.0f);
+            ? 20.0f * std::log10 (static_cast<float> (magnitude))
+                + 4.5f * std::log2 (frequency / 1000.0f)
+            : minimumDb;
         targetDb = juce::jlimit (minimumDb, maximumDbRange, targetDb);
 
         const auto index = static_cast<std::size_t> (column);
@@ -335,9 +393,12 @@ void MxEqSpectrum::buildCurve (const std::array<float, maximumColumns>& values,
     if (columnCount < 2 || getWidth() <= 0 || getHeight() <= 0)
         return;
 
-    const auto xForColumn = [this] (int column)
+    const auto plotLeft = juce::jmin (frequencyPlotLeftInset,
+                                      static_cast<float> (getWidth() - 1));
+    const auto xForColumn = [this, plotLeft] (int column)
     {
-        return static_cast<float> (column) * static_cast<float> (getWidth() - 1)
+        return plotLeft + static_cast<float> (column)
+             * (static_cast<float> (getWidth() - 1) - plotLeft)
              / static_cast<float> (columnCount - 1);
     };
     const auto yForColumn = [this, &values] (int column)
@@ -367,7 +428,7 @@ void MxEqSpectrum::buildCurve (const std::array<float, maximumColumns>& values,
     curve.lineTo (xForColumn (columnCount - 1), yForColumn (columnCount - 1));
     fill = curve;
     fill.lineTo (static_cast<float> (getWidth()), static_cast<float> (getHeight()));
-    fill.lineTo (0.0f, static_cast<float> (getHeight()));
+    fill.lineTo (plotLeft, static_cast<float> (getHeight()));
     fill.closeSubPath();
 }
 }

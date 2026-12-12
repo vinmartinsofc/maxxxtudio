@@ -590,14 +590,20 @@ public:
         shell.setDisplayHeightOverride (
             displayHeightForSizeClass (mx::MxSizeClass::M));
         shapePreset.setSkin (mx::MxSkin::current());
-        shapePreset.addItemList (ChainMasterProcessor::factoryPresetNames(), 1);
+        const auto shapePresetNames = ChainMasterProcessor::factoryPresetNames();
+        shapePreset.addItemList (shapePresetNames, 1);
         shapePreset.setSelectedId (1, juce::dontSendNotification);
-        shapePreset.getComboBox().onChange = [this]
+        shapePreset.getComboBox().setTooltip (shapePresetNames[0]);
+        shapePreset.getComboBox().onChange = [this, shapePresetNames]
         {
-            chainProcessor.loadFactoryPreset (shapePreset.getSelectedId() - 1);
+            const auto selectedIndex = shapePreset.getSelectedId() - 1;
+            if (juce::isPositiveAndBelow (selectedIndex, shapePresetNames.size()))
+                shapePreset.getComboBox().setTooltip (shapePresetNames[selectedIndex]);
+            chainProcessor.loadFactoryPreset (selectedIndex);
             controls.shapeDisplay().repaint();
         };
-        shell.addExtraAction (shapePreset, 150);
+        shell.addExtraAction (
+            shapePreset, mx::MxPresetBar::selectorWidthForNames (shapePresetNames));
         std::vector<mx::MxFactoryPreset> presets;
         presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Init"));
         presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Soft Pump", {

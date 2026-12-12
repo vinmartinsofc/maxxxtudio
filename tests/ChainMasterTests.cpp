@@ -113,9 +113,19 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
     REQUIRE (preset != nullptr);
     REQUIRE (shapePreset != nullptr);
     CHECK (shell->arePresetControlsVisible());
+    CHECK (shapePreset->isVisible());
     CHECK (preset->getComboBox().getNumItems() >= 5);
     CHECK (shapePreset->getComboBox().getNumItems()
            == ChainMasterProcessor::factoryPresetNames().size());
+    const auto shapePresetNames = ChainMasterProcessor::factoryPresetNames();
+    CHECK (shapePreset->getWidth()
+           == mx::MxPresetBar::selectorWidthForNames (shapePresetNames));
+    CHECK (shapePreset->getComboBox().getTooltip() == shapePresetNames[0]);
+    const auto longShapeNameIndex = shapePresetNames.indexOf ("Kick Gap 1 Bar Triplet");
+    REQUIRE (longShapeNameIndex >= 0);
+    shapePreset->setSelectedId (longShapeNameIndex + 1);
+    CHECK (shapePreset->getComboBox().getTooltip()
+           == shapePresetNames[longShapeNameIndex]);
     CHECK (preset->getComboBox().getItemText (1).startsWith ("Soft Pump"));
     CHECK (preset->getSelectedId() == 1);
     preset->getComboBox().setSelectedId (2, juce::sendNotificationSync);

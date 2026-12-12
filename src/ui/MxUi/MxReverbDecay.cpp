@@ -292,24 +292,25 @@ void MxReverbDecay::rebuildCache()
                               juce::roundToInt (plotBounds.getY() + 1.0f), 76, 10),
         juce::Justification::centredLeft, false);
 
-    const auto legendY = juce::roundToInt (plotBounds.getBottom() - 13.0f);
-    auto legendX = juce::roundToInt (plotBounds.getRight() - 118.0f);
+    const auto legendRight = juce::roundToInt (plotBounds.getRight() - 8.0f);
+    const auto legendX = legendRight - 48;
+    const auto legendY = juce::roundToInt (plotBounds.getY() + 16.0f);
     const auto drawLegendItem = [&] (const juce::String& label, juce::Colour colour,
-                                    float lineWidth, int itemWidth)
+                                    float lineWidth, int row)
     {
         graphics.setColour (colour);
-        graphics.drawLine (static_cast<float> (legendX), static_cast<float> (legendY + 5),
-                           static_cast<float> (legendX + 10), static_cast<float> (legendY + 5),
+        const auto y = legendY + row * 13;
+        graphics.drawLine (static_cast<float> (legendX), static_cast<float> (y + 5),
+                           static_cast<float> (legendX + 10), static_cast<float> (y + 5),
                            lineWidth);
         graphics.setColour (skin.textSecondary);
         graphics.drawText (label,
-            juce::Rectangle<int> (legendX + 12, legendY, itemWidth - 12, 10),
-            juce::Justification::centredLeft, false);
-        legendX += itemWidth;
+            juce::Rectangle<int> (legendX + 14, y, 34, 10),
+            juce::Justification::centredRight, false);
     };
-    drawLegendItem ("MID", skin.lavaCoreToken, 2.5f, 40);
-    drawLegendItem ("HIGH", skin.lavaAmberToken.withAlpha (0.8f), 1.5f, 44);
-    drawLegendItem ("LOW", skin.textSecondary.withAlpha (0.8f), 1.5f, 34);
+    drawLegendItem ("MID", skin.lavaCoreToken, 2.5f, 0);
+    drawLegendItem ("HIGH", skin.lavaAmberToken.withAlpha (0.8f), 1.5f, 1);
+    drawLegendItem ("LOW", skin.textSecondary.withAlpha (0.8f), 1.5f, 2);
 
     graphics.setColour (skin.textSecondary.withAlpha (0.76f));
     graphics.setFont (juce::Font (Fonts::label (10.0f)).withExtraKerningFactor (0.12f));

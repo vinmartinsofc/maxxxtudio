@@ -27,6 +27,7 @@ public:
     void setPresetControlsVisible (bool);
     void setMenuVisible (bool);
     bool isMenuVisible() const noexcept { return menuVisible; }
+    static int selectorWidthForNames (const juce::StringArray&);
     int getPreferredWidth() const noexcept;
     void setPresetNames (const juce::StringArray&);
     int getSelectedPresetId() const;
@@ -45,6 +46,7 @@ private:
     void movePreset (int direction);
     void showMenu();
     void refreshPresetItems();
+    void updatePresetTooltip();
 
     MxButton previousButton { "<" };
     MxComboBox presetBox { "preset" };

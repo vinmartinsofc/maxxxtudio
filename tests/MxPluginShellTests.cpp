@@ -179,6 +179,29 @@ TEST_CASE ("MxPluginShell preset list refresh does not trigger another preset lo
     CHECK (presetLoads == 0);
 }
 
+TEST_CASE ("Preset selector expands for long names and preserves the full-name tooltip",
+           "[mx-plugin-shell]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    mx::MxPresetBar bar;
+    const juce::StringArray names { "Init", "Four-Band Starting Point" };
+    bar.setPresetNames (names);
+
+    CHECK (mx::MxPresetBar::selectorWidthForNames (names)
+           > mx::MxLayoutTokens::presetSelectorWidth);
+    CHECK (mx::MxPresetBar::selectorWidthForNames (names)
+           <= mx::MxLayoutTokens::presetSelectorMaxWidth);
+    CHECK (bar.getPreferredWidth()
+           > mx::MxLayoutTokens::controlHeight * 2
+                 + mx::MxLayoutTokens::presetSelectorWidth
+                 + mx::MxLayoutTokens::gap * 2);
+
+    bar.setSelectedPresetId (2, juce::dontSendNotification);
+    auto* selector = dynamic_cast<mx::MxComboBox*> (bar.getChildComponent (1));
+    REQUIRE (selector != nullptr);
+    CHECK (selector->getComboBox().getTooltip() == names[1]);
+}
+
 TEST_CASE ("MxPluginShell supports an optional secondary panel", "[mx-plugin-shell]")
 {
     mx::MxPluginShell shell ("DEMO", "Standard editor", mx::MxSizeClass::L);

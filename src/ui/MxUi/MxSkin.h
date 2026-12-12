@@ -8,6 +8,12 @@ namespace mx
 {
 struct MxSkin
 {
+    inline static const std::array<juce::Colour, 8> eqBandColors {{
+        juce::Colour (0xfff4515e), juce::Colour (0xffff9a43),
+        juce::Colour (0xffffd84a), juce::Colour (0xff52dd83),
+        juce::Colour (0xff45d9d0), juce::Colour (0xff5b9cff),
+        juce::Colour (0xffad7dff), juce::Colour (0xffff71bd)
+    }};
     inline static const juce::Colour lavaEmber { 0xffb3200f };
     inline static const juce::Colour lavaOrange { 0xffff6a1a };
     inline static const juce::Colour lavaAmber { 0xffffc24a };

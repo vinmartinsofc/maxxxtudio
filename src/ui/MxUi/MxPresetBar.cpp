@@ -1,5 +1,6 @@
 #include "MxPresetBar.h"
 
+#include "Fonts.h"
 #include "MxLayoutTokens.h"
 
 #include <utility>
@@ -28,6 +29,7 @@ MxPresetBar::MxPresetBar()
     nextButton.onClick = [this] { movePreset (1); };
     presetBox.getComboBox().onChange = [this]
     {
+        updatePresetTooltip();
         if (onPresetChanged && presetBox.getSelectedId() > 0)
             onPresetChanged (presetBox.getSelectedId() - 1);
     };
@@ -67,7 +69,7 @@ int MxPresetBar::getPreferredWidth() const noexcept
     if (presetControlsVisible)
     {
         width += MxLayoutTokens::controlHeight * 2
-               + MxLayoutTokens::presetSelectorWidth;
+               + selectorWidthForNames (presetNames);
         columns += 3;
     }
     if (menuVisible)
@@ -78,6 +80,19 @@ int MxPresetBar::getPreferredWidth() const noexcept
     return width + juce::jmax (0, columns - 1) * MxLayoutTokens::gap;
 }
 
+int MxPresetBar::selectorWidthForNames (const juce::StringArray& names)
+{
+    const auto font = juce::Font (Fonts::label (MxLayoutTokens::labelFontSize));
+    auto textWidth = 0;
+    for (const auto& name : names)
+        textWidth = juce::jmax (
+            textWidth, juce::GlyphArrangement::getStringWidthInt (font, name));
+
+    return juce::jlimit (MxLayoutTokens::presetSelectorWidth,
+                         MxLayoutTokens::presetSelectorMaxWidth,
+                         textWidth + 40);
+}
+
 void MxPresetBar::setPresetNames (const juce::StringArray& names)
 {
     const auto selectedId = presetBox.getSelectedId();
@@ -86,6 +101,8 @@ void MxPresetBar::setPresetNames (const juce::StringArray& names)
     presetBox.setSelectedId (juce::jlimit (0, names.size(),
         selectedId > 0 ? selectedId : (names.isEmpty() ? 0 : 1)),
         juce::dontSendNotification);
+    updatePresetTooltip();
+    resized();
 }
 
 int MxPresetBar::getSelectedPresetId() const
@@ -97,6 +114,7 @@ void MxPresetBar::setSelectedPresetId (int itemId,
                                       juce::NotificationType notification)
 {
     presetBox.setSelectedId (itemId, notification);
+    updatePresetTooltip();
 }
 
 void MxPresetBar::setModified (bool shouldBeModified)
@@ -107,6 +125,7 @@ void MxPresetBar::setModified (bool shouldBeModified)
     const auto selectedId = presetBox.getSelectedId();
     refreshPresetItems();
     presetBox.setSelectedId (selectedId, juce::dontSendNotification);
+    updatePresetTooltip();
 }
 
 void MxPresetBar::setMenuActionEnabled (MxPresetMenuAction action, bool enabled)
@@ -123,7 +142,7 @@ void MxPresetBar::resized()
             MxLayoutTokens::controlHeight));
         bounds.removeFromLeft (MxLayoutTokens::gap);
         presetBox.setBounds (bounds.removeFromLeft (
-            MxLayoutTokens::presetSelectorWidth));
+            selectorWidthForNames (presetNames)));
         bounds.removeFromLeft (MxLayoutTokens::gap);
         nextButton.setBounds (bounds.removeFromLeft (
             MxLayoutTokens::controlHeight));
@@ -187,5 +206,13 @@ void MxPresetBar::refreshPresetItems()
             name << "*";
         presetBox.addItem (name, index + 1);
     }
+}
+
+void MxPresetBar::updatePresetTooltip()
+{
+    const auto selectedIndex = presetBox.getSelectedId() - 1;
+    presetBox.getComboBox().setTooltip (
+        juce::isPositiveAndBelow (selectedIndex, presetNames.size())
+            ? presetNames[selectedIndex] : juce::String());
 }
 }

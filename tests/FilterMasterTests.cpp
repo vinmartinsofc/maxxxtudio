@@ -204,7 +204,13 @@ TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
     auto* preset = findComboBox (*editor, "preset");
     REQUIRE (preset != nullptr);
     CHECK (preset->getNumItems() >= 5);
+    const juce::StringArray presetNames {
+        "Init", "Subsonic Cut", "Warm Low Pass", "Vocal Presence", "Resonant Sweep"
+    };
+    CHECK (preset->getWidth()
+           == mx::MxPresetBar::selectorWidthForNames (presetNames));
     preset->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (preset->getTooltip() == "Subsonic Cut");
     CHECK (std::abs (processor.getParameterValue ("filter_1_cutoff") - 30.0f) < 0.01f);
 
     for (const auto size : std::array<juce::Point<int>, 3> {{

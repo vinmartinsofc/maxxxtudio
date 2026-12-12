@@ -912,7 +912,7 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     CompMasterProcessor processor;
     REQUIRE (processor.getName() == "Comp Master");
     REQUIRE (processor.getParameters().size() == 9);
-    REQUIRE (std::abs (processor.getParameters()[0]->getValue() - 1.0f) < 0.00001f);
+    REQUIRE (std::abs (processor.getParameters()[0]->getValue() - 0.7f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[1]->getValue() - 3.0f / 19.0f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[7]->getValue() - 0.5f) < 0.00001f);
     REQUIRE (std::abs (processor.getParameters()[8]->getValue() - 0.5f) < 0.00001f);
@@ -1241,7 +1241,7 @@ TEST_CASE ("Reverb Master Stage 3 display reflects its decay and peak inputs")
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     REQUIRE (editor->getWidth() == 640);
-    REQUIRE (editor->getHeight() == 360);
+    REQUIRE (editor->getHeight() == 320);
 
     auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
     REQUIRE (shell != nullptr);
@@ -1394,6 +1394,12 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     juce::Image spectrumImage (juce::Image::ARGB, 320, 130, true);
     juce::Graphics spectrumGraphics (spectrumImage);
     spectrum.paint (spectrumGraphics);
+
+    mx::MxEqSpectrum silentSpectrum;
+    silentSpectrum.setGraphSize (320, 130);
+    silentSpectrum.setAnalyzerData (preBins.data(), preBins.data(),
+        static_cast<int> (preBins.size()), 48000.0f, 4096.0f / 48000.0f);
+    CHECK (silentSpectrum.getMaximumDb() <= -89.0f);
 #endif
 
     juce::MemoryBlock state;
@@ -1460,6 +1466,27 @@ TEST_CASE ("EQ Master factory presets load from categories and include output ga
     }();
     REQUIRE (bassCategory > 0);
     (*category)->setSelectedId (bassCategory);
+
+    mx::MxPluginShell* shell = nullptr;
+    for (int index = 0; index < editor->getNumChildComponents(); ++index)
+        if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (
+                editor->getChildComponent (index)))
+            shell = candidate;
+    REQUIRE (shell != nullptr);
+    REQUIRE (shell->onNextPresetRequested);
+    REQUIRE (shell->onPreviousPresetRequested);
+    shell->onNextPresetRequested();
+    CHECK (processor.getPresetName() == "Sub Clean");
+    CHECK ((*category)->getSelectedId() == bassCategory);
+    shell->onNextPresetRequested();
+    CHECK (processor.getPresetName() == "Sub Clean");
+    CHECK ((*category)->getSelectedId() == bassCategory);
+    shell->onPreviousPresetRequested();
+    CHECK (processor.getPresetName() == "Bass DI Tight");
+    CHECK ((*category)->getSelectedId() == bassCategory);
+    shell->onPreviousPresetRequested();
+    CHECK (processor.getPresetName() == "Bass DI Tight");
+    CHECK ((*category)->getSelectedId() == bassCategory);
 
     const auto parameter = [&processor] (const juce::String& id)
         -> juce::AudioProcessorParameter*

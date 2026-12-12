@@ -167,6 +167,7 @@ public:
     {
         presetNames = names;
         presetBar.setPresetNames (names);
+        resized();
     }
 
     int getSelectedPresetId() const

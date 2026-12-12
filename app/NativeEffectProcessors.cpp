@@ -1738,9 +1738,12 @@ public:
 #if MAXXXTUDIO_COMP_STAGE2A_UI
         const auto heroExtent = juce::roundToInt (
             72.0f * mx::MxLayoutTokens::pluginKnobVisualScale);
-        const auto commonKnobHeight = controls.front()->getKnob().getPreferredHeight();
+        constexpr int knobRowClearance = 13;
+        const auto commonKnobHeight =
+            controls.front()->getKnob().getPreferredHeight() + knobRowClearance;
         const auto commonKnobCentreY =
-            mx::MxLayoutTokens::pluginKnobLabelHeight + heroExtent / 2;
+            mx::MxLayoutTokens::pluginKnobLabelHeight + heroExtent / 2
+            + knobRowClearance;
         for (auto& control : controls)
             control->setCommonRowLayout (commonKnobHeight, commonKnobCentreY);
         grRing.setSkin (mx::MxSkin::current());
@@ -1861,7 +1864,8 @@ public:
             return mx::MxFactoryPreset { name, std::move (values) };
         };
         std::vector<mx::MxFactoryPreset> presets;
-        presets.push_back (makePreset ("Init", {}));
+        presets.push_back (makePreset ("Init", {
+            {"threshold", "-18 dB"} }));
         presets.push_back (makePreset ("Gentle Bus Glue", {
             {"threshold", "-24 dB"}, {"ratio", "2.0:1"}, {"attack", "30 ms"},
             {"release", "250 ms"}, {"knee", "12 dB"}, {"makeup", "3 dB"},
@@ -2278,6 +2282,14 @@ public:
                 presetController->onPresetLoaded();
             presetController->refresh();
         };
+        shell.onPreviousPresetRequested = [this]
+        {
+            movePresetWithinSelectedCategory (-1);
+        };
+        shell.onNextPresetRequested = [this]
+        {
+            movePresetWithinSelectedCategory (1);
+        };
         selectCategoryForCurrentPreset();
 
         outputGainControl = std::make_unique<mx::MxKnob> (
@@ -2552,15 +2564,35 @@ private:
             category.setSelectedId (categoryIndex + 1, juce::dontSendNotification);
     }
 
+    void movePresetWithinSelectedCategory (int direction)
+    {
+        if (presetManager == nullptr || direction == 0)
+            return;
+
+        const auto categoryIndex = category.getSelectedId() - 1;
+        if (! juce::isPositiveAndBelow (categoryIndex, factoryCategories.size()))
+            return;
+
+        const auto currentIndex = presetManager->getCurrentPresetIndex();
+        if (! juce::isPositiveAndBelow (currentIndex, presetCategoryNames.size())
+            || presetCategoryNames[currentIndex] != factoryCategories[categoryIndex])
+            return;
+
+        for (auto index = currentIndex + direction;
+             juce::isPositiveAndBelow (index, presetCategoryNames.size());
+             index += direction)
+        {
+            if (presetCategoryNames[index] != factoryCategories[categoryIndex])
+                continue;
+            if (shell.onPresetChanged)
+                shell.onPresetChanged (index);
+            return;
+        }
+    }
+
     juce::Colour bandColour (int band) const
     {
-        const auto& skin = display.getSkin();
-        const std::array<juce::Colour, EqMasterProcessor::bandCount> colours {
-            skin.accentWarning, skin.lavaAmberToken, skin.accent,
-            skin.meterGreen, skin.meterYellow, skin.accentStart,
-            skin.accentEnd, skin.accentClip
-        };
-        return colours[static_cast<std::size_t> (
+        return mx::MxSkin::eqBandColors[static_cast<std::size_t> (
             std::clamp (band, 0, EqMasterProcessor::bandCount - 1))];
     }
 
@@ -2599,17 +2631,20 @@ private:
         const int stripY = bounds.getHeight() - stripHeight;
         constexpr int comboHeight = 28;
         constexpr int controlGap = 2;
+        constexpr int channelWidth = 74;
         int x = 0;
-        constexpr int knobCellWidth = 64;
+        constexpr int knobCellWidth = 62;
         const int knobsX = bounds.getRight() - 4 * knobCellWidth;
         const int analyzerWidth = juce::jmax (
-            80, juce::jmin (110, knobsX - 4 * controlGap - 64 - 72 - 58 - 40));
+            80, juce::jmin (110, knobsX - 4 * controlGap - 64 - 72
+                                  - channelWidth - 40));
         type.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 64, comboHeight);
         x += 64 + controlGap;
         slope.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 72, comboHeight);
         x += 72 + controlGap;
-        channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 58, comboHeight);
-        x += 58 + controlGap;
+        channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2,
+                               channelWidth, comboHeight);
+        x += channelWidth + controlGap;
         analyzerMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2,
                                 analyzerWidth, comboHeight);
         x += analyzerWidth + controlGap;
@@ -3326,7 +3361,7 @@ CompMasterProcessor::CompMasterProcessor()
     , scopeMaximums (std::make_unique<std::atomic<float>[]> (scopeBufferSize))
     , scopeGainReductions (std::make_unique<std::atomic<float>[]> (scopeBufferSize))
 {
-    addParameter (new EffectParameter ("threshold", "Threshold", 1.0f, 1.0f,
+    addParameter (new EffectParameter ("threshold", "Threshold", 0.7f, 0.7f,
                                        EffectParameter::Kind::Threshold));
     addParameter (new EffectParameter ("ratio", "Ratio", 3.0f / 19.0f, 3.0f / 19.0f,
                                        EffectParameter::Kind::Ratio));

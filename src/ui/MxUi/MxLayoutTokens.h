@@ -156,7 +156,7 @@ struct MxLayoutTokens final
     static constexpr int compactKnobCellWidth = 56;
     static constexpr int compactControlCellWidth = 60;
     static constexpr int secondaryChoiceCellWidth = 120;
-    static constexpr int savedPatternSelectorWidth = 150;
+    static constexpr int savedPatternSelectorWidth = 166;
     static constexpr int primeToggleWidth = 80;
     static constexpr int mainKnobCellWidth = 58;
     static constexpr int mainRightInputOutputCellWidth = 60;
@@ -213,6 +213,7 @@ struct MxLayoutTokens final
     static constexpr int transferCurveLabelHeight = 13;
     static constexpr int transferCurveOutputLabelWidth = 55;
     static constexpr int presetSelectorWidth = 108;
+    static constexpr int presetSelectorMaxWidth = 240;
     static constexpr int resetButtonWidth = 44;
     static constexpr int headerWideActionWidth = 64;
     static constexpr int choiceLabelWidth = 88;
