@@ -167,6 +167,10 @@ void ReverbMasterProcessor::prepareToPlay (double newSampleRate, int)
     predelayWriteIndex = 0;
     outputPeaks[0].store (0.0f, std::memory_order_relaxed);
     outputPeaks[1].store (0.0f, std::memory_order_relaxed);
+    inputPeaks[0].store (0.0f, std::memory_order_relaxed);
+    inputPeaks[1].store (0.0f, std::memory_order_relaxed);
+    wetPeaks[0].store (0.0f, std::memory_order_relaxed);
+    wetPeaks[1].store (0.0f, std::memory_order_relaxed);
 }
 
 void ReverbMasterProcessor::releaseResources()
@@ -240,11 +244,13 @@ void ReverbMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 
     const auto diffusionGain = modeDiffusionGains[static_cast<std::size_t> (mode)];
-    std::array<float, 2> peaks {};
+    std::array<float, 2> peaks {}, blockInputPeaks {}, blockWetPeaks {};
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
     {
         const auto dryLeft = buffer.getSample (0, sample);
         const auto dryRight = channels > 1 ? buffer.getSample (1, sample) : dryLeft;
+        blockInputPeaks[0] = std::max (blockInputPeaks[0], std::abs (dryLeft));
+        blockInputPeaks[1] = std::max (blockInputPeaks[1], std::abs (dryRight));
         const std::array<float, 2> dry { dryLeft, dryRight };
         std::array<float, 2> delayedInput {};
         for (std::size_t channel = 0; channel < 2; ++channel)
@@ -276,6 +282,8 @@ void ReverbMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const auto wetSide = 0.5f * (wet[0] - wet[1]) * width;
         wet[0] = wetMid + wetSide;
         wet[1] = wetMid - wetSide;
+        blockWetPeaks[0] = std::max (blockWetPeaks[0], std::abs (wet[0]));
+        blockWetPeaks[1] = std::max (blockWetPeaks[1], std::abs (wet[1]));
 
         const auto outputLeft = dryLeft * dryGain + wet[0] * wetGain;
         const auto outputRight = dryRight * dryGain + wet[1] * wetGain;
@@ -288,6 +296,10 @@ void ReverbMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     outputPeaks[0].store (peaks[0], std::memory_order_relaxed);
     outputPeaks[1].store (peaks[1], std::memory_order_relaxed);
+    inputPeaks[0].store (blockInputPeaks[0], std::memory_order_relaxed);
+    inputPeaks[1].store (blockInputPeaks[1], std::memory_order_relaxed);
+    wetPeaks[0].store (blockWetPeaks[0], std::memory_order_relaxed);
+    wetPeaks[1].store (blockWetPeaks[1], std::memory_order_relaxed);
 }
 
 double ReverbMasterProcessor::getTailLengthSeconds() const
@@ -304,7 +316,10 @@ juce::AudioProcessorEditor* ReverbMasterProcessor::createEditor()
 void ReverbMasterProcessor::getStateInformation (juce::MemoryBlock& destination)
 {
     if (const auto xml = parameters.copyState().createXml())
+    {
+        xml->setAttribute ("presetName", presetName);
         copyXmlToBinary (*xml, destination);
+    }
 }
 
 void ReverbMasterProcessor::setStateInformation (const void* data, int size)
@@ -313,6 +328,9 @@ void ReverbMasterProcessor::setStateInformation (const void* data, int size)
     {
         const auto restored = juce::ValueTree::fromXml (*xml);
         if (restored.isValid() && restored.getType() == parameters.state.getType())
+        {
             parameters.replaceState (restored);
+            presetName = xml->getStringAttribute ("presetName");
+        }
     }
 }

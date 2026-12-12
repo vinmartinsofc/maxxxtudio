@@ -159,6 +159,26 @@ TEST_CASE ("MxPluginShell keeps body and optional footer within its layout", "[m
     CHECK (shell.getSelectedPresetId() == 1);
 }
 
+TEST_CASE ("MxPluginShell preset list refresh does not trigger another preset load",
+           "[mx-plugin-shell]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    mx::MxPluginShell shell ("DEMO");
+    shell.setPresetNames ({ "Init", "Bright" });
+
+    int presetLoads = 0;
+    shell.onPresetChanged = [&] (int)
+    {
+        ++presetLoads;
+        if (presetLoads < 4)
+            shell.setPresetNames ({ "Init", "Bright" });
+    };
+    shell.setPresetNames ({ "Init", "Bright" });
+
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (presetLoads == 0);
+}
+
 TEST_CASE ("MxPluginShell supports an optional secondary panel", "[mx-plugin-shell]")
 {
     mx::MxPluginShell shell ("DEMO", "Standard editor", mx::MxSizeClass::L);

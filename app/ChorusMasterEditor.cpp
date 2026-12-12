@@ -6,9 +6,12 @@
 #include "MxLayoutTokens.h"
 #include "MxLavaKnobControl.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "NativePluginPresets.h"
 
 #include <array>
 #include <cmath>
@@ -245,8 +248,53 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
     shell->setDisplay (&controls->motionDisplay());
     shell->setBody (*controls);
     shell->setDisplayHeightOverride (displayHeightFor (mx::MxSizeClass::M));
-    shell->setPresetNames (juce::StringArray { "Init" });
-    shell->setSelectedPresetId (1, juce::dontSendNotification);
+    shell->setPresetControlsVisible (true);
+    std::vector<mx::MxFactoryPreset> presets;
+    presets.push_back (mx::makeNativeFactoryPreset (processor, "Init"));
+    presets.push_back (mx::makeNativeFactoryPreset (processor, "Subtle Width", {
+        { "rate", "0.35 Hz" }, { "depth", "25%" }, { "delay", "12 ms" },
+        { "width", "85%" }, { "feedback", "8%" }, { "mix", "25%" }
+    }));
+    presets.push_back (mx::makeNativeFactoryPreset (processor, "Ensemble", {
+        { "rate", "1.2 Hz" }, { "depth", "45%" }, { "delay", "20 ms" },
+        { "width", "95%" }, { "feedback", "10%" }, { "mix", "40%" },
+        { "mode", "Ensemble" }
+    }));
+    presets.push_back (mx::makeNativeFactoryPreset (processor, "Vibrato", {
+        { "rate", "5 Hz" }, { "depth", "75%" }, { "delay", "8 ms" },
+        { "width", "35%" }, { "feedback", "0%" }, { "mix", "60%" },
+        { "mode", "Vibrato" }
+    }));
+    presets.push_back (mx::makeNativeFactoryPreset (processor, "Slow Doubler", {
+        { "rate", "0.25 Hz" }, { "depth", "20%" }, { "delay", "24 ms" },
+        { "width", "100%" }, { "feedback", "5%" }, { "mix", "35%" }
+    }));
+    auto& state = processor.getParameters();
+    presetManager = std::make_unique<mx::MxPresetManager> (
+        processor, "Chorus Master", std::move (presets),
+        state.state.getProperty ("presetName").toString().isEmpty()
+            ? "Init" : state.state.getProperty ("presetName").toString(),
+        [this] (const juce::String& name)
+        {
+            processor.getParameters().state.setProperty ("presetName", name, nullptr);
+        });
+    presetController = std::make_unique<mx::MxPresetController> (*shell, *presetManager);
+    shell->onResetRequested = [this]
+    {
+        juce::String error;
+        if (! presetManager->loadPreset (0, error))
+        {
+            juce::Logger::writeToLog (error);
+            return;
+        }
+        if (presetController->onPresetLoaded)
+            presetController->onPresetLoaded();
+        presetController->refresh();
+    };
+    presetController->onPresetLoaded = [this]
+    {
+        controls->motionDisplay().repaint();
+    };
     addAndMakeVisible (*shell);
     setResizable (false, false);
     const auto defaultSize = sizeForClass (mx::MxSizeClass::M);

@@ -45,6 +45,17 @@ float processSine (FilterMasterProcessor& processor, float frequency)
                 * static_cast<double> (buffer.getSample (0, sample));
     return static_cast<float> (std::sqrt (energy / (sampleCount - analysisStart)));
 }
+
+juce::ComboBox* findComboBox (juce::Component& root, const juce::String& name)
+{
+    if (root.getName() == name)
+        if (auto* combo = dynamic_cast<juce::ComboBox*> (&root))
+            return combo;
+    for (int index = 0; index < root.getNumChildComponents(); ++index)
+        if (auto* result = findComboBox (*root.getChildComponent (index), name))
+            return result;
+    return nullptr;
+}
 }
 
 TEST_CASE ("Filter Master exposes four stable filters and modulation parameters",
@@ -189,6 +200,12 @@ TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
     CHECK (editor->getHeight() == mx::MxLayoutTokens::filterSizeMHeight);
     auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
     REQUIRE (shell != nullptr);
+    CHECK (shell->arePresetControlsVisible());
+    auto* preset = findComboBox (*editor, "preset");
+    REQUIRE (preset != nullptr);
+    CHECK (preset->getNumItems() >= 5);
+    preset->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (std::abs (processor.getParameterValue ("filter_1_cutoff") - 30.0f) < 0.01f);
 
     for (const auto size : std::array<juce::Point<int>, 3> {{
              { mx::MxLayoutTokens::filterSizeSWidth,

@@ -9,11 +9,14 @@
 #include "MxLayoutTokens.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxSkinManager.h"
 #include "MxTabBar.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "NativePluginPresets.h"
 #include "StereoLevelMeter.h"
 
 #include <algorithm>
@@ -22,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -1332,13 +1336,68 @@ public:
           secondaryPanels (state, processor)
     {
         skin.textureOpacity = 0.12f;
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.setSkin (skin);
         mainArea.setSkin (skin);
         secondaryPanels.setSkin (skin);
         shell.setBody (mainArea);
         shell.setSecondaryPanel (&secondaryPanels);
         shell.onResetRequested = [this] { resetParameters(); };
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Slapback", {
+            { "mode", "Single Echo" }, { "style", "Studio Tape" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "120 ms" },
+            { "delay_right_ms", "120 ms" }, { "feedback", "14%" },
+            { "mix", "22%" }, { "saturation", "10%" }, { "low_cut_hz", "120 Hz" },
+            { "high_cut_hz", "12000 Hz" }, { "width", "35%" },
+            { "output_gain_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Tape Echo", {
+            { "mode", "Dual Echo" }, { "style", "Space Echo" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "360 ms" },
+            { "delay_right_ms", "540 ms" }, { "feedback", "55%" },
+            { "mix", "35%" }, { "saturation", "42%" }, { "low_cut_hz", "90 Hz" },
+            { "high_cut_hz", "6500 Hz" }, { "wobble_depth_ms", "3 ms" },
+            { "wobble_rate_hz", "0.25 Hz" }, { "output_gain_db", "-1.5 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Ping Pong", {
+            { "mode", "Ping Pong" }, { "style", "Digital Delay" },
+            { "sync_mode", "BPM" }, { "division_left", "1/8" },
+            { "division_right", "1/8 dotted" }, { "feedback", "40%" },
+            { "mix", "32%" }, { "width", "160%" }, { "offset_ms", "25 ms" },
+            { "pan_shape", "Alternate" }, { "input_gain_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Rhythm Echo", {
+            { "mode", "Rhythm Echo" }, { "style", "Digital Delay" },
+            { "sync_mode", "BPM" }, { "delay_ms", "375 ms" },
+            { "delay_right_ms", "500 ms" }, { "feedback", "24%" },
+            { "mix", "30%" }, { "repeat_count", "6 taps" },
+            { "pattern_length_beats", "4 beats" }, { "warp", "12%" },
+            { "grid_beats", "1/16" }, { "rhythm_shape", "Decay" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "Echo Master", std::move (presets),
+            state.state.getProperty ("presetName").toString().isEmpty()
+                ? "Init" : state.state.getProperty ("presetName").toString(),
+            [this] (const juce::String& name)
+            {
+                state.state.setProperty ("presetName", name, nullptr);
+            });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this] { updateUi(); };
+        shell.onResetRequested = [this]
+        {
+            juce::String error;
+            if (! presetManager->loadPreset (0, error))
+            {
+                juce::Logger::writeToLog (error);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
+        };
         mainArea.onRhythmModeSelected = [this]
         {
             secondaryPanels.selectPanel (2);
@@ -1398,6 +1457,8 @@ private:
     mx::MxPluginShell shell;
     EchoMainArea mainArea;
     EchoSecondaryPanels secondaryPanels;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
 

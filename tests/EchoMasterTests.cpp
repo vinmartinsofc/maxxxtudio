@@ -259,8 +259,14 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     REQUIRE (bpm != nullptr);
     REQUIRE (rhythmEditor != nullptr);
     CHECK (shell->getSizeClass() == mx::MxSizeClass::L);
-    CHECK_FALSE (shell->arePresetControlsVisible());
+    CHECK (shell->arePresetControlsVisible());
     CHECK (shell->isSecondaryPanelVisible());
+    auto* preset = findNamedComponent<juce::ComboBox> (*editor, "preset");
+    REQUIRE (preset != nullptr);
+    CHECK (preset->getNumItems() >= 5);
+    preset->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (std::abs (processor.getParameters().getRawParameterValue ("delay_ms")->load()
+                     - 120.0f) < 0.01f);
     CHECK (mainArea->getHeight() == mx::MxLayoutTokens::pluginMainAreaHeight);
     CHECK (secondaryArea->getHeight() == mx::MxLayoutTokens::pluginSecondaryAreaHeight);
     CHECK (mainArea->getBottom() + mx::MxLayoutTokens::gap <= secondaryArea->getY());

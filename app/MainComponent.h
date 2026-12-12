@@ -270,6 +270,7 @@ private:
     int nextPluginCascadeIndex = 0;
     int nextPadEffectWindowId = -1;
     int pluginWindowScrollOffset = 0, pluginWindowScrollRange = 0;
+    bool pluginWindowZOrderUpdatePending = false;
     std::uintptr_t pluginNavigatorForegroundWindow = 0;
     int previewLoadToken = 0;
     std::shared_ptr<const AudioFileData> currentAudioPreview;

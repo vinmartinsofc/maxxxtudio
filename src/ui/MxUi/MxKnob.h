@@ -4,6 +4,7 @@
 #include "MxSkin.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <functional>
+#include <optional>
 
 namespace mx
 {
@@ -20,7 +21,8 @@ juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
                              float startProportion, float endProportion);
 void drawKnobValueArc (juce::Graphics&, juce::Point<float> centre, float radius,
                        float proportion, const MxSkin&, float knobDiameter = 0.0f,
-                       float startProportion = 0.0f);
+                       float startProportion = 0.0f,
+                       std::optional<juce::Colour> accentOverride = std::nullopt);
 void drawKnobModulationRange (juce::Graphics&, juce::Point<float> centre, float radius,
                              float lowerProportion, float upperProportion,
                              const MxSkin&);
@@ -71,9 +73,12 @@ public:
 
     void setSkin (MxSkin);
     void setLabelBelowKnob (bool);
+    void setKnobCentreY (int);
     void setValueFieldVisible (bool);
     void setOriginMarkerVisible (bool);
     void setBipolarValueArcVisible (bool);
+    void setValueAccentColour (juce::Colour);
+    void clearValueAccentColour();
     bool isBipolarValueArcVisible() const noexcept { return bipolarValueArcVisible; }
     void setModulationRange (float lowerProportion, float upperProportion);
     void setParameterAttachment (juce::AudioProcessorValueTreeState&,
@@ -112,8 +117,10 @@ private:
     juce::String attachedParameterId;
     std::function<juce::String()> valueTextOverride;
     bool labelBelowKnob = false;
+    int knobCentreY = -1;
     bool originMarkerVisible = false;
     bool bipolarValueArcVisible = false;
+    std::optional<juce::Colour> valueAccentColour;
     MxSkin skin;
     RotaryLookAndFeel rotaryLookAndFeel;
     juce::Slider slider;

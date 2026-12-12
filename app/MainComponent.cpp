@@ -3613,8 +3613,12 @@ void MainComponent::scrollPluginWindowsTo (int offset)
 
 void MainComponent::updatePluginWindowZOrder()
 {
+    if (pluginWindowZOrderUpdatePending)
+        return;
+
+    pluginWindowZOrderUpdatePending = true;
     juce::Component::SafePointer<MainComponent> safeThis (this);
-    juce::MessageManager::callAsync ([safeThis]
+    const auto queued = juce::MessageManager::callAsync ([safeThis]
     {
         if (safeThis == nullptr)
             return;
@@ -3636,7 +3640,10 @@ void MainComponent::updatePluginWindowZOrder()
             && (juce::Process::isForegroundProcess()
                 || RemotePluginProcessor::isPluginEditorForeground()))
             safeThis->pluginWindowNavigator->toFront (false);
+        safeThis->pluginWindowZOrderUpdatePending = false;
     });
+    if (! queued)
+        pluginWindowZOrderUpdatePending = false;
 }
 
 // ------------------------------------------------------------ layout

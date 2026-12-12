@@ -97,8 +97,17 @@ int MxLavaKnobControl::getPreferredHeight() const noexcept
 {
     const auto capDiameter = static_cast<float> (MxLavaKnob::diameterFor (size))
                            * MxSkin::lavaKnobCapDiameterRatio;
-    return knob.getPreferredHeight() + 3
+    return (commonKnobComponentHeight > 0
+                ? commonKnobComponentHeight : knob.getPreferredHeight()) + 3
          + MxValuePill::preferredHeight (capDiameter);
+}
+
+void MxLavaKnobControl::setCommonRowLayout (int knobComponentHeight,
+                                            int knobCentreY)
+{
+    commonKnobComponentHeight = juce::jmax (0, knobComponentHeight);
+    knob.setKnobCentreY (knobCentreY);
+    resized();
 }
 
 void MxLavaKnobControl::setValueTextOverride (
@@ -116,7 +125,8 @@ void MxLavaKnobControl::refreshValue()
 
 void MxLavaKnobControl::resized()
 {
-    const auto knobHeight = knob.getPreferredHeight();
+    const auto knobHeight = commonKnobComponentHeight > 0
+        ? commonKnobComponentHeight : knob.getPreferredHeight();
     knob.setBounds (0, 0, getWidth(), knobHeight);
 
     const auto capDiameter = static_cast<float> (MxLavaKnob::diameterFor (size))

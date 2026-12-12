@@ -6,12 +6,16 @@
 #include "MxKnobRow.h"
 #include "MxLayoutTokens.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "NativePluginPresets.h"
 #include "StereoLevelMeter.h"
 #include <functional>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -280,10 +284,18 @@ public:
         {
             drawTransferCurve (graphics, bounds);
         });
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.onResetRequested = [this]
         {
-            processor.resetParametersToDefaults();
+            juce::String error;
+            if (! presetManager->loadPreset (0, error))
+            {
+                juce::Logger::writeToLog (error);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
         };
         controls.setSkin (uiSkin);
         footer.setSkin (uiSkin);
@@ -292,6 +304,38 @@ public:
         shell.setDisplay (&transferDisplay);
         shell.setBody (controls);
         shell.setFooter (&footer);
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Warm Saturation", {
+            { "input_db", "3 dB" }, { "effect", "28%" }, { "curve", "12" },
+            { "output_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Tube Drive", {
+            { "input_db", "6 dB" }, { "effect", "45%" }, { "curve", "22" },
+            { "output_db", "-4 dB" }, { "clip_0db", "Off" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Bright Harmonics", {
+            { "input_db", "2 dB" }, { "effect", "24%" }, { "curve", "-18" },
+            { "output_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Three-Band Color", {
+            { "input_db", "3 dB" }, { "effect", "32%" }, { "curve", "18" },
+            { "output_db", "-2 dB" }, { "band_split", "On" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "Harmonic Master", std::move (presets),
+            state.state.getProperty ("presetName").toString().isEmpty()
+                ? "Init" : state.state.getProperty ("presetName").toString(),
+            [this] (const juce::String& name)
+            {
+                state.state.setProperty ("presetName", name, nullptr);
+            });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            controls.updateMeters();
+            transferDisplay.repaint();
+        };
         addAndMakeVisible (shell);
 
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
@@ -397,6 +441,8 @@ private:
     mx::MxGlassDisplay transferDisplay;
     HarmonicControlRow controls;
     HarmonicFooter footer;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
 

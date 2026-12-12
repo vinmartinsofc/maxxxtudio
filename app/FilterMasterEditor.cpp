@@ -9,11 +9,14 @@
 #include "MxLavaKnobControl.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxSkinManager.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 #include "Theme.h"
+#include "NativePluginPresets.h"
 
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
@@ -1265,17 +1268,68 @@ public:
         shell.setSkin (skin);
         shell.setDisplay (&display);
         shell.setBody (body);
-        shell.setPresetNames ({ "Init" });
-        shell.setSelectedPresetId (1, juce::dontSendNotification);
+        shell.setPresetControlsVisible (true);
         shell.setDisplayHeightOverride (
             displayHeightFor (mx::MxSizeClass::M, mx::MxLayoutTokens::filterSizeMHeight));
-        shell.onPresetChanged = [] (int) {};
         shell.onResetRequested = [this] { body.resetParameters(); };
         body.setSkin (skin);
         body.setSelectionCallback (
             [this] (int index) { display.setSelectedFilter (index); });
         display.setFilterSelectionCallback (
             [this] (int index) { body.selectFilterFromDisplay (index); });
+        auto* parameterState = &effect.getParameters();
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (effect, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (effect, "Subsonic Cut", {
+            { "filter_1_enabled", "On" }, { "filter_1_type", "High Pass" },
+            { "filter_1_cutoff", "30 Hz" }, { "filter_1_q", "0.707" },
+            { "filter_1_slope", "12 dB/oct" }, { "mix", "100%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (effect, "Warm Low Pass", {
+            { "filter_1_enabled", "On" }, { "filter_1_type", "Low Pass" },
+            { "filter_1_cutoff", "8500 Hz" }, { "filter_1_q", "0.8" },
+            { "filter_1_drive", "3 dB" }, { "mix", "100%" },
+            { "output_gain_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (effect, "Vocal Presence", {
+            { "filter_1_enabled", "On" }, { "filter_1_type", "High Pass" },
+            { "filter_1_cutoff", "110 Hz" }, { "filter_1_q", "0.707" },
+            { "filter_2_enabled", "On" }, { "filter_2_type", "High Shelf" },
+            { "filter_2_cutoff", "4500 Hz" }, { "filter_2_gain", "2.5 dB" },
+            { "filter_2_q", "0.707" }, { "mix", "100%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (effect, "Resonant Sweep", {
+            { "filter_1_enabled", "On" }, { "filter_1_type", "Low Pass" },
+            { "filter_1_cutoff", "1600 Hz" }, { "filter_1_q", "4" },
+            { "filter_1_drive", "2 dB" }, { "filter_1_lfo_cutoff_amount", "1.25 oct" },
+            { "lfo_rate_hz", "0.35 Hz" }, { "mix", "80%" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            effect, "Filter Master", std::move (presets),
+            parameterState->state.getProperty ("presetName").toString().isEmpty()
+                ? "Init" : parameterState->state.getProperty ("presetName").toString(),
+            [parameterState] (const juce::String& name)
+            {
+                parameterState->state.setProperty ("presetName", name, nullptr);
+            });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            display.updateSpectrum();
+            body.updateControls();
+        };
+        shell.onResetRequested = [this]
+        {
+            juce::String error;
+            if (! presetManager->loadPreset (0, error))
+            {
+                juce::Logger::writeToLog (error);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
+        };
         addAndMakeVisible (shell);
 
         setResizable (false, false);
@@ -1338,6 +1392,8 @@ private:
     mx::MxPluginShell shell;
     FilterResponseView display;
     FilterMasterBody body;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
 

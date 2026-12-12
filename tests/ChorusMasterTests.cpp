@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "ChorusMasterProcessor.h"
+#include "MxComboBox.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -136,4 +137,14 @@ TEST_CASE ("Chorus Master editor creates its MxUi shell and controls", "[chorus-
     CHECK (findNamedComponent (*editor, "chorus_motion_display") != nullptr);
     CHECK (findNamedComponent (*editor, "rate") != nullptr);
     CHECK (findNamedComponent (*editor, "bypass") != nullptr);
+    auto* preset = dynamic_cast<mx::MxComboBox*> (
+        findNamedComponent (*editor, "preset"));
+    REQUIRE (preset != nullptr);
+    CHECK (preset->getComboBox().getNumItems() >= 5);
+    CHECK (preset->getComboBox().getItemText (1).startsWith ("Subtle Width"));
+    CHECK (preset->getSelectedId() == 1);
+    preset->getComboBox().setSelectedId (2, juce::sendNotificationSync);
+    CHECK (preset->getSelectedId() == 2);
+    CHECK (std::abs (processor.getParameters().getRawParameterValue ("depth")->load()
+                     - 0.25f) < 0.001f);
 }

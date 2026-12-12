@@ -80,7 +80,8 @@ juce::Path knobValueArcPath (juce::Point<float> centre, float radius,
 
 void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
                        float radius, float proportion, const MxSkin& skin,
-                       float knobDiameter, float startProportion)
+                       float knobDiameter, float startProportion,
+                       std::optional<juce::Colour> accentOverride)
 {
     const auto startValue = juce::jlimit (0.0f, 1.0f, startProportion);
     const auto endValue = juce::jlimit (0.0f, 1.0f, proportion);
@@ -105,7 +106,8 @@ void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
         const auto end = knobIndicatorPoint (centre, radius, endValue);
         for (std::size_t layer = 0; layer < MxSkin::lavaArcGlowAlpha.size(); ++layer)
         {
-            graphics.setColour (skin.lavaGlowToken.withAlpha (
+            const auto glow = accentOverride.value_or (skin.lavaGlowToken);
+            graphics.setColour (glow.withAlpha (
                 MxSkin::lavaArcGlowAlpha[layer] * intensity));
             graphics.strokePath (value, juce::PathStrokeType (
                 lavaArcGlowStrokeWidth (knobDiameter > 0.0f ? knobDiameter : radius * 2.0f,
@@ -114,34 +116,40 @@ void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
         }
 
         juce::ColourGradient heat (
-            skin.lavaEmberToken, start.x, start.y,
-            skin.lavaAmberToken, end.x, end.y, false);
-        heat.addColour (0.5, skin.lavaOrangeToken);
+            accentOverride ? accentOverride->darker (0.25f) : skin.lavaEmberToken,
+            start.x, start.y,
+            accentOverride ? accentOverride->brighter (0.15f) : skin.lavaAmberToken,
+            end.x, end.y, false);
+        heat.addColour (0.5, accentOverride.value_or (skin.lavaOrangeToken));
         graphics.setGradientFill (heat);
         graphics.strokePath (value, juce::PathStrokeType (
             thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        graphics.setColour (skin.lavaCoreToken);
+        graphics.setColour (accentOverride
+            ? accentOverride->brighter (0.20f) : skin.lavaCoreToken);
         graphics.strokePath (value, juce::PathStrokeType (
             thickness * 0.35f, juce::PathStrokeType::curved,
             juce::PathStrokeType::rounded));
     }
     else if (skin.isSilver)
     {
-        graphics.setColour (skin.accentStart);
+        graphics.setColour (accentOverride.value_or (skin.accentStart));
         graphics.strokePath (value, juce::PathStrokeType (
             1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else
     {
-        graphics.setColour (skin.accentGlow.withAlpha (0.10f));
+        const auto accent = accentOverride.value_or (skin.accentGlow);
+        graphics.setColour (accent.withAlpha (0.10f));
         graphics.strokePath (value, juce::PathStrokeType (
             4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        graphics.setColour (skin.accentGlow.withAlpha (0.18f));
+        graphics.setColour (accent.withAlpha (0.18f));
         graphics.strokePath (value, juce::PathStrokeType (
             2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         graphics.setGradientFill (juce::ColourGradient (
-            skin.accentGradientStart, centre.x - radius, centre.y,
-            skin.accentGradientEnd, centre.x + radius, centre.y, false));
+            accentOverride ? accentOverride->brighter (0.15f) : skin.accentGradientStart,
+            centre.x - radius, centre.y,
+            accentOverride ? accentOverride->darker (0.15f) : skin.accentGradientEnd,
+            centre.x + radius, centre.y, false));
         graphics.strokePath (value, juce::PathStrokeType (
             1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
@@ -304,6 +312,22 @@ void MxKnob::setBipolarValueArcVisible (bool shouldBeVisible)
     repaint();
 }
 
+void MxKnob::setValueAccentColour (juce::Colour colour)
+{
+    if (valueAccentColour == colour)
+        return;
+    valueAccentColour = colour;
+    repaint();
+}
+
+void MxKnob::clearValueAccentColour()
+{
+    if (! valueAccentColour)
+        return;
+    valueAccentColour.reset();
+    repaint();
+}
+
 void MxKnob::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
@@ -323,6 +347,12 @@ void MxKnob::setLabelBelowKnob (bool shouldPlaceBelow)
 {
     labelBelowKnob = shouldPlaceBelow;
     setSkin (skin);
+    resized();
+}
+
+void MxKnob::setKnobCentreY (int centreY)
+{
+    knobCentreY = juce::jmax (0, centreY);
     resized();
 }
 
@@ -450,7 +480,8 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
         g, centre,
         skin.isLava ? lavaKnobArcRadius (static_cast<float> (diameter))
                     : radius * 0.975f,
-        proportion, skin, static_cast<float> (diameter), arcStart);
+        proportion, skin, static_cast<float> (diameter), arcStart,
+        valueAccentColour);
     if (originMarkerVisible && skin.isLava)
     {
         const auto origin = detail::knobIndicatorPoint (
@@ -494,7 +525,7 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     auto indicatorHighlight = indicator;
     indicatorHighlight.applyTransform (juce::AffineTransform::translation (0.7f, 0.7f));
     g.strokePath (indicatorHighlight, juce::PathStrokeType (2.1f));
-    g.setColour (skin.metalKnobIndicatorColour);
+    g.setColour (valueAccentColour.value_or (skin.metalKnobIndicatorColour));
     g.strokePath (indicator, juce::PathStrokeType (
         1.35f, juce::PathStrokeType::curved,
         juce::PathStrokeType::rounded));
@@ -734,9 +765,11 @@ void MxKnob::resized()
     else
     {
         labelField.setBounds (0, 0, getWidth(), labelHeight);
-        slider.setBounds ((getWidth() - knobExtent) / 2, labelHeight + labelGap,
+        const auto sliderY = knobCentreY >= 0
+            ? knobCentreY - knobExtent / 2 : labelHeight + labelGap;
+        slider.setBounds ((getWidth() - knobExtent) / 2, sliderY,
                           knobExtent, knobExtent);
-        valueField.setBounds (0, labelHeight + labelGap + knobExtent,
+        valueField.setBounds (0, sliderY + knobExtent,
                               getWidth(), valueHeight);
     }
     rebuildShadowCache();

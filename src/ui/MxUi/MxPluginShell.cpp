@@ -1,8 +1,6 @@
 #include "MxPluginShell.h"
 
 #include "Fonts.h"
-#include "MxButton.h"
-#include "MxComboBox.h"
 #include "MxMetalPlate.h"
 #include "MxSkinManager.h"
 #include "MxTheme.h"
@@ -30,33 +28,30 @@ public:
         subtitle.setMinimumHorizontalScale (1.0f);
         identity.addAndMakeVisible (subtitle);
 
-        previousButton.setActionStyle (true);
-        previousButton.setPluginStandardStyle (true);
-        previousButton.setTooltip ("Previous preset");
-        nextButton.setActionStyle (true);
-        nextButton.setPluginStandardStyle (true);
-        nextButton.setTooltip ("Next preset");
         resetButton.setActionStyle (true);
         resetButton.setPluginStandardStyle (true);
         resetButton.setTooltip ("Reset plugin parameters");
-        addAndMakeVisible (previousButton);
-        addAndMakeVisible (presetBox);
-        addAndMakeVisible (nextButton);
+        addAndMakeVisible (presetBar);
         addAndMakeVisible (resetButton);
         addAndMakeVisible (identity);
         addAndMakeVisible (actions);
 
-        previousButton.onClick = [this] { requestPreviousPreset(); };
-        nextButton.onClick = [this] { requestNextPreset(); };
         resetButton.onClick = [this]
         {
             if (onResetRequested)
                 onResetRequested();
         };
-        presetBox.getComboBox().onChange = [this]
+        presetBar.onPresetChanged = [this] (int index)
         {
-            if (onPresetChanged && presetBox.getSelectedId() > 0)
-                onPresetChanged (presetBox.getSelectedId() - 1);
+            if (onPresetChanged)
+                onPresetChanged (index);
+        };
+        presetBar.onPreviousPresetRequested = [this] { requestPreviousPreset(); };
+        presetBar.onNextPresetRequested = [this] { requestNextPreset(); };
+        presetBar.onMenuAction = [this] (MxPresetMenuAction action)
+        {
+            if (onPresetMenuAction)
+                onPresetMenuAction (action);
         };
         setSkin (skin);
     }
@@ -82,10 +77,24 @@ public:
     void setPresetControlsVisible (bool shouldBeVisible)
     {
         presetControlsVisible = shouldBeVisible;
-        previousButton.setVisible (shouldBeVisible);
-        presetBox.setVisible (shouldBeVisible);
-        nextButton.setVisible (shouldBeVisible);
+        presetBar.setPresetControlsVisible (shouldBeVisible);
         resized();
+    }
+
+    void setPresetMenuVisible (bool shouldBeVisible)
+    {
+        presetBar.setMenuVisible (shouldBeVisible);
+        resized();
+    }
+
+    void setPresetModified (bool shouldBeModified)
+    {
+        presetBar.setModified (shouldBeModified);
+    }
+
+    void setPresetMenuActionEnabled (MxPresetMenuAction action, bool enabled)
+    {
+        presetBar.setMenuActionEnabled (action, enabled);
     }
 
     void setResetControlVisible (bool shouldBeVisible)
@@ -111,10 +120,8 @@ public:
             ? juce::Colours::transparentBlack : skin.textPrimary);
         subtitle.setColour (juce::Label::textColourId, skin.isSilver
             ? juce::Colours::transparentBlack : skin.textSecondary);
-        previousButton.setSkin (skin);
-        nextButton.setSkin (skin);
         resetButton.setSkin (skin);
-        presetBox.setSkin (skin);
+        presetBar.setSkin (skin);
         resized();
         repaint();
     }
@@ -158,36 +165,35 @@ public:
 
     void setPresetNames (const juce::StringArray& names)
     {
-        presetBox.clear();
-        presetBox.addItemList (names, 1);
-        presetBox.setSelectedId (names.isEmpty() ? 0 : 1,
-                                juce::dontSendNotification);
+        presetNames = names;
+        presetBar.setPresetNames (names);
     }
 
     int getSelectedPresetId() const
     {
-        return presetBox.getSelectedId();
+        return presetBar.getSelectedPresetId();
     }
 
     void setSelectedPresetId (int itemId, juce::NotificationType notification)
     {
-        presetBox.setSelectedId (itemId, notification);
+        presetBar.setSelectedPresetId (itemId, notification);
     }
 
     void movePreset (int direction)
     {
-        const auto current = presetBox.getSelectedId();
-        const auto last = presetBox.getComboBox().getNumItems();
+        const auto current = presetBar.getSelectedPresetId();
+        const auto last = static_cast<int> (presetNames.size());
         if (direction < 0 && current > 1)
-            presetBox.setSelectedId (current - 1);
+            presetBar.setSelectedPresetId (current - 1);
         else if (direction > 0 && current > 0 && current < last)
-            presetBox.setSelectedId (current + 1);
+            presetBar.setSelectedPresetId (current + 1);
     }
 
     std::function<void (int)> onPresetChanged;
     std::function<void()> onPreviousPresetRequested;
     std::function<void()> onNextPresetRequested;
     std::function<void()> onResetRequested;
+    std::function<void (MxPresetMenuAction)> onPresetMenuAction;
 
     void resized() override
     {
@@ -215,10 +221,8 @@ public:
             auto columns = 1;
             if (showPresets)
             {
-                fixedWidth += MxLayoutTokens::controlHeight
-                            + MxLayoutTokens::presetSelectorWidth
-                            + MxLayoutTokens::controlHeight;
-                columns += 3;
+                fixedWidth += presetBar.getPreferredWidth();
+                ++columns;
             }
             if (showReset)
             {
@@ -270,9 +274,7 @@ public:
         actions.setSize (actionWidth, MxLayoutTokens::controlHeight);
         actions.setVisible (showActions);
         resetButton.setVisible (showReset);
-        previousButton.setVisible (showPresets);
-        presetBox.setVisible (showPresets);
-        nextButton.setVisible (showPresets);
+        presetBar.setVisible (showPresets || presetBar.isMenuVisible());
         subtitle.setVisible (showSubtitle);
 
         juce::Grid grid;
@@ -280,11 +282,7 @@ public:
         if (showPresets)
         {
             grid.templateColumns.add (
-                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)));
-            grid.templateColumns.add (
-                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::presetSelectorWidth)));
-            grid.templateColumns.add (
-                juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::controlHeight)));
+                juce::Grid::TrackInfo (juce::Grid::Px (presetBar.getPreferredWidth())));
         }
         if (showReset)
             grid.templateColumns.add (
@@ -297,11 +295,7 @@ public:
         grid.columnGap = juce::Grid::Px (MxLayoutTokens::gap);
         grid.items.add (juce::GridItem (identity).withArea (1, 1));
         if (showPresets)
-        {
-            grid.items.add (juce::GridItem (previousButton));
-            grid.items.add (juce::GridItem (presetBox));
-            grid.items.add (juce::GridItem (nextButton));
-        }
+            grid.items.add (juce::GridItem (presetBar));
         if (showReset)
             grid.items.add (juce::GridItem (resetButton));
         if (showActions)
@@ -354,9 +348,9 @@ private:
             return;
         }
 
-        const auto current = presetBox.getSelectedId();
+        const auto current = presetBar.getSelectedPresetId();
         if (current > 1)
-            presetBox.setSelectedId (current - 1);
+            presetBar.setSelectedPresetId (current - 1);
     }
 
     void requestNextPreset()
@@ -367,24 +361,23 @@ private:
             return;
         }
 
-        const auto current = presetBox.getSelectedId();
-        const auto last = presetBox.getComboBox().getNumItems();
+        const auto current = presetBar.getSelectedPresetId();
+        const auto last = static_cast<int> (presetNames.size());
         if (current > 0 && current < last)
-            presetBox.setSelectedId (current + 1);
+            presetBar.setSelectedPresetId (current + 1);
     }
 
     juce::Label title;
     juce::Label subtitle;
     juce::Component identity;
-    MxButton previousButton { "<" };
-    MxComboBox presetBox { "preset" };
-    MxButton nextButton { ">" };
+    MxPresetBar presetBar;
     MxButton resetButton { "RESET" };
     juce::Component actions;
     juce::Array<juce::Component::SafePointer<juce::Component>> actionComponents;
     juce::Array<int> actionWidths;
     MxSkin skin;
     int identityLeftInset = 0;
+    juce::StringArray presetNames;
     bool presetControlsVisible = true;
     bool resetControlVisible = true;
 };
@@ -421,6 +414,11 @@ MxPluginShell::MxPluginShell (juce::String title, juce::String subtitle,
             if (onResetRequested)
                 onResetRequested();
         });
+    header->onPresetMenuAction = [this] (MxPresetMenuAction action)
+    {
+        if (onPresetMenuAction)
+            onPresetMenuAction (action);
+    };
     const auto dimensions = sizeForClass (sizeClass);
     setSize (dimensions.x, dimensions.y);
     MxSkinManager::getInstance().addChangeListener (this);
@@ -493,6 +491,22 @@ void MxPluginShell::setPresetControlsVisible (bool shouldBeVisible)
 bool MxPluginShell::arePresetControlsVisible() const noexcept
 {
     return header->arePresetControlsVisible();
+}
+
+void MxPluginShell::setPresetMenuVisible (bool shouldBeVisible)
+{
+    header->setPresetMenuVisible (shouldBeVisible);
+}
+
+void MxPluginShell::setPresetModified (bool shouldBeModified)
+{
+    header->setPresetModified (shouldBeModified);
+}
+
+void MxPluginShell::setPresetMenuActionEnabled (MxPresetMenuAction action,
+                                                bool enabled)
+{
+    header->setPresetMenuActionEnabled (action, enabled);
 }
 
 void MxPluginShell::setResetControlVisible (bool shouldBeVisible)

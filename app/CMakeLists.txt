@@ -12,6 +12,36 @@ juce_add_gui_app(MaXXXtudio
     VERSION ${PROJECT_VERSION})
 
 option(MAXXXTUDIO_ICON_PREVIEW "Build the toolbar icon preview window" OFF)
+option(MAXXXTUDIO_COMP_STAGE2A_UI "Enable the Comp Master Stage 2a display" ON)
+option(MAXXXTUDIO_COMP_STAGE2B_CURVE_UI "Enable the Comp Master transfer curve" ON)
+option(MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI "Enable the Comp Master GR history" ON)
+option(MAXXXTUDIO_REVERB_STAGE3_UI "Enable the Reverb Master Stage 3 display" ON)
+option(MAXXXTUDIO_EQ_STAGE4_UI "Enable the EQ Master Stage 4 analyzer display" ON)
+if(MAXXXTUDIO_COMP_STAGE2A_UI)
+    set(MAXXXTUDIO_COMP_STAGE2A_UI_VALUE 1)
+else()
+    set(MAXXXTUDIO_COMP_STAGE2A_UI_VALUE 0)
+endif()
+if(MAXXXTUDIO_COMP_STAGE2B_CURVE_UI)
+    set(MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE 1)
+else()
+    set(MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE 0)
+endif()
+if(MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI)
+    set(MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE 1)
+else()
+    set(MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE 0)
+endif()
+if(MAXXXTUDIO_REVERB_STAGE3_UI)
+    set(MAXXXTUDIO_REVERB_STAGE3_UI_VALUE 1)
+else()
+    set(MAXXXTUDIO_REVERB_STAGE3_UI_VALUE 0)
+endif()
+if(MAXXXTUDIO_EQ_STAGE4_UI)
+    set(MAXXXTUDIO_EQ_STAGE4_UI_VALUE 1)
+else()
+    set(MAXXXTUDIO_EQ_STAGE4_UI_VALUE 0)
+endif()
 
 if(WIN32)
     configure_file (MaXXXtudioIcon.rc.in
@@ -184,11 +214,17 @@ juce_add_binary_data(MxUiAssets
 
 add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxAssets.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxEqBandButtonAccent.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxEqSpectrum.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxButton.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCheckBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCard.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxCompCurve.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxComboBox.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGlassDisplay.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGrMeter.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGrHistory.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxGrRing.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnob.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLavaKnobControl.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxKnobRow.cpp"
@@ -198,6 +234,11 @@ add_library(MxUi STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxMeter.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPanel.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPluginShell.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPresetBar.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPresetController.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxPresetManager.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxReverbDecay.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxLevelMeters.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkin.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxSkinManager.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/MxUi/MxTabBar.cpp"
@@ -232,6 +273,7 @@ target_sources(MaXXXtudio PRIVATE
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
     NativeEffectProcessors.cpp
+    CompStage2aDisplay.cpp
     ChainMasterProcessor.cpp
     ChainMasterEditor.cpp
     ChorusMasterProcessor.cpp
@@ -360,6 +402,11 @@ if(UNIX AND NOT APPLE)
 endif()
 
 target_compile_definitions(MaXXXtudio PRIVATE
+    MAXXXTUDIO_COMP_STAGE2A_UI=${MAXXXTUDIO_COMP_STAGE2A_UI_VALUE}
+    MAXXXTUDIO_COMP_STAGE2B_CURVE_UI=${MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE}
+    MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI=${MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE}
+    MAXXXTUDIO_REVERB_STAGE3_UI=${MAXXXTUDIO_REVERB_STAGE3_UI_VALUE}
+    MAXXXTUDIO_EQ_STAGE4_UI=${MAXXXTUDIO_EQ_STAGE4_UI_VALUE}
     MAXXXTUDIO_PLUGIN_WORKER_PATH="$<TARGET_FILE:MaXXXtudioPluginWorker>")
 
 if(WIN32)
@@ -432,6 +479,84 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_warning_flags)
     add_test(NAME TaskRegistryTests COMMAND task_registry_tests)
 
+    add_executable(plugin_preview_renderer EXCLUDE_FROM_ALL
+        ../tests/PluginPreviewRenderer.cpp
+        NativeEffectProcessors.cpp
+        CompStage2aDisplay.cpp
+        ChainMasterProcessor.cpp
+        ChainMasterEditor.cpp
+        ChorusMasterProcessor.cpp
+        ChorusMasterEditor.cpp
+        DelayMasterEditor.cpp
+        DelayMasterProcessor.cpp
+        HarmonicMasterEditor.cpp
+        HarmonicMasterProcessor.cpp
+        EchoMasterEditor.cpp
+        EchoMasterProcessor.cpp
+        ReverbMasterEditor.cpp
+        ReverbMasterProcessor.cpp
+        FilterMasterEditor.cpp
+        FilterMasterProcessor.cpp
+        ScopeMasterProcessor.cpp
+        Theme.cpp
+        ThemeKnobSlider.cpp
+        StereoLevelMeter.cpp
+        Icons.cpp)
+    target_include_directories(plugin_preview_renderer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(plugin_preview_renderer PRIVATE
+        MAXXXTUDIO_COMP_STAGE2A_UI=${MAXXXTUDIO_COMP_STAGE2A_UI_VALUE}
+        MAXXXTUDIO_COMP_STAGE2B_CURVE_UI=${MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE}
+        MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI=${MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE}
+        MAXXXTUDIO_REVERB_STAGE3_UI=${MAXXXTUDIO_REVERB_STAGE3_UI_VALUE}
+        MAXXXTUDIO_EQ_STAGE4_UI=${MAXXXTUDIO_EQ_STAGE4_UI_VALUE}
+        MAXXXTUDIO_PREVIEW_RENDERER=1
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(plugin_preview_renderer
+        PRIVATE
+            roll_core
+            MaXXXtudioIcons
+            MaXXXtudioTypography
+            MxUi
+            juce::juce_audio_utils
+            juce::juce_audio_devices
+            juce::juce_audio_processors
+            juce::juce_dsp
+            juce::juce_gui_basics
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_custom_target(generate_plugin_previews
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(generate_comp_stage2a_preview
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2a"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(generate_comp_stage2b_preview
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2b"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(generate_comp_stage2c_preview
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2c"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(generate_reverb_stage3_preview
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--reverb-stage3"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
         ../tests/HarmonicMasterTests.cpp
@@ -451,6 +576,7 @@ if(ROLL_BUILD_TESTS)
         ThemeKnobSlider.cpp
         AppModalDialog.cpp
         NativeEffectProcessors.cpp
+        CompStage2aDisplay.cpp
         ChainMasterProcessor.cpp
         ChainMasterEditor.cpp
         ChorusMasterProcessor.cpp
@@ -470,6 +596,11 @@ if(ROLL_BUILD_TESTS)
         Icons.cpp)
     target_include_directories(audio_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(audio_engine_tests PRIVATE
+        MAXXXTUDIO_COMP_STAGE2A_UI=${MAXXXTUDIO_COMP_STAGE2A_UI_VALUE}
+        MAXXXTUDIO_COMP_STAGE2B_CURVE_UI=${MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE}
+        MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI=${MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE}
+        MAXXXTUDIO_REVERB_STAGE3_UI=${MAXXXTUDIO_REVERB_STAGE3_UI_VALUE}
+        MAXXXTUDIO_EQ_STAGE4_UI=${MAXXXTUDIO_EQ_STAGE4_UI_VALUE}
         JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
@@ -496,6 +627,7 @@ if(ROLL_BUILD_TESTS)
         ../tests/MxUiTests.cpp
         ../tests/MxPluginShellTests.cpp)
     target_compile_definitions(mx_ui_tests PRIVATE
+        JUCE_MODAL_LOOPS_PERMITTED=1
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)
     target_link_libraries(mx_ui_tests

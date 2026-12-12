@@ -5,7 +5,14 @@
 #include "DrumRackProcessor.h"
 #include "MxComboBox.h"
 #include "MxButton.h"
+#include "MxEqBandButtonAccent.h"
+#include "MxEqSpectrum.h"
 #include "MxGlassDisplay.h"
+#include "MxCompCurve.h"
+#include "MxGrMeter.h"
+#include "MxGrHistory.h"
+#include "MxGrRing.h"
+#include "MxLevelMeters.h"
 #include "MxKnob.h"
 #include "MxLavaKnobControl.h"
 #include "MxMeterBar.h"
@@ -15,10 +22,12 @@
 #include "MxToggle.h"
 #include "MxValuePill.h"
 #include "NativeEffectProcessors.h"
+#include "MxReverbDecay.h"
 #include "NativePluginUi.h"
 #include "PluginInterfaceThemeSettings.h"
 #include "ReferenceMasterWindow.h"
 #include "RemotePluginProcessor.h"
+#include "ReverbMasterProcessor.h"
 #include "Theme.h"
 #include "ThemeKnobSlider.h"
 #include "WaveformDisplay.h"
@@ -578,6 +587,7 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     CHECK (utilityShell->getSizeClass() == mx::MxSizeClass::M);
     CHECK (utilityShell->getDisplayBounds().getHeight() == 96);
     CHECK (utilityShell->getBodyBounds().getHeight() > 0);
+    CHECK (utilityShell->arePresetControlsVisible());
     CHECK_FALSE (hasEditableKnobEntry (*utilityEditor));
     std::vector<mx::MxLavaKnobControl*> utilityKnobs;
     std::vector<mx::MxComboBox*> utilityCombos;
@@ -592,7 +602,18 @@ TEST_CASE ("Volume Master exposes unified stereo and modulation controls")
     REQUIRE (utilityKnobs.size() == 7);
     std::vector<juce::String> visibleKnobIds;
     CHECK (std::count_if (utilityCombos.begin(), utilityCombos.end(),
-        [] (const auto* combo) { return combo->isVisible(); }) == 1);
+        [] (const auto* combo) { return combo->isVisible(); }) == 2);
+    CHECK (std::any_of (utilityCombos.begin(), utilityCombos.end(),
+        [] (const auto* combo) { return combo->getName() == "channel_mode"; }));
+    CHECK (std::any_of (utilityCombos.begin(), utilityCombos.end(),
+        [] (const auto* combo) { return combo->getName() == "preset"; }));
+    const auto volumePresetIterator = std::find_if (
+        utilityCombos.begin(), utilityCombos.end(),
+        [] (const auto* combo) { return combo->getName() == "preset"; });
+    REQUIRE (volumePresetIterator != utilityCombos.end());
+    auto* volumePreset = *volumePresetIterator;
+    volumePreset->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (std::abs (findParameter ("width")->getValue() - 0.8f) < 0.00001f);
     CHECK (utilityToggles.size() == 2);
     for (auto* knob : utilityKnobs)
     {
@@ -903,28 +924,54 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
     auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
     REQUIRE (shell != nullptr);
     CHECK (shell->getSizeClass() == mx::MxSizeClass::M);
-    CHECK_FALSE (shell->arePresetControlsVisible());
+    CHECK (shell->arePresetControlsVisible());
     CHECK_FALSE (shell->isResetControlVisible());
-    CHECK (shell->getDisplayBounds().getHeight() == 120);
+    CHECK (shell->getBodyBounds().getHeight() > 0);
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+    CHECK (shell->getDisplayBounds().getHeight() == 130);
+    CHECK (shell->getDisplayBounds().getWidth() > 0);
+    std::vector<mx::MxGrMeter*> grMeters;
+    collectDescendants (*editor, grMeters);
+    REQUIRE (grMeters.size() == 1);
+    CHECK (grMeters.front()->isLinked());
+    grMeters.front()->setGainReductionDb (6.2f);
+    CHECK (grMeters.front()->getGainReductionDb() == 6.2f);
+    std::vector<mx::MxGrRing*> grRings;
+    collectDescendants (*editor, grRings);
+    REQUIRE (grRings.size() == 1);
+    grRings.front()->setGainReductionDb (30.0f);
+    CHECK (grRings.front()->getGainReductionDb() == 24.0f);
+#if MAXXXTUDIO_COMP_STAGE2B_CURVE_UI
+    std::vector<mx::MxCompCurve*> compCurves;
+    collectDescendants (*editor, compCurves);
+    REQUIRE (compCurves.size() == 1);
+    auto* curve = compCurves.front();
+    curve->setCurveParameters (-24.0f, 4.0f, 0.0f);
+    CHECK (std::abs (curve->getOutputDbForInputDb (-30.0f) - -30.0f) < 0.001f);
+    CHECK (std::abs (curve->getOutputDbForInputDb (-12.0f) - -21.0f) < 0.001f);
+    curve->setCurveParameters (-24.0f, 4.0f, 8.0f);
+    CHECK (std::abs (curve->getOutputDbForInputDb (-20.0f) - -23.0f) < 0.001f);
+    CHECK (std::abs (curve->getOutputDbForInputDb (-24.0f) - -24.75f) < 0.001f);
+#endif
+#if MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI
+    std::vector<mx::MxGrHistory*> grHistories;
+    collectDescendants (*editor, grHistories);
+    REQUIRE (grHistories.size() == 1);
+    for (int index = 0; index < mx::MxGrHistory::historyCapacity + 5; ++index)
+        grHistories.front()->pushGainReductionDb (index % 2 == 0 ? 6.0f : 24.0f);
+    CHECK (grHistories.front()->getSampleCount() == mx::MxGrHistory::historyCapacity);
+    CHECK (grHistories.front()->getGainReductionDb (0) >= 0.0f);
+    CHECK (grHistories.front()->getGainReductionDb (
+               mx::MxGrHistory::historyCapacity - 1) <= 24.0f);
+#endif
+#else
+    CHECK (shell->getDisplayBounds().getHeight()
+           == mx::MxLayoutTokens::displayHeight (mx::MxSizeClass::M));
+#endif
 
     std::vector<mx::MxLavaKnobControl*> compressorControls;
-    std::vector<mx::MxGlassDisplay*> displays;
-    std::vector<mx::MxMeterBar*> gainReductionMeters;
-    std::vector<mx::MxVuMeter*> vuMeters;
     collectDescendants (*editor, compressorControls);
-    collectDescendants (*editor, displays);
-    collectDescendants (*editor, gainReductionMeters);
-    collectDescendants (*editor, vuMeters);
     REQUIRE (compressorControls.size() == 8);
-    REQUIRE (displays.size() == 1);
-    REQUIRE (gainReductionMeters.size() == 2);
-    CHECK (gainReductionMeters[0]->getName() == "comp_gr_left");
-    CHECK (gainReductionMeters[1]->getName() == "comp_gr_right");
-    CHECK (gainReductionMeters[0]->getDbRange() == 20.0f);
-    CHECK (gainReductionMeters[1]->getDbRange() == 20.0f);
-    REQUIRE (vuMeters.size() == 2);
-    CHECK (vuMeters[0]->getName() == "comp_vu_input");
-    CHECK (vuMeters[1]->getName() == "comp_vu_output");
 
     constexpr std::array<const char*, 8> controlIds {
         "threshold", "ratio", "attack", "release",
@@ -939,7 +986,11 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
         auto* control = compressorControls[index];
         CHECK (control->getName() == controlIds[index]);
         CHECK (control->getSlider().getName() == controlLabels[index]);
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        CHECK (control->getKnob().getDiameter() == (index == 0 ? 72 : 36));
+#else
         CHECK (control->getKnob().getDiameter() == (index < 2 ? 72 : 48));
+#endif
         CHECK (control->getSlider().getInterval() == 0.001);
         CHECK (control->getBounds().getCentreY()
                == compressorControls.front()->getBounds().getCentreY());
@@ -959,14 +1010,6 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
         REQUIRE (outputDirectory.createDirectory());
         editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
         editor->setVisible (true);
-        std::vector<mx::MxButton*> modeButtons;
-        collectDescendants (*editor, modeButtons);
-        mx::MxButton* modeButton = nullptr;
-        for (auto* button : modeButtons)
-            if (button->getName() == "comp_display_mode")
-                modeButton = button;
-        REQUIRE (modeButton != nullptr);
-
         juce::PNGImageFormat png;
         const auto capture = [&] (const juce::String& filename)
         {
@@ -983,25 +1026,9 @@ TEST_CASE ("Comp Master compresses audio and publishes its live scope and meters
             REQUIRE (png.writeImageToStream (image, *output));
         };
 
-        for (const auto& size : std::array<juce::Point<int>, 3> {{
-                 { 520, 300 }, { 640, 360 }, { 760, 440 }
-             }})
-        {
-            editor->setSize (size.x, size.y);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
-            for (const bool curveMode : { false, true })
-            {
-                if (modeButton->getToggleState() != curveMode)
-                {
-                    modeButton->triggerClick();
-                    juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
-                }
-                const juce::String name = juce::String (
-                    size.x == 520 ? "S" : size.x == 640 ? "M" : "L")
-                    + "-" + (curveMode ? "CURVE" : "VU") + ".png";
-                capture (name);
-            }
-        }
+        editor->setSize (640, 360);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+        capture ("M-STAGE2A.png");
         editor->setVisible (false);
         editor->removeFromDesktop();
     }
@@ -1207,6 +1234,43 @@ TEST_CASE ("Comp Master reset discards partial waveform history")
     REQUIRE (scope[0].maximum < 0.3f);
 }
 
+TEST_CASE ("Reverb Master Stage 3 display reflects its decay and peak inputs")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    ReverbMasterProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    REQUIRE (editor != nullptr);
+    REQUIRE (editor->getWidth() == 640);
+    REQUIRE (editor->getHeight() == 360);
+
+    auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
+    REQUIRE (shell != nullptr);
+    CHECK (shell->arePresetControlsVisible());
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+    CHECK (shell->getDisplayBounds().getHeight() == 130);
+    std::vector<mx::MxReverbDecay*> decayGraphs;
+    std::vector<mx::MxLevelMeters*> levelMeters;
+    collectDescendants (*editor, decayGraphs);
+    collectDescendants (*editor, levelMeters);
+    REQUIRE (decayGraphs.size() == 1);
+    REQUIRE (levelMeters.size() == 1);
+    CHECK (decayGraphs.front()->getWidth() > 300);
+    CHECK (levelMeters.front()->getWidth() == 108);
+
+    decayGraphs.front()->setParameters (200.0f, 4.0f, 50.0f, 100.0f);
+    CHECK (std::abs (decayGraphs.front()->getTimeRangeSeconds() - 5.2f) < 0.001f);
+    CHECK (std::abs (decayGraphs.front()->getMidDbAt (2.2f) - -30.0f) < 0.001f);
+    CHECK (decayGraphs.front()->getHighDbAt (2.2f) == -60.0f);
+    CHECK (std::abs (decayGraphs.front()->getLowDbAt (2.2f) - -30.0f) < 0.001f);
+
+    levelMeters.front()->setLevels (1.0f, 0.5f);
+    CHECK (levelMeters.front()->getInputLevelDb() > levelMeters.front()->getWetLevelDb());
+    CHECK (levelMeters.front()->getInputLevelDb() <= 0.0f);
+#else
+    CHECK (shell->getDisplayBounds().isEmpty());
+#endif
+}
+
 TEST_CASE ("EQ Master applies its eight parametric bands and restores their state")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -1216,22 +1280,17 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     REQUIRE (editor->getWidth() == 640);
-    REQUIRE (editor->getHeight() == 452);
+    REQUIRE (editor->getHeight() == mx::MxPluginShell::sizeForClass (
+        mx::MxSizeClass::M).y);
+    auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
+    REQUIRE (shell != nullptr);
+    CHECK (shell->arePresetControlsVisible());
     CHECK_FALSE (hasEditableKnobEntry (*editor));
-    int equalizerKnobCount = 0;
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
-        for (int childIndex = 0;
-             childIndex < editor->getChildComponent (index)->getNumChildComponents();
-             ++childIndex)
-            if (const auto* slider = dynamic_cast<const juce::Slider*> (
-                    editor->getChildComponent (index)->getChildComponent (childIndex));
-                slider != nullptr
-                && slider->getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag)
-            {
-                CHECK (slider->getWidth() == nativePluginUi::kKnobStandard);
-                ++equalizerKnobCount;
-            }
-    CHECK (equalizerKnobCount == 3);
+    std::vector<mx::MxKnob*> equalizerKnobs;
+    collectDescendants (*editor, equalizerKnobs);
+    REQUIRE (equalizerKnobs.size() == 3);
+    for (const auto* knob : equalizerKnobs)
+        CHECK (knob->getDiameter() == mx::MxKnob::diameterFor (mx::KnobSize::S));
     bool hasBandActivationToggle = false;
     for (int index = 0; index < editor->getNumChildComponents(); ++index)
         if (dynamic_cast<const juce::ToggleButton*> (editor->getChildComponent (index)) != nullptr)
@@ -1250,14 +1309,31 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     };
     for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         REQUIRE (getParameter ("band" + juce::String (band + 1) + "_enabled")->getValue() == 1.0f);
-    juce::TextButton* bandOnePad = nullptr;
-    for (int index = 0; index < editor->getNumChildComponents(); ++index)
-        if (auto* button = dynamic_cast<juce::TextButton*> (editor->getChildComponent (index));
-            button != nullptr && button->getButtonText() == "1")
-        {
-            bandOnePad = button;
-            break;
-        }
+    std::vector<mx::MxButton*> bandButtons;
+    collectDescendants (*editor, bandButtons);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+    std::vector<mx::MxEqBandButtonAccent*> bandAccents;
+    collectDescendants (*editor, bandAccents);
+    REQUIRE (bandAccents.size() == EqMasterProcessor::bandCount);
+#endif
+    std::vector<mx::MxComboBox*> comboBoxes;
+    collectDescendants (*editor, comboBoxes);
+    const auto analyzerCombo = std::find_if (comboBoxes.begin(), comboBoxes.end(),
+        [] (auto* combo) { return combo->getComboBox().getName() == "eq_analyzer_mode"; });
+    REQUIRE (analyzerCombo != comboBoxes.end());
+#if MAXXXTUDIO_EQ_STAGE4_UI
+    CHECK ((*analyzerCombo)->getComboBox().getNumItems() == 3);
+#else
+    CHECK ((*analyzerCombo)->getComboBox().getNumItems() == 2);
+#endif
+#if MAXXXTUDIO_EQ_STAGE4_UI
+    const auto analyzerModeBefore = getParameter ("analyzer_mode")->getValue();
+    (*analyzerCombo)->setSelectedId (3);
+    CHECK (getParameter ("analyzer_mode")->getValue() == analyzerModeBefore);
+#endif
+    const auto bandOne = std::find_if (bandButtons.begin(), bandButtons.end(),
+        [] (const auto* button) { return button->getButtonText() == "1"; });
+    mx::MxButton* bandOnePad = bandOne != bandButtons.end() ? *bandOne : nullptr;
     REQUIRE (bandOnePad != nullptr);
     REQUIRE (bandOnePad->onClick != nullptr);
     bandOnePad->onClick();
@@ -1282,6 +1358,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     }
     juce::MidiBuffer midi;
     processor.processBlock (buffer, midi);
+    CHECK (processor.analyzerSamplesWritten() == 4096);
     double outputRms = 0.0;
     for (int sample = 2048; sample < buffer.getNumSamples(); ++sample)
         outputRms += std::pow (buffer.getSample (0, sample), 2.0);
@@ -1301,9 +1378,23 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     };
     REQUIRE (analyzerRms (postAnalyzer) > analyzerRms (preAnalyzer) * 3.0);
     processor.resetAnalyzer();
+    CHECK (processor.analyzerSamplesWritten() == 0);
     REQUIRE (processor.copyAnalyzerSnapshot (true, postAnalyzer.data(),
                 static_cast<int> (postAnalyzer.size())) == EqMasterProcessor::analyzerBufferSize);
     REQUIRE (analyzerRms (postAnalyzer) == 0.0);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> preBins {}, postBins {};
+    postBins[200] = 0.5f;
+    mx::MxEqSpectrum spectrum;
+    spectrum.setGraphSize (320, 130);
+    spectrum.setAnalyzerData (preBins.data(), postBins.data(),
+        static_cast<int> (preBins.size()), 48000.0f, 4096.0f / 48000.0f);
+    spectrum.setDisplayMode (mx::MxEqSpectrum::DisplayMode::preAndPost);
+    CHECK (spectrum.getMaximumDb() > -90.0f);
+    juce::Image spectrumImage (juce::Image::ARGB, 320, 130, true);
+    juce::Graphics spectrumGraphics (spectrumImage);
+    spectrum.paint (spectrumGraphics);
+#endif
 
     juce::MemoryBlock state;
     processor.getStateInformation (state);

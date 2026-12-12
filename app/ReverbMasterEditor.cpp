@@ -4,11 +4,17 @@
 #include "MxComboBox.h"
 #include "MxKnob.h"
 #include "MxLayoutTokens.h"
+#include "MxLevelMeters.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
+#include "MxReverbDecay.h"
 #include "MxValueField.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -63,20 +69,27 @@ public:
         constexpr int knobGap = 6;
         constexpr int modeLabelHeight = 18;
         constexpr int modeControlHeight = 30;
+#if ! MAXXXTUDIO_REVERB_STAGE3_UI
         constexpr int labelGap = 4;
+#endif
         const auto totalWidth = modeWidth + modeGap + knobWidth * 6 + knobGap * 5;
         const auto startX = (getWidth() - totalWidth) / 2;
+        const auto knobHeight = std::max ({ predelay.getPreferredHeight(),
+            decay.getPreferredHeight(), size.getPreferredHeight(),
+            damping.getPreferredHeight(), width.getPreferredHeight(), mix.getPreferredHeight() });
+        const auto knobY = (getHeight() - knobHeight) / 2;
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        modeLabel.setBounds (startX, knobY, modeWidth, modeLabelHeight);
+        mode.setBounds (startX, knobY + (knobHeight - modeControlHeight) / 2,
+                        modeWidth, modeControlHeight);
+#else
         const auto modeHeight = modeLabelHeight + labelGap + modeControlHeight;
         const auto modeY = (getHeight() - modeHeight) / 2;
         modeLabel.setBounds (startX, modeY, modeWidth, modeLabelHeight);
         mode.setBounds (startX, modeY + modeLabelHeight + labelGap,
                         modeWidth, modeControlHeight);
-
-        const auto knobHeight = std::max ({ predelay.getPreferredHeight(),
-            decay.getPreferredHeight(), size.getPreferredHeight(),
-            damping.getPreferredHeight(), width.getPreferredHeight(), mix.getPreferredHeight() });
+#endif
         auto x = startX + modeWidth + modeGap;
-        const auto knobY = (getHeight() - knobHeight) / 2;
         for (auto* knob : { &predelay, &decay, &size, &damping, &width, &mix })
         {
             knob->setBounds (x, knobY, knobWidth, knobHeight);
@@ -90,22 +103,134 @@ private:
     mx::MxKnob predelay, decay, size, damping, width, mix;
 };
 
+class ReverbStage3Display final : public juce::Component
+{
+public:
+    explicit ReverbStage3Display (ReverbMasterProcessor& processor)
+        : reverb (processor)
+    {
+        setName ("reverb_stage3_display");
+        addAndMakeVisible (decayGraph);
+        addAndMakeVisible (levelMeters);
+    }
+
+    void setSkin (mx::MxSkin skin)
+    {
+        decayGraph.setSkin (skin);
+        levelMeters.setSkin (std::move (skin));
+    }
+
+    void refresh()
+    {
+        auto& parameters = reverb.getParameters();
+        decayGraph.setParameters (
+            parameters.getRawParameterValue ("predelay_ms")->load (std::memory_order_relaxed),
+            parameters.getRawParameterValue ("decay_s")->load (std::memory_order_relaxed),
+            parameters.getRawParameterValue ("size")->load (std::memory_order_relaxed),
+            parameters.getRawParameterValue ("damping")->load (std::memory_order_relaxed));
+        levelMeters.setLevels (
+            std::max (reverb.getInputPeak (0), reverb.getInputPeak (1)),
+            std::max (reverb.getWetPeak (0), reverb.getWetPeak (1)));
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds();
+        constexpr int meterWidth = 108;
+        constexpr int gap = 12;
+        levelMeters.setBounds (bounds.removeFromRight (meterWidth));
+        bounds.removeFromRight (gap);
+        decayGraph.setBounds (bounds);
+    }
+
+private:
+    ReverbMasterProcessor& reverb;
+    mx::MxReverbDecay decayGraph;
+    mx::MxLevelMeters levelMeters;
+};
+
 class ReverbMasterEditor final : public juce::AudioProcessorEditor
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+                                , private juce::Timer
+#endif
 {
 public:
     explicit ReverbMasterEditor (ReverbMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor),
           shell ({}, {}, mx::MxSizeClass::M),
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+          display (processor),
+#endif
           controls (processor.getParameters())
     {
         auto skin = mx::MxSkin::current();
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
         shell.setFooterVisible (false);
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        shell.setDisplayHeightOverride (130);
+        shell.setDisplay (&display);
+#endif
         shell.setBody (controls);
         shell.setSkin (skin);
         controls.setSkin (skin);
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        display.setSkin (skin);
+        startTimerHz (30);
+#endif
         addAndMakeVisible (shell);
+
+        auto makePreset = [&processor] (
+            const juce::String& name,
+            std::initializer_list<std::pair<juce::String, float>> changes)
+        {
+            std::vector<mx::MxPresetValue> values;
+            static constexpr std::array<const char*, 7> parameterIds {
+                "mode", "predelay_ms", "decay_s", "size",
+                "damping", "width", "mix"
+            };
+            for (const auto* id : parameterIds)
+                if (auto* parameter = processor.getParameters().getParameter (id))
+                    values.push_back ({ id, parameter->getValue() });
+            for (const auto& change : changes)
+            {
+                for (auto& value : values)
+                    if (value.parameterId == change.first)
+                        if (auto* parameter = processor.getParameters().getParameter (change.first))
+                            value.normalizedValue =
+                                parameter->convertTo0to1 (change.second);
+            }
+            return mx::MxFactoryPreset { name, std::move (values) };
+        };
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (makePreset ("Init", {}));
+        presets.push_back (makePreset ("Small Room", {
+            {"mode", 0.0f}, {"predelay_ms", 10.0f}, {"decay_s", 0.8f},
+            {"size", 35.0f}, {"damping", 55.0f}, {"width", 80.0f}, {"mix", 25.0f} }));
+        presets.push_back (makePreset ("Bright Plate", {
+            {"mode", 1.0f}, {"predelay_ms", 4.0f}, {"decay_s", 1.8f},
+            {"size", 45.0f}, {"damping", 20.0f}, {"width", 95.0f}, {"mix", 28.0f} }));
+        presets.push_back (makePreset ("Large Hall", {
+            {"mode", 2.0f}, {"predelay_ms", 35.0f}, {"decay_s", 5.5f},
+            {"size", 75.0f}, {"damping", 35.0f}, {"width", 100.0f}, {"mix", 30.0f} }));
+        presets.push_back (makePreset ("Vocal Plate", {
+            {"mode", 1.0f}, {"predelay_ms", 20.0f}, {"decay_s", 1.6f},
+            {"size", 50.0f}, {"damping", 45.0f}, {"width", 90.0f}, {"mix", 22.0f} }));
+        presets.push_back (makePreset ("Ambience", {
+            {"mode", 0.0f}, {"predelay_ms", 5.0f}, {"decay_s", 1.2f},
+            {"size", 20.0f}, {"damping", 65.0f}, {"width", 75.0f}, {"mix", 18.0f} }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "Reverb Master", std::move (presets),
+            processor.getPresetName().isEmpty() ? "Init" : processor.getPresetName(),
+            [&processor] (const juce::String& name) { processor.setPresetName (name); });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            controls.repaint();
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+            display.refresh();
+#endif
+        };
 
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
         setSize (size.x, size.y);
@@ -118,8 +243,20 @@ public:
     }
 
 private:
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+    void timerCallback() override
+    {
+        display.refresh();
+    }
+#endif
+
     mx::MxPluginShell shell;
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+    ReverbStage3Display display;
+#endif
     ReverbMasterControls controls;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
 

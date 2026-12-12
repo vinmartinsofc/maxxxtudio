@@ -169,6 +169,7 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
     int toggleCount = 0;
     mx::MxPluginShell* shell = nullptr;
     mx::MxButton* resetButton = nullptr;
+    juce::ComboBox* presetSelector = nullptr;
     juce::Component* clipControl = nullptr;
     juce::Component* inputMeter = nullptr;
     juce::Component* outputMeter = nullptr;
@@ -209,6 +210,9 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
         if (auto* button = dynamic_cast<mx::MxButton*> (&child);
             button != nullptr && button->getButtonText() == "RESET")
             resetButton = button;
+        if (auto* combo = dynamic_cast<juce::ComboBox*> (&child);
+            combo != nullptr && combo->getName() == "preset")
+            presetSelector = combo;
     });
 
     REQUIRE (meterCount == 5);
@@ -222,15 +226,19 @@ TEST_CASE ("Harmonic Master editor uses MxUi controls and its native effect is r
     REQUIRE (activityMeter != nullptr);
     REQUIRE (shell != nullptr);
     REQUIRE (resetButton != nullptr);
-    CHECK_FALSE (shell->arePresetControlsVisible());
-    CHECK (shell->getSelectedPresetId() == 0);
+    CHECK (shell->arePresetControlsVisible());
+    CHECK (shell->getSelectedPresetId() == 1);
     CHECK (shell->getSizeClass() == mx::MxSizeClass::M);
     CHECK (shell->getWidth() == mx::MxLayoutTokens::sizeClassWidth (mx::MxSizeClass::M));
     CHECK (shell->getHeight() == mx::MxLayoutTokens::sizeClassHeight (mx::MxSizeClass::M));
     CHECK (shell->getDisplayBounds().getHeight() == 120);
     CHECK (shell->getDisplayBounds().getBottom() < shell->getBodyBounds().getY());
 
-    CHECK (processor.getParameters().getRawParameterValue ("effect")->load() == 0.0f);
+    REQUIRE (presetSelector != nullptr);
+    CHECK (presetSelector->getNumItems() >= 5);
+    presetSelector->setSelectedId (2, juce::sendNotificationSync);
+    CHECK (processor.getParameters().getRawParameterValue ("input_db")->load() == 3.0f);
+    CHECK (processor.getParameters().getRawParameterValue ("effect")->load() == 28.0f);
     processor.setParameterValue ("input_db", 12.0f);
     processor.setParameterValue ("effect", 25.0f);
     resetButton->triggerClick();

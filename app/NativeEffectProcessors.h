@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -40,6 +41,8 @@ public:
              ? outputPeaks[static_cast<std::size_t> (channel)].load (std::memory_order_relaxed)
              : 0.0f;
     }
+    juce::String getPresetName() const { return presetName; }
+    void setPresetName (const juce::String& name) { presetName = name; }
     const juce::String getName() const override { return "Volume Master"; }
     void prepareToPlay (double, int) override;
     void releaseResources() override {}
@@ -65,6 +68,7 @@ private:
     float bassLowpass[2] {};
     std::atomic<double> currentLfoPhase { 0.0 };
     std::array<std::atomic<float>, 2> outputPeaks {};
+    juce::String presetName;
 };
 
 class CompMasterProcessor final : public juce::AudioProcessor
@@ -103,6 +107,8 @@ public:
     float outputPeakHold() const { return outputPeakHoldValue.load (std::memory_order_relaxed); }
     void resetVisualization();
     float gainReductionDb() const { return gainReduction.load (std::memory_order_relaxed); }
+    juce::String getPresetName() const { return presetName; }
+    void setPresetName (const juce::String& name) { presetName = name; }
     void selectABState (int slot);
     int activeABSlot() const { return activeAB; }
 
@@ -125,6 +131,7 @@ private:
     std::atomic<float> gainReduction { 0.0f };
     std::array<std::array<float, 11>, 2> abState {};
     int activeAB = 0;
+    juce::String presetName;
 };
 
 class ChainMasterProcessor final : public juce::AudioProcessor
@@ -195,7 +202,8 @@ class EqMasterProcessor final : public juce::AudioProcessor
 public:
     static constexpr const char* pluginIdentifier = "MaXXXtudio.EqMaster";
     static constexpr int bandCount = 8;
-    static constexpr int analyzerBufferSize = 2048;
+    static constexpr int analyzerBufferSize = 8192;
+    static constexpr int analyzerRingBufferSize = analyzerBufferSize * 2;
 
     EqMasterProcessor();
     const juce::String getName() const override { return "EQ Master"; }
@@ -218,7 +226,15 @@ public:
     void selectABState (int slot);
     int activeABSlot() const { return activeAB; }
     int copyAnalyzerSnapshot (bool postEq, float* destination, int capacity) const;
+    int copyAnalyzerSnapshotAt (bool postEq, float* destination, int capacity,
+                                std::uint64_t endSampleCount) const;
+    std::uint64_t analyzerSamplesWritten() const noexcept
+    {
+        return analyzerTotalSamples.load (std::memory_order_acquire);
+    }
     void resetAnalyzer();
+    juce::String getPresetName() const { return presetName; }
+    void setPresetName (const juce::String& name) { presetName = name; }
 
 private:
     struct BiquadState { double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0; };
@@ -229,8 +245,10 @@ private:
     std::array<int, bandCount> lastFilterSlopes {};
     std::array<std::array<float, bandCount * 6 + 2>, 2> abState {};
     int activeAB = 0;
-    std::array<std::atomic<float>, analyzerBufferSize> analyzerPre {}, analyzerPost {};
+    std::array<std::atomic<float>, analyzerRingBufferSize> analyzerPre {}, analyzerPost {};
     std::atomic<int> analyzerWritePosition { 0 };
+    std::atomic<std::uint64_t> analyzerTotalSamples { 0 };
+    juce::String presetName;
 };
 
 inline constexpr const char* nativePadEffectFormatName = "MaXXXtudio Native";

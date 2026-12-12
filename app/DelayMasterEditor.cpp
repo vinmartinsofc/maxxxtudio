@@ -9,9 +9,12 @@
 #include "MxLayoutTokens.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
+#include "NativePluginPresets.h"
 #include "StereoLevelMeter.h"
 #include <algorithm>
 #include <array>
@@ -914,20 +917,88 @@ public:
         });
         display.onTimeModeChanged = [this] { controls.update(); };
 
-        shell.setPresetNames ({
-            "INIT", "SHORT ROOM SLAP", "SOFT TAPE", "STEREO BOUNCE",
-            "DARK DUB", "MODULATED GLASS", "LONG BLOOM"
-        });
-        shell.onPresetChanged = [this] (int index) { loadFactoryPreset (index); };
-        shell.onResetRequested = [this] { loadFactoryPreset (0); };
-
         controls.setSkin (uiSkin);
         tapButton.setSkin (uiSkin);
         shell.setSkin (uiSkin);
+        shell.setPresetControlsVisible (true);
         shell.setDisplay (&display);
         shell.setBody (controls);
         shell.setFooter (nullptr);
         shell.setFooterVisible (false);
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Short Room Slap", {
+            { "delay_ms", "95 ms" }, { "delay_right_ms", "145 ms" },
+            { "sync_mode", "Milliseconds" }, { "feedback", "18%" },
+            { "mod_depth", "0.4 ms" }, { "mod_rate", "0.2 Hz" },
+            { "hp_hz", "120 Hz" }, { "lp_hz", "12000 Hz" },
+            { "mix", "24%" }, { "output_db", "0 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Soft Tape", {
+            { "delay_ms", "430 ms" }, { "delay_right_ms", "560 ms" },
+            { "sync_mode", "Milliseconds" }, { "feedback", "52%" },
+            { "mod_depth", "1.8 ms" }, { "mod_rate", "0.22 Hz" },
+            { "hp_hz", "90 Hz" }, { "lp_hz", "8200 Hz" },
+            { "mix", "38%" }, { "output_db", "-1 dB" }, { "analog_mode", "Tape" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Stereo Bounce", {
+            { "delay_ms", "375 ms" }, { "delay_right_ms", "560 ms" },
+            { "sync_mode", "BPM" }, { "division_left", "1/4" },
+            { "division_right", "1/8" }, { "feedback", "46%" },
+            { "mod_rate", "0.3 Hz" }, { "hp_hz", "100 Hz" },
+            { "lp_hz", "14500 Hz" }, { "mix", "42%" },
+            { "output_db", "-1.5 dB" }, { "ping_pong", "On" }, { "dual", "On" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Dark Dub", {
+            { "delay_ms", "480 ms" }, { "delay_right_ms", "620 ms" },
+            { "sync_mode", "Milliseconds" }, { "feedback", "48%" },
+            { "mod_depth", "2 ms" }, { "mod_rate", "0.16 Hz" },
+            { "hp_hz", "220 Hz" }, { "lp_hz", "4800 Hz" },
+            { "mix", "48%" }, { "output_db", "-2 dB" }, { "analog_mode", "Tape" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Modulated Glass", {
+            { "delay_ms", "250 ms" }, { "delay_right_ms", "380 ms" },
+            { "sync_mode", "Milliseconds" }, { "feedback", "30%" },
+            { "mod_depth", "7 ms" }, { "mod_rate", "0.45 Hz" },
+            { "mod_shape", "Triangle" }, { "hp_hz", "160 Hz" },
+            { "lp_hz", "11000 Hz" }, { "mix", "32%" },
+            { "output_db", "0 dB" }, { "lofi", "On" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Long Bloom", {
+            { "delay_ms", "960 ms" }, { "delay_right_ms", "1200 ms" },
+            { "sync_mode", "Host" }, { "division_left", "1/1" },
+            { "division_right", "1/2" }, { "feedback", "87%" },
+            { "mod_depth", "3 ms" }, { "mod_rate", "0.12 Hz" },
+            { "hp_hz", "100 Hz" }, { "lp_hz", "6500 Hz" },
+            { "mix", "43%" }, { "output_db", "-2.5 dB" },
+            { "dual", "On" }, { "analog_mode", "Valve" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "Delay Master", std::move (presets),
+            state.state.getProperty ("presetName").toString().isEmpty()
+                ? "Init" : state.state.getProperty ("presetName").toString(),
+            [this] (const juce::String& name)
+            {
+                state.state.setProperty ("presetName", name, nullptr);
+            });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        shell.onResetRequested = [this]
+        {
+            juce::String error;
+            if (! presetManager->loadPreset (0, error))
+            {
+                juce::Logger::writeToLog (error);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
+        };
+        presetController->onPresetLoaded = [this]
+        {
+            controls.update();
+            display.update();
+        };
         updateDisplayHeight();
         addAndMakeVisible (shell);
 
@@ -978,63 +1049,6 @@ private:
             }
         }
         lastTapTime = now;
-    }
-
-    void loadFactoryPreset (int index)
-    {
-        constexpr int presetCount = 7;
-        if (index < 0 || index >= presetCount)
-            return;
-
-        processor.resetParametersToDefaults();
-
-        using Setting = std::pair<const char*, float>;
-        const std::array<std::vector<Setting>, presetCount> presets {{
-            { { "delay_ms", 375.0f }, { "delay_right_ms", 500.0f }, { "feedback", 35.0f },
-              { "mod_depth", 0.0f }, { "mod_rate", 0.35f }, { "hp_hz", 80.0f },
-              { "lp_hz", 16000.0f }, { "mix", 35.0f }, { "output_db", 0.0f } },
-            { { "delay_ms", 95.0f }, { "delay_right_ms", 145.0f }, { "feedback", 18.0f },
-              { "mod_depth", 0.4f }, { "mod_rate", 0.2f }, { "hp_hz", 120.0f },
-              { "lp_hz", 12000.0f }, { "mix", 24.0f }, { "output_db", 0.0f } },
-            { { "delay_ms", 430.0f }, { "delay_right_ms", 560.0f }, { "feedback", 52.0f },
-              { "mod_depth", 1.8f }, { "mod_rate", 0.22f }, { "hp_hz", 90.0f },
-              { "lp_hz", 8200.0f }, { "mix", 38.0f }, { "output_db", -1.0f } },
-            { { "delay_ms", 375.0f }, { "delay_right_ms", 560.0f }, { "feedback", 46.0f },
-              { "mod_depth", 0.0f }, { "mod_rate", 0.3f }, { "hp_hz", 100.0f },
-              { "lp_hz", 14500.0f }, { "mix", 42.0f }, { "output_db", -1.5f },
-              { "ping_pong", 1.0f }, { "dual", 1.0f } },
-            { { "delay_ms", 480.0f }, { "delay_right_ms", 620.0f }, { "feedback", 48.0f },
-              { "mod_depth", 2.0f }, { "mod_rate", 0.16f }, { "hp_hz", 220.0f },
-              { "lp_hz", 4800.0f }, { "mix", 48.0f }, { "output_db", -2.0f },
-              { "analog_mode", 2.0f } },
-            { { "delay_ms", 250.0f }, { "delay_right_ms", 380.0f }, { "feedback", 30.0f },
-              { "mod_depth", 7.0f }, { "mod_rate", 0.45f }, { "hp_hz", 160.0f },
-              { "lp_hz", 11000.0f }, { "mix", 32.0f }, { "output_db", 0.0f },
-              { "mod_shape", 1.0f }, { "lofi", 1.0f } },
-            { { "delay_ms", 960.0f }, { "delay_right_ms", 1200.0f }, { "feedback", 87.0f },
-              { "mod_depth", 3.0f }, { "mod_rate", 0.12f }, { "hp_hz", 100.0f },
-              { "lp_hz", 6500.0f }, { "mix", 43.0f }, { "output_db", -2.5f },
-              { "dual", 1.0f }, { "analog_mode", 3.0f } }
-        }};
-
-        for (const auto& [id, value] : presets[static_cast<std::size_t> (index)])
-            processor.setParameterValue (id, value);
-
-        const auto syncMode = index == 3 ? 1.0f : index == 6 ? 0.0f : 2.0f;
-        processor.setParameterValue ("sync_mode", syncMode);
-        processor.setParameterValue ("division_left",
-                                     index == 3 ? 4.0f : index == 6 ? 0.0f : 7.0f);
-        processor.setParameterValue ("division_right",
-                                     index == 3 ? 7.0f : index == 6 ? 1.0f : 10.0f);
-        processor.setParameterValue ("ping_pong", index == 3 ? 1.0f : 0.0f);
-        processor.setParameterValue ("dual", index == 3 || index == 6 ? 1.0f : 0.0f);
-        processor.setParameterValue ("lofi", index == 5 ? 1.0f : 0.0f);
-        shell.setSelectedPresetId (index + 1, juce::dontSendNotification);
-        constexpr std::array<const char*, presetCount> presetNames {
-            "Init", "Short Room Slap", "Soft Tape", "Stereo Bounce",
-            "Dark Dub", "Modulated Glass", "Long Bloom"
-        };
-        setStatus (juce::String (presetNames[static_cast<std::size_t> (index)]) + " loaded");
     }
 
     double getTempoForVisualizer() const
@@ -1158,6 +1172,8 @@ private:
     mx::MxPluginShell shell;
     DelayDisplayRow display;
     DelayControlsBody controls;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
     mx::MxButton tapButton;
     double lastTapTime = 0.0;
     bool lastDualEnabled = false;

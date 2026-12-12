@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "AudioEngine.h"
 #include "NativeEffectProcessors.h"
+#include "MxComboBox.h"
 #include "MxPluginShell.h"
 #include "StereoLevelMeter.h"
 #include <cmath>
@@ -90,6 +91,37 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
     REQUIRE (editor != nullptr);
     CHECK (editor->getWidth() == mx::MxLayoutTokens::chainSizeMWidth);
     CHECK (editor->getHeight() == mx::MxLayoutTokens::chainSizeMHeight);
+    mx::MxPluginShell* shell = nullptr;
+    mx::MxComboBox* preset = nullptr;
+    mx::MxComboBox* shapePreset = nullptr;
+    std::function<void (juce::Component&)> visit = [&] (juce::Component& parent)
+    {
+        if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (&parent))
+            shell = candidate;
+        if (auto* combo = dynamic_cast<mx::MxComboBox*> (&parent))
+        {
+            if (combo->getName() == "preset")
+                preset = combo;
+            else if (combo->getName() == "chain_shape_preset")
+                shapePreset = combo;
+        }
+        for (int index = 0; index < parent.getNumChildComponents(); ++index)
+            visit (*parent.getChildComponent (index));
+    };
+    visit (*editor);
+    REQUIRE (shell != nullptr);
+    REQUIRE (preset != nullptr);
+    REQUIRE (shapePreset != nullptr);
+    CHECK (shell->arePresetControlsVisible());
+    CHECK (preset->getComboBox().getNumItems() >= 5);
+    CHECK (shapePreset->getComboBox().getNumItems()
+           == ChainMasterProcessor::factoryPresetNames().size());
+    CHECK (preset->getComboBox().getItemText (1).startsWith ("Soft Pump"));
+    CHECK (preset->getSelectedId() == 1);
+    preset->getComboBox().setSelectedId (2, juce::sendNotificationSync);
+    CHECK (preset->getSelectedId() == 2);
+    CHECK (std::abs (processor.parameters.getRawParameterValue ("depth")->load()
+                     - 0.4f) < 0.001f);
 
     const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
         "MAXXXTUDIO_CHAIN_MASTER_SCREENSHOTS", {});
@@ -99,12 +131,12 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
         REQUIRE (outputDirectory.createDirectory().wasOk());
         editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
         editor->setVisible (true);
-        mx::MxPluginShell* shell = nullptr;
+        mx::MxPluginShell* captureShell = nullptr;
         for (int index = 0; index < editor->getNumChildComponents(); ++index)
             if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (
                     editor->getChildComponent (index)))
-                shell = candidate;
-        REQUIRE (shell != nullptr);
+                captureShell = candidate;
+        REQUIRE (captureShell != nullptr);
         processor.prepareToPlay (48000.0, 256);
         juce::AudioBuffer<float> buffer (4, 256);
         buffer.clear();

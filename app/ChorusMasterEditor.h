@@ -4,7 +4,12 @@
 
 class ChorusMasterProcessor;
 
-namespace mx { class MxPluginShell; }
+namespace mx
+{
+class MxPluginShell;
+class MxPresetController;
+class MxPresetManager;
+}
 
 class ChorusMasterEditor final : public juce::AudioProcessorEditor,
                                  private juce::Timer
@@ -21,4 +26,6 @@ private:
     class ChorusMasterControls;
     std::unique_ptr<ChorusMasterControls> controls;
     std::unique_ptr<mx::MxPluginShell> shell;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };

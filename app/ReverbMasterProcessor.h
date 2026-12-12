@@ -15,8 +15,20 @@ public:
     juce::AudioProcessorValueTreeState& getParameters() { return parameters; }
     void setParameterValue (const juce::String& id, float value);
     void resetParametersToDefaults();
+    juce::String getPresetName() const { return presetName; }
+    void setPresetName (const juce::String& name) { presetName = name; }
     float getOutputPeakLeft() const { return outputPeaks[0].load (std::memory_order_relaxed); }
     float getOutputPeakRight() const { return outputPeaks[1].load (std::memory_order_relaxed); }
+    float getInputPeak (int channel) const
+    {
+        return inputPeaks[static_cast<std::size_t> (channel < 0 ? 0 : channel > 1 ? 1 : channel)]
+            .load (std::memory_order_relaxed);
+    }
+    float getWetPeak (int channel) const
+    {
+        return wetPeaks[static_cast<std::size_t> (channel < 0 ? 0 : channel > 1 ? 1 : channel)]
+            .load (std::memory_order_relaxed);
+    }
 
     const juce::String getName() const override { return "Reverb Master"; }
     void prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock) override;
@@ -77,6 +89,9 @@ private:
     std::array<std::array<AllpassLine, 2>, 2> allpassLines;
     std::array<std::vector<float>, 2> predelayBuffers;
     std::array<std::atomic<float>, 2> outputPeaks { 0.0f, 0.0f };
+    std::array<std::atomic<float>, 2> inputPeaks { 0.0f, 0.0f };
+    std::array<std::atomic<float>, 2> wetPeaks { 0.0f, 0.0f };
     std::size_t predelayWriteIndex = 0;
     double sampleRate = 44100.0;
+    juce::String presetName;
 };

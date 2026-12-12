@@ -33,6 +33,7 @@ public:
     MxLavaKnob& getKnob() noexcept { return knob; }
     juce::Slider& getSlider() noexcept { return knob.getSlider(); }
     int getPreferredHeight() const noexcept;
+    void setCommonRowLayout (int knobComponentHeight, int knobCentreY);
     void setValueTextOverride (std::function<juce::String(double)>);
     void refreshValue();
     std::function<void()> onValueChange;
@@ -49,5 +50,6 @@ private:
     MxPluginKnobSize size;
     double minimumValue;
     double maximumValue;
+    int commonKnobComponentHeight = 0;
 };
 }

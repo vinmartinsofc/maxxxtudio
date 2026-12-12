@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MxLayoutTokens.h"
+#include "MxPresetBar.h"
 #include "MxSkin.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
@@ -28,6 +29,9 @@ public:
     void setSideFrameTexture (juce::Image, int width);
     void setPresetControlsVisible (bool);
     bool arePresetControlsVisible() const noexcept;
+    void setPresetMenuVisible (bool);
+    void setPresetModified (bool);
+    void setPresetMenuActionEnabled (MxPresetMenuAction, bool);
     void setResetControlVisible (bool);
     bool isResetControlVisible() const noexcept;
     static juce::Point<int> sizeForClass (MxSizeClass) noexcept;
@@ -59,6 +63,7 @@ public:
     std::function<void (int)> onPresetChanged;
     std::function<void()> onPreviousPresetRequested;
     std::function<void()> onNextPresetRequested;
+    std::function<void (MxPresetMenuAction)> onPresetMenuAction;
     std::function<void()> onResetRequested;
 
     void paint (juce::Graphics&) override;

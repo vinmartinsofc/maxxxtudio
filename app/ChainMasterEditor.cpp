@@ -7,11 +7,14 @@
 #include "MxLavaKnobControl.h"
 #include "MxLayoutTokens.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 #include "StereoLevelMeter.h"
 #include "Fonts.h"
+#include "NativePluginPresets.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -577,20 +580,70 @@ class ChainMasterEditor final : public juce::AudioProcessorEditor,
 public:
     explicit ChainMasterEditor (ChainMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor), chainProcessor (processor),
-          controls (processor)
+          controls (processor), shapePreset ("chain_shape_preset")
     {
         shell.setSizeClass (mx::MxSizeClass::M);
         shell.setDisplay (&controls.displayAndMetersPanel());
         shell.setBody (controls);
         shell.setSkin (mx::MxSkin::current());
+        shell.setPresetControlsVisible (true);
         shell.setDisplayHeightOverride (
             displayHeightForSizeClass (mx::MxSizeClass::M));
-        shell.setPresetNames (ChainMasterProcessor::factoryPresetNames());
-        shell.setSelectedPresetId (1, juce::dontSendNotification);
-        shell.onPresetChanged = [this] (int index)
+        shapePreset.setSkin (mx::MxSkin::current());
+        shapePreset.addItemList (ChainMasterProcessor::factoryPresetNames(), 1);
+        shapePreset.setSelectedId (1, juce::dontSendNotification);
+        shapePreset.getComboBox().onChange = [this]
         {
-            chainProcessor.loadFactoryPreset (index);
+            chainProcessor.loadFactoryPreset (shapePreset.getSelectedId() - 1);
             controls.shapeDisplay().repaint();
+        };
+        shell.addExtraAction (shapePreset, 150);
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Soft Pump", {
+            { "depth", "40%" }, { "mix", "70%" }, { "smoothing", "8 ms" },
+            { "time_mode", "Sync" }, { "division", "1/4" }, { "trigger", "Free" },
+            { "threshold", "-24 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Kick Duck", {
+            { "depth", "75%" }, { "mix", "100%" }, { "smoothing", "2 ms" },
+            { "time_mode", "Sync" }, { "division", "1/4" }, { "trigger", "Audio" },
+            { "threshold", "-30 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Sidechain Bounce", {
+            { "depth", "90%" }, { "mix", "90%" }, { "smoothing", "10 ms" },
+            { "time_mode", "Free" }, { "free_rate", "0.8 Hz" },
+            { "trigger", "Audio" }, { "threshold", "-24 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Gate / Trance", {
+            { "depth", "100%" }, { "mix", "100%" }, { "smoothing", "0.5 ms" },
+            { "time_mode", "Sync" }, { "division", "1/8" },
+            { "trigger", "Free" }, { "threshold", "-18 dB" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            chainProcessor, "Chain Master", std::move (presets),
+            chainProcessor.parameters.state.getProperty ("presetName").toString().isEmpty()
+                ? "Init" : chainProcessor.parameters.state.getProperty ("presetName").toString(),
+            [this] (const juce::String& name)
+            {
+                chainProcessor.parameters.state.setProperty ("presetName", name, nullptr);
+            });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            controls.shapeDisplay().repaint();
+        };
+        shell.onResetRequested = [this]
+        {
+            juce::String error;
+            if (! presetManager->loadPreset (0, error))
+            {
+                juce::Logger::writeToLog (error);
+                return;
+            }
+            if (presetController->onPresetLoaded)
+                presetController->onPresetLoaded();
+            presetController->refresh();
         };
         addAndMakeVisible (shell);
         setResizable (false, false);
@@ -625,7 +678,10 @@ private:
 
     ChainMasterProcessor& chainProcessor;
     ChainControlPanel controls;
+    mx::MxComboBox shapePreset;
     mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
 

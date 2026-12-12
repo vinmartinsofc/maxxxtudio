@@ -1,4 +1,5 @@
 #include "NativeEffectProcessors.h"
+#include "CompStage2aDisplay.h"
 #include "NativePluginUi.h"
 #include "HarmonicMasterProcessor.h"
 #include "ChorusMasterProcessor.h"
@@ -10,13 +11,19 @@
 #include "MxComboBox.h"
 #include "MxAssets.h"
 #include "MxButton.h"
+#include "MxEqBandButtonAccent.h"
+#include "MxEqSpectrum.h"
 #include "MxGlassDisplay.h"
+#include "MxGrRing.h"
 #include "MxKnob.h"
 #include "MxLavaKnobControl.h"
 #include "MxLayoutTokens.h"
 #include "MxMeterBar.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxPresetController.h"
+#include "MxPresetManager.h"
+#include "NativePluginPresets.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
@@ -616,9 +623,37 @@ public:
         shell.setDisplay (&display);
         shell.setBody (controls);
         shell.setFooter (&footer);
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
         shell.setSkin (skin);
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (mx::makeNativeFactoryPreset (utility, "Init"));
+        presets.push_back (mx::makeNativeFactoryPreset (utility, "Wide Stereo", {
+            { "width", "160%" }, { "balance", "0%" }, { "bass_mono", "On" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (utility, "Mono Low End", {
+            { "width", "100%" }, { "balance", "0%" }, { "bass_mono", "On" },
+            { "pan_amount", "0%" }, { "mono", "Off" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (utility, "Slow Auto Pan", {
+            { "width", "120%" }, { "pan_amount", "45%" }, { "pan_rate", "0.25 Hz" },
+            { "pan_phase", "90 degrees" }, { "pan_shape", "20%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (utility, "Wide Motion", {
+            { "width", "150%" }, { "pan_amount", "70%" }, { "pan_rate", "0.8 Hz" },
+            { "pan_phase", "90 degrees" }, { "pan_shape", "75%" }
+        }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            utility, "Volume Master", std::move (presets),
+            utility.getPresetName().isEmpty() ? "Init" : utility.getPresetName(),
+            [this] (const juce::String& name) { utility.setPresetName (name); });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            controls.refreshParameters();
+            footer.syncFromParameters();
+            display.repaint();
+        };
         addAndMakeVisible (shell);
         setResizable (false, false);
         const auto standardSize = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
@@ -744,6 +779,8 @@ private:
     UtilityControlPanel controls;
     UtilityFooterControls footer;
     mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 
 juce::AudioProcessorEditor* makeNativeEditor (UtilityProcessor& processor)
@@ -905,6 +942,8 @@ void storeNativeParameterState (juce::AudioProcessor& processor, juce::MemoryBlo
     juce::XmlElement xml ("NativeEffect");
     xml.setAttribute ("gainRangeVersion", 3);
     xml.setAttribute ("rateRangeVersion", 1);
+    if (const auto* utility = dynamic_cast<const UtilityProcessor*> (&processor))
+        xml.setAttribute ("presetName", utility->getPresetName());
     for (int index = 0; index < static_cast<int> (processor.getParameters().size()); ++index)
     {
         auto* parameter = processor.getParameters()[static_cast<std::size_t> (index)];
@@ -928,6 +967,8 @@ void restoreNativeParameterState (juce::AudioProcessor& processor, const void* d
     auto xml = juce::XmlDocument::parse (text);
     if (xml == nullptr || ! xml->hasTagName ("NativeEffect"))
         return;
+    if (auto* utility = dynamic_cast<UtilityProcessor*> (&processor))
+        utility->setPresetName (xml->getStringAttribute ("presetName"));
     const int gainRangeVersion = xml->getIntAttribute ("gainRangeVersion", 0);
     bool containsUnifiedAutoPanParameters = false;
     for (auto* node = xml->getFirstChildElement(); node != nullptr; node = node->getNextElement())
@@ -1667,7 +1708,11 @@ public:
         for (std::size_t index = 0; index < controls.size(); ++index)
         {
             auto* parameter = compressor.getParameters()[parameterIndexes[index]];
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+            const auto size = index == 0 ? mx::KnobSize::L : mx::KnobSize::S;
+#else
             const auto size = index < 2 ? mx::KnobSize::L : mx::KnobSize::M;
+#endif
             auto control = std::make_unique<mx::MxLavaKnobControl> (
                 parameterIds[index], labels[index], size, units[index], 0.0, 1.0);
             auto& slider = control->getSlider();
@@ -1690,6 +1735,18 @@ public:
             addAndMakeVisible (*control);
             controls[index] = std::move (control);
         }
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        const auto heroExtent = juce::roundToInt (
+            72.0f * mx::MxLayoutTokens::pluginKnobVisualScale);
+        const auto commonKnobHeight = controls.front()->getKnob().getPreferredHeight();
+        const auto commonKnobCentreY =
+            mx::MxLayoutTokens::pluginKnobLabelHeight + heroExtent / 2;
+        for (auto& control : controls)
+            control->setCommonRowLayout (commonKnobHeight, commonKnobCentreY);
+        grRing.setSkin (mx::MxSkin::current());
+        addAndMakeVisible (grRing);
+        grRing.toFront (false);
+#endif
     }
 
     void setSkin (mx::MxSkin skin)
@@ -1708,28 +1765,49 @@ public:
                 juce::dontSendNotification);
             controls[index]->refreshValue();
         }
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        grRing.setGainReductionDb (compressor.gainReductionDb());
+#endif
     }
 
     void resized() override
     {
-        constexpr int largeWidth = 80;
-        constexpr int mediumWidth = 72;
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        constexpr int heroWidth = 80;
+        constexpr int smallWidth = 64;
+        constexpr int controlGap = 8;
+        constexpr int contentWidth = heroWidth + smallWidth * 7 + controlGap * 7;
+#else
+        constexpr int heroWidth = 80;
+        constexpr int smallWidth = 72;
         constexpr int controlGap = 3;
-        constexpr int contentWidth = largeWidth * 2 + mediumWidth * 6
-                                   + controlGap * 7;
+        constexpr int contentWidth = heroWidth * 2 + smallWidth * 6 + controlGap * 7;
+#endif
         auto x = (getWidth() - contentWidth) / 2;
         for (std::size_t index = 0; index < controls.size(); ++index)
         {
-            const auto width = index < 2 ? largeWidth : mediumWidth;
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+            const auto width = index == 0 ? heroWidth : smallWidth;
+#else
+            const auto width = index < 2 ? heroWidth : smallWidth;
+#endif
             const auto height = controls[index]->getPreferredHeight();
             controls[index]->setBounds (x, (getHeight() - height) / 2, width, height);
             x += width + controlGap;
         }
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        const auto sliderBounds = controls.front()->getKnob().getSlider().getBounds();
+        grRing.setBounds (controls.front()->getX() + sliderBounds.getX() - 6,
+                          controls.front()->getY() + sliderBounds.getY() - 6,
+                          sliderBounds.getWidth() + 12,
+                          sliderBounds.getHeight() + 12);
+#endif
     }
 
 private:
     CompMasterProcessor& compressor;
     std::array<std::unique_ptr<mx::MxLavaKnobControl>, 8> controls;
+    mx::MxGrRing grRing;
 };
 
 class CompMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -1740,14 +1818,76 @@ public:
           compressor (processor),
           controls (processor),
           shell ({}, {}, mx::MxSizeClass::M)
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+          , display (processor)
+#else
+          , display (processor)
+#endif
     {
         const auto skin = mx::MxSkin::current();
         controls.setSkin (skin);
+        display.setSkin (skin);
         shell.setSkin (skin);
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        shell.setDisplayHeightOverride (130);
+        shell.setDisplay (&display);
+#else
+        shell.setDisplay (&display);
+#endif
         shell.setBody (controls);
         addAndMakeVisible (shell);
+
+        auto makePreset = [&processor] (
+            const juce::String& name,
+            std::initializer_list<std::pair<juce::String, juce::String>> changes)
+        {
+            std::vector<mx::MxPresetValue> values;
+            for (auto* parameter : processor.getParameters())
+                if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter))
+                    values.push_back ({ identified->paramID, parameter->getValue() });
+            for (const auto& change : changes)
+            {
+                for (auto& value : values)
+                    if (value.parameterId == change.first)
+                        for (auto* parameter : processor.getParameters())
+                            if (auto* identified =
+                                    dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                                identified != nullptr && identified->paramID == change.first)
+                                value.normalizedValue =
+                                    parameter->getValueForText (change.second);
+            }
+            return mx::MxFactoryPreset { name, std::move (values) };
+        };
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (makePreset ("Init", {}));
+        presets.push_back (makePreset ("Gentle Bus Glue", {
+            {"threshold", "-24 dB"}, {"ratio", "2.0:1"}, {"attack", "30 ms"},
+            {"release", "250 ms"}, {"knee", "12 dB"}, {"makeup", "3 dB"},
+            {"mix", "75 %"}, {"output_gain", "-1 dB"} }));
+        presets.push_back (makePreset ("Vocal Leveler", {
+            {"threshold", "-22 dB"}, {"ratio", "4.0:1"}, {"attack", "15 ms"},
+            {"release", "180 ms"}, {"knee", "8 dB"}, {"makeup", "2 dB"},
+            {"mix", "85 %"}, {"output_gain", "0 dB"} }));
+        presets.push_back (makePreset ("Drum Punch", {
+            {"threshold", "-18 dB"}, {"ratio", "5.0:1"}, {"attack", "5 ms"},
+            {"release", "80 ms"}, {"knee", "4 dB"}, {"makeup", "2 dB"},
+            {"mix", "100 %"}, {"output_gain", "0 dB"} }));
+        presets.push_back (makePreset ("Fast Limiter", {
+            {"threshold", "-10 dB"}, {"ratio", "20.0:1"}, {"attack", "1 ms"},
+            {"release", "50 ms"}, {"knee", "2 dB"}, {"makeup", "2 dB"},
+            {"mix", "100 %"}, {"output_gain", "0 dB"} }));
+        presets.push_back (makePreset ("Parallel Smash", {
+            {"threshold", "-30 dB"}, {"ratio", "10.0:1"}, {"attack", "20 ms"},
+            {"release", "300 ms"}, {"knee", "12 dB"}, {"makeup", "6 dB"},
+            {"mix", "35 %"}, {"output_gain", "0 dB"} }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "Comp Master", std::move (presets),
+            processor.getPresetName().isEmpty() ? "Init" : processor.getPresetName(),
+            [&processor] (const juce::String& name) { processor.setPresetName (name); });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this] { controls.refresh(); };
 
         setResizable (false, false);
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
@@ -1760,6 +1900,9 @@ public:
 
     void resized() override
     {
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        shell.setBounds (getLocalBounds());
+#else
         mx::MxSizeClass sizeClass = mx::MxSizeClass::S;
         if (getWidth() >= 720 && getHeight() >= 410)
             sizeClass = mx::MxSizeClass::L;
@@ -1773,17 +1916,32 @@ public:
         else
             shell.setSideFrameTexture ({}, 0);
         shell.setBounds (getLocalBounds());
+#endif
     }
+
+#if defined(MAXXXTUDIO_PREVIEW_RENDERER)
+    void refreshForPreview() { timerCallback(); }
+#endif
 
 private:
     void timerCallback() override
     {
         controls.refresh();
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+        display.refresh();
+#endif
     }
 
     CompMasterProcessor& compressor;
     CompMasterControlRow controls;
     mx::MxPluginShell shell;
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+    CompStage2aDisplay display;
+#else
+    CompMasterDisplay display;
+#endif
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 
 class EqMasterControlsBody final : public juce::Component
@@ -1803,7 +1961,7 @@ class EqMasterEditor final : public juce::AudioProcessorEditor,
 {
 public:
     explicit EqMasterEditor (EqMasterProcessor& processor)
-        : juce::AudioProcessorEditor (processor), equalizer (processor), fft (11),
+        : juce::AudioProcessorEditor (processor), equalizer (processor), fft (13),
           shell ({}, {}, mx::MxSizeClass::M)
     {
         setResizable (false, false);
@@ -1811,7 +1969,7 @@ public:
         setSize (size.x, size.y);
         selectedBands[0] = true;
 
-        shell.setPresetControlsVisible (false);
+        shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
         shell.setDisplayHeightOverride (160);
         shell.setDisplay (&display);
@@ -1823,6 +1981,11 @@ public:
             graphBounds = bounds;
             drawResponseGraph (graphics, bounds);
         });
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        const auto initialGraph = display.getContentBounds();
+        spectrum.setGraphSize (juce::roundToInt (initialGraph.getWidth()),
+                               juce::roundToInt (initialGraph.getHeight()));
+#endif
         display.onMouseDown = [this] (const juce::MouseEvent& event)
         {
             handleGraphMouseDown (event);
@@ -1862,6 +2025,12 @@ public:
                 display.repaint();
             };
             body.addAndMakeVisible (*button);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+            auto accent = std::make_unique<mx::MxEqBandButtonAccent> (
+                bandColour (band));
+            button->addAndMakeVisible (*accent);
+            bandButtonAccents[static_cast<std::size_t> (band)] = std::move (accent);
+#endif
             bandButtons[static_cast<std::size_t> (band)] = std::move (button);
         }
 
@@ -1906,14 +2075,27 @@ public:
 
         analyzerMode.addItem ("Analyzer: Pre", 1);
         analyzerMode.addItem ("Analyzer: Post", 2);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        analyzerMode.addItem ("Analyzer: Pre+Post", 3);
+#endif
+        analyzerMode.setName ("eq_analyzer_mode");
+        analyzerMode.getComboBox().setName ("eq_analyzer_mode");
         analyzerMode.getComboBox().onChange = [this]
         {
-            if (auto* parameter = parameterWithId (equalizer, "analyzer_mode"))
-            {
-                parameter->beginChangeGesture();
-                parameter->setValue (static_cast<float> (analyzerMode.getSelectedId() - 1));
-                parameter->endChangeGesture();
-            }
+            analyzerDisplayMode = std::clamp (analyzerMode.getSelectedId() - 1, 0, 2);
+            if (analyzerDisplayMode != 2)
+                if (auto* parameter = parameterWithId (equalizer, "analyzer_mode"))
+                {
+                    parameter->beginChangeGesture();
+                    parameter->setValue (static_cast<float> (analyzerDisplayMode));
+                    parameter->endChangeGesture();
+                }
+#if MAXXXTUDIO_EQ_STAGE4_UI
+            spectrum.setDisplayMode (analyzerDisplayMode == 2
+                ? mx::MxEqSpectrum::DisplayMode::preAndPost
+                : analyzerDisplayMode == 1 ? mx::MxEqSpectrum::DisplayMode::post
+                                           : mx::MxEqSpectrum::DisplayMode::pre);
+#endif
         };
         body.addAndMakeVisible (analyzerMode);
 
@@ -1923,20 +2105,80 @@ public:
         resetAnalyzerButton.onClick = [this]
         {
             equalizer.resetAnalyzer();
+            nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
+            lastObservedSampleCount = 0;
             analyzerPeakMagnitudes.fill (0.0f);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+            spectrum.resetPeakHold();
+#endif
             display.repaint();
         };
         body.addAndMakeVisible (resetAnalyzerButton);
 
-        preset.addItem ("< Preset >", 1);
-        preset.addItem ("Flat", 2);
-        preset.addItem ("Smile", 3);
-        preset.setSelectedId (2, juce::dontSendNotification);
-        preset.getComboBox().onChange = [this] { applyPreset (preset.getSelectedId()); };
-        shell.addExtraAction (preset, mx::MxLayoutTokens::presetSelectorWidth);
-
         bypass.setVisible (false);
         ab.setVisible (false);
+
+        auto makePreset = [&processor] (
+            const juce::String& name,
+            std::initializer_list<std::pair<juce::String, juce::String>> changes)
+        {
+            std::vector<mx::MxPresetValue> values;
+            for (auto* parameter : processor.getParameters())
+                if (auto* identified = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter))
+                    values.push_back ({ identified->paramID, parameter->getValue() });
+            for (const auto& change : changes)
+            {
+                for (auto& value : values)
+                    if (value.parameterId == change.first)
+                        for (auto* parameter : processor.getParameters())
+                            if (auto* identified =
+                                    dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                                identified != nullptr && identified->paramID == change.first)
+                                value.normalizedValue =
+                                    parameter->getValueForText (change.second);
+            }
+            return mx::MxFactoryPreset { name, std::move (values) };
+        };
+        std::vector<mx::MxFactoryPreset> presets;
+        presets.push_back (makePreset ("Flat", {}));
+        presets.push_back (makePreset ("Vocal Clarity", {
+            {"band1_enabled", "On"}, {"band1_frequency", "200 Hz"},
+            {"band1_gain", "-1 dB"}, {"band1_quality", "1.2"},
+            {"band4_enabled", "On"}, {"band4_frequency", "2500 Hz"},
+            {"band4_gain", "3 dB"}, {"band4_quality", "1.5"},
+            {"band7_enabled", "On"}, {"band7_frequency", "10000 Hz"},
+            {"band7_gain", "2 dB"}, {"band7_quality", "0.8"} }));
+        presets.push_back (makePreset ("Low Cut + Air", {
+            {"band1_enabled", "On"}, {"band1_frequency", "80 Hz"},
+            {"band1_type", "HPF"}, {"band1_slope", "24 dB/oct"},
+            {"band7_enabled", "On"}, {"band7_frequency", "12000 Hz"},
+            {"band7_gain", "3 dB"}, {"band7_type", "High Shelf"},
+            {"band7_quality", "0.7"} }));
+        presets.push_back (makePreset ("Bass Boost", {
+            {"band1_enabled", "On"}, {"band1_frequency", "80 Hz"},
+            {"band1_gain", "4 dB"}, {"band1_type", "Low Shelf"},
+            {"band1_quality", "0.7"},
+            {"band2_enabled", "On"}, {"band2_frequency", "180 Hz"},
+            {"band2_gain", "2 dB"}, {"band2_quality", "0.9"} }));
+        presets.push_back (makePreset ("Presence", {
+            {"band4_enabled", "On"}, {"band4_frequency", "2500 Hz"},
+            {"band4_gain", "3 dB"}, {"band4_quality", "1.5"},
+            {"band5_enabled", "On"}, {"band5_frequency", "5000 Hz"},
+            {"band5_gain", "2 dB"}, {"band5_quality", "1.2"} }));
+        presetManager = std::make_unique<mx::MxPresetManager> (
+            processor, "EQ Master", std::move (presets),
+            processor.getPresetName().isEmpty() ? "Flat" : processor.getPresetName(),
+            [&processor] (const juce::String& name) { processor.setPresetName (name); });
+        presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        presetController->onPresetLoaded = [this]
+        {
+            selectedBand = 0;
+            selectedBands.fill (false);
+            selectedBands[0] = true;
+            refreshSelectedBand();
+            refreshBandPads();
+            display.repaint();
+        };
 
         for (int offset = 1; offset <= 3; ++offset)
         {
@@ -2006,6 +2248,18 @@ public:
 
         body.onResize = [this] { layoutControls(); };
         layoutControls();
+        if (auto* analyzer = parameterWithId (equalizer, "analyzer_mode"))
+        {
+            analyzerDisplayMode = static_cast<int> (std::round (analyzer->getValue()));
+            analyzerMode.setSelectedId (analyzerDisplayMode + 1,
+                                        juce::dontSendNotification);
+        }
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        spectrum.setDisplayMode (analyzerDisplayMode == 1
+            ? mx::MxEqSpectrum::DisplayMode::post
+            : mx::MxEqSpectrum::DisplayMode::pre);
+        spectrum.setSkin (display.getSkin());
+#endif
         refreshSelectedBand();
         refreshBandPads();
         startTimerHz (30);
@@ -2016,7 +2270,20 @@ public:
     void resized() override
     {
         shell.setBounds (getLocalBounds());
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        const auto graph = display.getContentBounds();
+        spectrum.setGraphSize (juce::roundToInt (graph.getWidth()),
+                               juce::roundToInt (graph.getHeight()));
+#endif
     }
+
+#if defined(MAXXXTUDIO_PREVIEW_RENDERER)
+    float refreshForPreview()
+    {
+        timerCallback();
+        return *std::max_element (analyzerMagnitudes.begin(), analyzerMagnitudes.end());
+    }
+#endif
 
     void handleGraphMouseDown (const juce::MouseEvent& event)
     {
@@ -2136,6 +2403,18 @@ public:
     }
 
 private:
+    juce::Colour bandColour (int band) const
+    {
+        const auto& skin = display.getSkin();
+        const std::array<juce::Colour, EqMasterProcessor::bandCount> colours {
+            skin.accentWarning, skin.lavaAmberToken, skin.accent,
+            skin.meterGreen, skin.meterYellow, skin.accentStart,
+            skin.accentEnd, skin.accentClip
+        };
+        return colours[static_cast<std::size_t> (
+            std::clamp (band, 0, EqMasterProcessor::bandCount - 1))];
+    }
+
     void mouseDoubleClick (const juce::MouseEvent& event) override
     {
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
@@ -2161,12 +2440,16 @@ private:
                 ? bounds.getRight() - x : buttonWidth;
             bandButtons[static_cast<std::size_t> (band)]->setBounds (
                 x, 0, width, buttonHeight);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+            bandButtonAccents[static_cast<std::size_t> (band)]->setBounds (
+                0, 0, width, buttonHeight);
+#endif
         }
 
         constexpr int stripHeight = 86;
         const int stripY = bounds.getHeight() - stripHeight;
         constexpr int comboHeight = 28;
-        constexpr int controlGap = 4;
+        constexpr int controlGap = 2;
         int x = 0;
         type.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 72, comboHeight);
         x += 72 + controlGap;
@@ -2174,13 +2457,16 @@ private:
         x += 80 + controlGap;
         channelMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 66, comboHeight);
         x += 66 + controlGap;
-        analyzerMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2, 100, comboHeight);
-        x += 100 + controlGap;
+        const int knobsX = bounds.getRight() - 3 * 72;
+        const int analyzerWidth = juce::jmax (
+            80, juce::jmin (110, knobsX - 4 * controlGap - 72 - 80 - 66 - 48));
+        analyzerMode.setBounds (x, stripY + (stripHeight - comboHeight) / 2,
+                                analyzerWidth, comboHeight);
+        x += analyzerWidth + controlGap;
         resetAnalyzerButton.setBounds (
             x, stripY + (stripHeight - comboHeight) / 2, 48, comboHeight);
 
         constexpr int knobCellWidth = 72;
-        const int knobsX = bounds.getRight() - 3 * knobCellWidth;
         for (std::size_t index = 0; index < controls.size(); ++index)
             controls[index]->setBounds (
                 knobsX + static_cast<int> (index) * knobCellWidth,
@@ -2267,6 +2553,11 @@ private:
     void refreshSelectedBand()
     {
         const int filterType = currentFilterType();
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        const auto selectedColour = bandColour (selectedBand);
+        for (auto& control : controls)
+            control->setValueAccentColour (selectedColour);
+#endif
         for (std::size_t index = 0; index < controls.size(); ++index)
         {
             if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
@@ -2288,6 +2579,14 @@ private:
         slope.setSelectedId (static_cast<int> (std::round (
             selectedParameter (5)->getValue() * 2.0f)) + 1, juce::dontSendNotification);
         slope.setEnabled (filterType >= 3);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            auto& accent = *bandButtonAccents[static_cast<std::size_t> (band)];
+            accent.setAccentColour (bandColour (band));
+            accent.setSelected (band == selectedBand);
+        }
+#endif
     }
 
     void refreshBandPads()
@@ -2299,6 +2598,11 @@ private:
             const auto text = isBandEnabled (band) ? number : number + " OFF";
             if (button.getButtonText() != text)
                 button.setButtonText (text);
+#if MAXXXTUDIO_EQ_STAGE4_UI
+            auto& accent = *bandButtonAccents[static_cast<std::size_t> (band)];
+            accent.setAccentColour (bandColour (band));
+            accent.setSelected (band == selectedBand);
+#endif
         }
     }
 
@@ -2448,6 +2752,13 @@ private:
 
     void drawResponseGraph (juce::Graphics& g, juce::Rectangle<float> graph)
     {
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        if (spectrum.getWidth() != juce::roundToInt (graph.getWidth())
+            || spectrum.getHeight() != juce::roundToInt (graph.getHeight()))
+            spectrum.setGraphSize (juce::roundToInt (graph.getWidth()),
+                                  juce::roundToInt (graph.getHeight()));
+        spectrum.drawInto (g, graph);
+#else
         constexpr std::array<double, 10> frequencies {
             20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0
         };
@@ -2482,13 +2793,16 @@ private:
                                                juce::roundToInt (y - 7.0f), 28, 14),
                         juce::Justification::centredLeft);
         }
+#endif
 
         juce::Path response;
+        juce::Path selectedBandResponse;
         constexpr int points = 240;
         for (int point = 0; point <= points; ++point)
         {
             const double frequency = 20.0 * std::pow (1000.0, static_cast<double> (point) / points);
             double totalGain = 0.0;
+            double selectedGain = 0.0;
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
             {
                 auto* enabledParameter = parameterWithId (
@@ -2509,20 +2823,47 @@ private:
                 int stageCount = 0;
                 const auto stages = makeBandCoefficients (typeIndex, slopeIndex, centre, gain,
                     quality, equalizer.getSampleRate(), stageCount);
+                double bandGain = 0.0;
                 for (int stage = 0; stage < stageCount; ++stage)
-                    totalGain += responseDb (stages[static_cast<std::size_t> (stage)], frequency,
-                                             equalizer.getSampleRate());
+                    bandGain += responseDb (stages[static_cast<std::size_t> (stage)],
+                                            frequency, equalizer.getSampleRate());
+                totalGain += bandGain;
+                if (band == selectedBand)
+                    selectedGain += bandGain;
             }
             const float x = graph.getX() + graph.getWidth()
                           * static_cast<float> (point) / static_cast<float> (points);
             const float y = graphYForGain (graph, juce::jlimit (-12.0, 12.0, totalGain));
+            const float selectedY = graphYForGain (
+                graph, juce::jlimit (-12.0, 12.0, selectedGain));
             if (point == 0)
+            {
                 response.startNewSubPath (x, y);
+                selectedBandResponse.startNewSubPath (x, selectedY);
+            }
             else
+            {
                 response.lineTo (x, y);
+                selectedBandResponse.lineTo (x, selectedY);
+            }
         }
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        auto selectedFill = selectedBandResponse;
+        const auto unityY = graphYForGain (graph, 0.0);
+        selectedFill.lineTo (graph.getRight(), unityY);
+        selectedFill.lineTo (graph.getX(), unityY);
+        selectedFill.closeSubPath();
+        g.setColour (bandColour (selectedBand).withAlpha (0.18f));
+        g.fillPath (selectedFill);
+
+        const auto champagne = display.getSkin().lavaCoreToken;
+        g.setColour (champagne.withAlpha (0.20f));
+        g.strokePath (response, juce::PathStrokeType (5.0f));
+        g.setColour (champagne.withAlpha (0.94f));
+#else
         g.setColour (theme::accent());
         drawAnalyzer (g, graph);
+#endif
         g.strokePath (response, juce::PathStrokeType (2.0f));
 
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
@@ -2538,13 +2879,7 @@ private:
             const auto centre = juce::Point<float> (
                 graphXForFrequency (graph, frequency), graphYForGain (graph, gain));
             const bool isSelected = selectedBands[static_cast<std::size_t> (band)];
-            const auto& skin = display.getSkin();
-            const std::array<juce::Colour, EqMasterProcessor::bandCount> nodeColours {
-                skin.accentWarning, skin.lavaAmberToken, skin.accent,
-                skin.meterGreen, skin.meterYellow, skin.accentStart,
-                skin.accentEnd, skin.accentClip
-            };
-            g.setColour (nodeColours[static_cast<std::size_t> (band)]);
+            g.setColour (bandColour (band));
             g.fillEllipse (juce::Rectangle<float> (centre.x - (isSelected ? 6.0f : 4.0f),
                                                    centre.y - (isSelected ? 6.0f : 4.0f),
                                                    isSelected ? 12.0f : 8.0f,
@@ -2561,6 +2896,36 @@ private:
                                                juce::roundToInt (centre.y - 17.0f), 18, 14),
                         juce::Justification::centred);
         }
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        if (draggingNode)
+        {
+            const auto frequency = selectedParameter (1);
+            const auto gain = selectedParameter (2);
+            const auto quality = selectedParameter (3);
+            const auto text = (frequency != nullptr
+                ? frequency->getText (frequency->getValue(), 24) : juce::String())
+                + "  " + (gain != nullptr
+                    ? gain->getText (gain->getValue(), 24) : juce::String())
+                + "  Q " + (quality != nullptr
+                    ? quality->getText (quality->getValue(), 24) : juce::String());
+            g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
+            const auto width = juce::jmin (
+                graph.getWidth() - 12.0f, static_cast<float> (text.length()) * 7.0f + 16.0f);
+            const auto nodeX = graphXForFrequency (graph, parameterPhysicalValue (selectedBand, 1));
+            const auto nodeY = graphYForGain (graph, parameterPhysicalValue (selectedBand, 2));
+            auto tooltip = juce::Rectangle<float> (
+                juce::jlimit (graph.getX(), graph.getRight() - width, nodeX + 10.0f),
+                juce::jlimit (graph.getY(), graph.getBottom() - 24.0f, nodeY - 30.0f),
+                width, 22.0f);
+            g.setColour (display.getSkin().panelBottom.withAlpha (0.96f));
+            g.fillRoundedRectangle (tooltip, 4.0f);
+            g.setColour (display.getSkin().lavaCoreToken.withAlpha (0.90f));
+            g.drawRoundedRectangle (tooltip, 4.0f, 1.0f);
+            g.setColour (display.getSkin().textPrimary);
+            g.drawText (text, tooltip.toNearestInt().reduced (6, 0),
+                        juce::Justification::centredLeft);
+        }
+#endif
         if (selectingMarquee)
         {
             g.setColour (theme::accent().withAlpha (0.12f));
@@ -2602,8 +2967,20 @@ private:
                 static_cast<int> (std::round (mode->getValue() * 2.0f)) + 1,
                 juce::dontSendNotification);
         if (auto* analyzer = parameterWithId (equalizer, "analyzer_mode"))
-            analyzerMode.setSelectedId (static_cast<int> (std::round (analyzer->getValue())) + 1,
-                                        juce::dontSendNotification);
+        {
+            if (analyzerDisplayMode != 2)
+            {
+                analyzerDisplayMode = static_cast<int> (std::round (analyzer->getValue()));
+                analyzerMode.setSelectedId (analyzerDisplayMode + 1,
+                                            juce::dontSendNotification);
+            }
+        }
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        spectrum.setDisplayMode (analyzerDisplayMode == 2
+            ? mx::MxEqSpectrum::DisplayMode::preAndPost
+            : analyzerDisplayMode == 1 ? mx::MxEqSpectrum::DisplayMode::post
+                                       : mx::MxEqSpectrum::DisplayMode::pre);
+#endif
         bypass.setVisible (false);
         ab.setVisible (false);
         updateAnalyzer();
@@ -2612,6 +2989,65 @@ private:
 
     void updateAnalyzer()
     {
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        const auto samplesWritten = equalizer.analyzerSamplesWritten();
+        if (samplesWritten < lastObservedSampleCount)
+            nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
+        lastObservedSampleCount = samplesWritten;
+        if (samplesWritten < nextAnalyzerSampleCount)
+            return;
+        const auto sampleRate = static_cast<float> (
+            std::max (equalizer.getSampleRate(), 1.0));
+        if (samplesWritten - nextAnalyzerSampleCount >= EqMasterProcessor::analyzerBufferSize)
+        {
+            const auto oldestAvailable = samplesWritten - EqMasterProcessor::analyzerBufferSize;
+            nextAnalyzerSampleCount = std::max (
+                static_cast<std::uint64_t> (EqMasterProcessor::analyzerBufferSize),
+                ((oldestAvailable + EqMasterProcessor::analyzerBufferSize / 2 - 1)
+                 / (EqMasterProcessor::analyzerBufferSize / 2))
+                    * (EqMasterProcessor::analyzerBufferSize / 2));
+        }
+
+        int framesUpdated = 0;
+        while (nextAnalyzerSampleCount <= samplesWritten && framesUpdated < 3)
+        {
+            const int preCount = equalizer.copyAnalyzerSnapshotAt (
+                false, analyzerPreSamples.data(), static_cast<int> (analyzerPreSamples.size()),
+                nextAnalyzerSampleCount);
+            const int postCount = equalizer.copyAnalyzerSnapshotAt (
+                true, analyzerPostSamples.data(), static_cast<int> (analyzerPostSamples.size()),
+                nextAnalyzerSampleCount);
+            if (preCount != EqMasterProcessor::analyzerBufferSize
+                || postCount != EqMasterProcessor::analyzerBufferSize)
+                break;
+
+            const auto elapsedSeconds = static_cast<float> (
+                EqMasterProcessor::analyzerBufferSize / 2) / sampleRate;
+            const auto transform = [this] (const auto& samples, auto& magnitudes)
+            {
+                fftData.fill (0.0f);
+                for (int index = 0; index < EqMasterProcessor::analyzerBufferSize; ++index)
+                {
+                    const float window = 0.5f - 0.5f * std::cos (
+                        juce::MathConstants<float>::twoPi * static_cast<float> (index)
+                        / static_cast<float> (EqMasterProcessor::analyzerBufferSize - 1));
+                    fftData[static_cast<std::size_t> (index)] =
+                        samples[static_cast<std::size_t> (index)] * window;
+                }
+                fft.performFrequencyOnlyForwardTransform (fftData.data());
+                for (int bin = 0; bin <= EqMasterProcessor::analyzerBufferSize / 2; ++bin)
+                    magnitudes[static_cast<std::size_t> (bin)] =
+                        fftData[static_cast<std::size_t> (bin)]
+                        / static_cast<float> (EqMasterProcessor::analyzerBufferSize / 2);
+            };
+            transform (analyzerPreSamples, analyzerMagnitudes);
+            transform (analyzerPostSamples, analyzerPostMagnitudes);
+            spectrum.setAnalyzerData (analyzerMagnitudes.data(), analyzerPostMagnitudes.data(),
+                static_cast<int> (analyzerMagnitudes.size()), sampleRate, elapsedSeconds);
+            nextAnalyzerSampleCount += EqMasterProcessor::analyzerBufferSize / 2;
+            ++framesUpdated;
+        }
+#else
         const bool postEq = parameterWithId (equalizer, "analyzer_mode")->getValue() >= 0.5f;
         const int count = equalizer.copyAnalyzerSnapshot (
             postEq, analyzerSamples.data(), static_cast<int> (analyzerSamples.size()));
@@ -2636,6 +3072,7 @@ private:
             analyzerPeakMagnitudes[index] = std::max (
                 analyzerMagnitudes[index], analyzerPeakMagnitudes[index] * 0.995f);
         }
+#endif
     }
 
     void drawAnalyzer (juce::Graphics& g, juce::Rectangle<float> graph)
@@ -2698,18 +3135,29 @@ private:
     EqMasterProcessor& equalizer;
     juce::dsp::FFT fft;
     mx::MxGlassDisplay display;
+    mx::MxEqSpectrum spectrum;
     EqMasterControlsBody body;
     std::array<std::unique_ptr<mx::MxButton>, EqMasterProcessor::bandCount> bandButtons;
-    mx::MxComboBox preset, type, slope, channelMode, analyzerMode;
+#if MAXXXTUDIO_EQ_STAGE4_UI
+    std::array<std::unique_ptr<mx::MxEqBandButtonAccent>,
+               EqMasterProcessor::bandCount> bandButtonAccents;
+#endif
+    mx::MxComboBox type, slope, channelMode, analyzerMode;
     juce::TextButton bypass, ab;
     mx::MxButton resetAnalyzerButton { "Reset" };
     std::array<float, EqMasterProcessor::analyzerBufferSize * 2> fftData {};
     std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerSamples {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerPreSamples {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerPostSamples {};
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerMagnitudes {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPostMagnitudes {};
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPeakMagnitudes {};
     std::vector<std::unique_ptr<mx::MxKnob>> controls;
     juce::Rectangle<float> graphBounds;
     int selectedBand = 0;
+    int analyzerDisplayMode = 0;
+    std::uint64_t nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
+    std::uint64_t lastObservedSampleCount = 0;
     bool draggingNode = false;
     bool selectingMarquee = false;
     juce::Point<float> marqueeFrom, marqueeTo, dragStart;
@@ -2717,8 +3165,24 @@ private:
     std::array<float, EqMasterProcessor::bandCount> dragStartFrequency {};
     std::array<float, EqMasterProcessor::bandCount> dragStartGain {};
     mx::MxPluginShell shell;
+    std::unique_ptr<mx::MxPresetManager> presetManager;
+    std::unique_ptr<mx::MxPresetController> presetController;
 };
 }
+
+#if defined(MAXXXTUDIO_PREVIEW_RENDERER)
+float refreshNativeEffectEditorForPreview (juce::AudioProcessorEditor* editor)
+{
+    if (auto* compressor = dynamic_cast<CompMasterEditor*> (editor))
+    {
+        compressor->refreshForPreview();
+        return 0.0f;
+    }
+    else if (auto* equalizer = dynamic_cast<EqMasterEditor*> (editor))
+        return equalizer->refreshForPreview();
+    return 0.0f;
+}
+#endif
 
 CompMasterProcessor::CompMasterProcessor()
     : juce::AudioProcessor (BusesProperties()
@@ -2989,6 +3453,7 @@ void CompMasterProcessor::getStateInformation (juce::MemoryBlock& destination)
         static_cast<const char*> (destination.getData()), static_cast<int> (destination.getSize())));
     if (xml != nullptr)
     {
+        xml->setAttribute ("presetName", presetName);
         saveABState (*xml, abState, activeAB);
         juce::MemoryOutputStream stream;
         xml->writeTo (stream);
@@ -3005,6 +3470,7 @@ void CompMasterProcessor::setStateInformation (const void* data, int size)
             static_cast<const char*> (data), size));
         if (xml != nullptr)
         {
+            presetName = xml->getStringAttribute ("presetName");
             restoreABState (*this, *xml, abState, activeAB);
         }
     }
@@ -3059,6 +3525,7 @@ void EqMasterProcessor::prepareToPlay (double newSampleRate, int)
     lastFilterTypes.fill (-1);
     lastFilterSlopes.fill (-1);
     analyzerWritePosition.store (0, std::memory_order_relaxed);
+    analyzerTotalSamples.store (0, std::memory_order_relaxed);
     for (auto& sample : analyzerPre)
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
@@ -3169,9 +3636,11 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 : mode == 1 ? (outputLeft + outputRight) * 0.5
                             : (outputLeft - outputRight) * 0.5),
             std::memory_order_relaxed);
-        writePosition = (writePosition + 1) % analyzerBufferSize;
+        writePosition = (writePosition + 1) % analyzerRingBufferSize;
     }
     analyzerWritePosition.store (writePosition, std::memory_order_release);
+    analyzerTotalSamples.fetch_add (static_cast<std::uint64_t> (buffer.getNumSamples()),
+                                    std::memory_order_release);
 }
 
 int EqMasterProcessor::copyAnalyzerSnapshot (bool postEq, float* destination, int capacity) const
@@ -3180,17 +3649,42 @@ int EqMasterProcessor::copyAnalyzerSnapshot (bool postEq, float* destination, in
         return 0;
     const int count = std::min (capacity, analyzerBufferSize);
     const int writePosition = analyzerWritePosition.load (std::memory_order_acquire);
-    const int start = (writePosition - count + analyzerBufferSize) % analyzerBufferSize;
+    const int start = (writePosition - count + analyzerRingBufferSize)
+                    % analyzerRingBufferSize;
     const auto& source = postEq ? analyzerPost : analyzerPre;
     for (int index = 0; index < count; ++index)
         destination[index] = source[static_cast<std::size_t> (
-            (start + index) % analyzerBufferSize)].load (std::memory_order_relaxed);
+            (start + index) % analyzerRingBufferSize)].load (std::memory_order_relaxed);
+    return count;
+}
+
+int EqMasterProcessor::copyAnalyzerSnapshotAt (bool postEq, float* destination,
+                                               int capacity,
+                                               std::uint64_t endSampleCount) const
+{
+    if (destination == nullptr || capacity <= 0)
+        return 0;
+    const int count = std::min (capacity, analyzerBufferSize);
+    const auto samplesWritten = analyzerSamplesWritten();
+    if (endSampleCount < static_cast<std::uint64_t> (count)
+        || endSampleCount > samplesWritten
+        || samplesWritten - endSampleCount
+            > static_cast<std::uint64_t> (analyzerRingBufferSize - count))
+        return 0;
+
+    const int start = static_cast<int> (
+        (endSampleCount - static_cast<std::uint64_t> (count)) % analyzerRingBufferSize);
+    const auto& source = postEq ? analyzerPost : analyzerPre;
+    for (int index = 0; index < count; ++index)
+        destination[index] = source[static_cast<std::size_t> (
+            (start + index) % analyzerRingBufferSize)].load (std::memory_order_relaxed);
     return count;
 }
 
 void EqMasterProcessor::resetAnalyzer()
 {
     analyzerWritePosition.store (0, std::memory_order_release);
+    analyzerTotalSamples.store (0, std::memory_order_release);
     for (auto& sample : analyzerPre)
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
@@ -3210,6 +3704,7 @@ void EqMasterProcessor::getStateInformation (juce::MemoryBlock& destination)
         static_cast<const char*> (destination.getData()), static_cast<int> (destination.getSize())));
     if (xml != nullptr)
     {
+        xml->setAttribute ("presetName", presetName);
         saveABState (*xml, abState, activeAB);
         juce::MemoryOutputStream stream;
         xml->writeTo (stream);
@@ -3225,7 +3720,10 @@ void EqMasterProcessor::setStateInformation (const void* data, int size)
         auto xml = juce::XmlDocument::parse (juce::String::fromUTF8 (
             static_cast<const char*> (data), size));
         if (xml != nullptr)
+        {
+            presetName = xml->getStringAttribute ("presetName");
             restoreABState (*this, *xml, abState, activeAB);
+        }
     }
 }
 
