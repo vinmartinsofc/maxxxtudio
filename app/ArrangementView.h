@@ -106,6 +106,7 @@ public:
     void toggleAutomationMode();
     void toggleAutomationModeFromKey();
     void selectPluginAutomationParameter (int trackId, const roll::AutomationTarget&);
+    void selectSendAutomationParameter (int sourceTrackId, int targetReturnId, double value);
     void selectAudioClipAutomationParameter (
         int trackId, int clipId, roll::AutomationParameterType type, double value);
     void zoom (double factor);
@@ -138,7 +139,7 @@ public:
     void resized() override;
 
     static constexpr int headerWidth = 210, collapsedHeaderWidth = 32, overviewHeight = 20,
-                         rulerHeight = 28, timeRulerHeight = 0, trackHeight = 94,
+                         rulerHeight = 28, timeRulerHeight = 0, trackHeight = 120,
                          masterArrangementHeight = trackHeight,
                          collapsedTrackHeight = 24;
 
@@ -216,7 +217,8 @@ private:
     juce::Label timeReadout;
     IconActionButton headerToggleButton { icons::IconId::ChevronLeft, "Hide track headers" };
     IconActionButton addTrackButton { icons::IconId::Plus, "Add MIDI track", "MIDI", 12.0f },
-                     addAudioTrackButton { icons::IconId::Plus, "Add audio track", "Audio", 12.0f };
+                     addAudioTrackButton { icons::IconId::Plus, "Add audio track", "Audio", 12.0f },
+                     addReturnTrackButton { icons::IconId::Plus, "Add return track", "Return", 12.0f };
     IconActionButton locatorPreviousButton { icons::IconId::ChevronLeft, "Previous locator", {}, 16.0f },
                      locatorSetButton { icons::IconId::Plus, "Add locator", {}, 16.0f },
                      locatorNextButton { icons::IconId::ChevronRight, "Next locator", {}, 16.0f },

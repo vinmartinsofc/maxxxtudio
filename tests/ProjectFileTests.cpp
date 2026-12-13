@@ -56,6 +56,47 @@ TEST_CASE ("Project files preserve flat group bus membership")
     REQUIRE (loaded.project.master.colour == 0xff9c27b0);
 }
 
+TEST_CASE ("Project files preserve return tracks and their send routing")
+{
+    TemporaryProjectFolder temporary;
+    ProjectFileData data;
+    data.project.master.id = AudioEngine::masterTrackId;
+
+    roll::Track source;
+    source.id = 1;
+    source.sends.push_back ({ 2, 0.5, true });
+    data.project.tracks.push_back (source);
+
+    roll::Track firstReturn;
+    firstReturn.id = 2;
+    firstReturn.type = roll::TrackType::Return;
+    firstReturn.name = "A-Return";
+    firstReturn.preFaderSends = true;
+    firstReturn.sends.push_back ({ 3, 0.25, false });
+    data.project.tracks.push_back (firstReturn);
+
+    roll::Track secondReturn;
+    secondReturn.id = 3;
+    secondReturn.type = roll::TrackType::Return;
+    secondReturn.name = "B-Return";
+    data.project.tracks.push_back (secondReturn);
+
+    const auto file = temporary.folder.getChildFile ("return_sends.std");
+    REQUIRE (ProjectFile::save (file, data).wasOk());
+    ProjectFileData loaded;
+    const auto result = ProjectFile::load (file, loaded);
+    INFO (result.getErrorMessage());
+    REQUIRE (result.wasOk());
+    REQUIRE (loaded.project.tracks.size() == 3);
+    CHECK (loaded.project.tracks[0].sends == source.sends);
+    CHECK (loaded.project.tracks[1].type == roll::TrackType::Return);
+    CHECK (loaded.project.tracks[1].preFaderSends);
+    REQUIRE (loaded.project.tracks[1].sends.size() == 1);
+    CHECK (loaded.project.tracks[1].sends.front().targetTrackId == 3);
+    CHECK (loaded.project.tracks[1].sends.front().gain == 0.25);
+    CHECK_FALSE (loaded.project.tracks[1].sends.front().enabled);
+}
+
 TEST_CASE ("Project files preserve linked tracks and time signatures")
 {
     TemporaryProjectFolder temporary;
@@ -324,12 +365,24 @@ TEST_CASE ("Project files preserve mixer and plugin automation envelopes")
 
     roll::Track track;
     track.id = 1;
+    track.type = roll::TrackType::Audio;
     track.automation.push_back ({
         { roll::AutomationParameterType::PluginParameter, "vendor.effect", "cutoff",
           "Cutoff", 3, 1, 0.4 },
         { { 2.0, 0.2 }, { 6.0, 0.9 } }
     });
+    roll::AutomationEnvelope sendEnvelope;
+    sendEnvelope.target.type = roll::AutomationParameterType::SendLevel;
+    sendEnvelope.target.sendTargetTrackId = 2;
+    sendEnvelope.target.currentValue = 0.35;
+    sendEnvelope.points = { { 0.0, 0.0 }, { 8.0, 0.75 } };
+    track.automation.push_back (sendEnvelope);
+    track.sends.push_back ({ 2, 0.35, true });
     data.project.tracks.push_back (track);
+    roll::Track returnTrack;
+    returnTrack.id = 2;
+    returnTrack.type = roll::TrackType::Return;
+    data.project.tracks.push_back (returnTrack);
 
     const auto file = temporary.folder.getChildFile ("automation_test.std");
     REQUIRE (ProjectFile::save (file, data).wasOk());
@@ -339,8 +392,8 @@ TEST_CASE ("Project files preserve mixer and plugin automation envelopes")
     REQUIRE (loaded.project.master.automation.size() == 1);
     REQUIRE (loaded.project.master.automation[0].target.type == roll::AutomationParameterType::Pan);
     REQUIRE (loaded.project.master.automation[0].points == data.project.master.automation[0].points);
-    REQUIRE (loaded.project.tracks.size() == 1);
-    REQUIRE (loaded.project.tracks[0].automation.size() == 1);
+    REQUIRE (loaded.project.tracks.size() == 2);
+    REQUIRE (loaded.project.tracks[0].automation.size() == 2);
     const auto& envelope = loaded.project.tracks[0].automation[0];
     REQUIRE (envelope.target.type == roll::AutomationParameterType::PluginParameter);
     REQUIRE (envelope.target.pluginIdentifier == "vendor.effect");
@@ -350,6 +403,11 @@ TEST_CASE ("Project files preserve mixer and plugin automation envelopes")
     REQUIRE (envelope.target.deviceIndex == 1);
     REQUIRE (envelope.target.currentValue == 0.4);
     REQUIRE (envelope.points == data.project.tracks[0].automation[0].points);
+    const auto& send = loaded.project.tracks[0].automation[1];
+    REQUIRE (send.target.type == roll::AutomationParameterType::SendLevel);
+    REQUIRE (send.target.sendTargetTrackId == 2);
+    REQUIRE (send.target.currentValue == 0.35);
+    REQUIRE (send.points == sendEnvelope.points);
 }
 
 TEST_CASE ("Project files preserve audio clip automation targets")

@@ -24,6 +24,9 @@ struct BlockShared
     bool flush = false;       // soltar todas as notas neste bloco (pausa, stop, seek)
 };
 
+class FeedbackDelayBuffer;
+class SendGainProcessor;
+
 // MIDI source for one track: plays its notes and merges in preview MIDI.
 class TrackSource : public juce::AudioProcessor
 {
@@ -139,6 +142,11 @@ public:
     void setLoop (bool l)          { loopEnabled = l; }
     bool isLoop() const            { return loopEnabled; }
     void setLoopRegion (double s, double e) { loopStart = s; loopEnd = e; }
+    void setFeedbackBuffers (
+        std::shared_ptr<const std::vector<std::shared_ptr<FeedbackDelayBuffer>>> buffers)
+    {
+        feedbackBuffers.store (std::move (buffers), std::memory_order_release);
+    }
     double positionBeats() const   { return positionAtomic; }
     double audioCpuCurrent() const { return audioCpuCurrentValue.load (std::memory_order_relaxed); }
     double audioCpuAverage() const { return audioCpuAverageValue.load (std::memory_order_relaxed); }
@@ -168,6 +176,8 @@ private:
     std::array<std::atomic<float>, visualizationSampleCount> visualizationLeft {}, visualizationRight {};
     std::atomic<int> visualizationWritePosition { 0 };
     std::atomic<std::uint64_t> visualizationSequence { 0 };
+    std::atomic<std::shared_ptr<const std::vector<std::shared_ptr<FeedbackDelayBuffer>>>>
+        feedbackBuffers;
     std::atomic<double> visualizationSampleRate { 44100.0 };
     int clickSamplesRemaining = 0;
     double clickPhase = 0.0, clickPhaseStep = 0.0;
@@ -424,6 +434,8 @@ public:
     void setTrackFrozen (int trackId, bool frozen);
     void setMixer (int trackId, float gain, float pan, bool muted);
     void setMixer (int trackId, float gain, float pan, bool muted, bool controlMuted);
+    void setTrackSends (int trackId, const std::vector<roll::TrackSend>& sends,
+                        bool preFaderSends);
     void setTrackAutomation (int trackId, const std::vector<roll::AutomationEnvelope>&);
     void setPluginAutomationOverride (int trackId, int deviceId, int parameterIndex, bool enabled);
     void setTrackRouting (int trackId, roll::TrackOutputRouting routing, int parentGroupId = 0);
@@ -522,7 +534,14 @@ private:
     };
     struct TrackNodes
     {
-        juce::AudioProcessorGraph::Node::Ptr source, mixer;
+        struct SendNode
+        {
+            int targetTrackId = 0;
+            juce::AudioProcessorGraph::Node::Ptr node;
+            SendGainProcessor* processor = nullptr;
+            std::shared_ptr<FeedbackDelayBuffer> feedbackBuffer;
+        };
+        juce::AudioProcessorGraph::Node::Ptr source, mixer, preMixerOutput;
         juce::AudioProcessorGraph::Node::Ptr automationNode;
         juce::AudioProcessorGraph::Node::Ptr freezeSource;
         TrackSource* sourcePtr = nullptr;
@@ -535,9 +554,13 @@ private:
         bool frozen = false;
         bool isMaster = false;
         bool isGroup = false;
+        bool isReturn = false;
+        bool preFaderSends = false;
         int parentGroupId = 0;
         roll::TrackOutputRouting routing = roll::TrackOutputRouting::Master;
         std::vector<Device> devices;
+        std::vector<roll::TrackSend> sends;
+        std::vector<SendNode> sendNodes;
     };
 
     TrackNodes* find (int trackId);
@@ -545,6 +568,8 @@ private:
     juce::String failedPluginName() const;
     bool beginOfflineRenderInternal (juce::String& error, int captureTrackId);
     void rewire (TrackNodes&);
+    void rewireSends (TrackNodes&);
+    void updateFeedbackInputs();
     void rewireMaster();
     void rewireChainSidechains();
     void clearConnectionsOf (juce::AudioProcessorGraph::NodeID);

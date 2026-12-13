@@ -11,7 +11,8 @@ Track::Track (const Track& other)
       collapsed (other.collapsed), frozen (other.frozen),
       freezeReversible (other.freezeReversible),
       outputRouting (other.outputRouting), parentGroupId (other.parentGroupId),
-      linkedGroupId (other.linkedGroupId),
+      linkedGroupId (other.linkedGroupId), preFaderSends (other.preFaderSends),
+      sends (other.sends),
       automation (other.automation), nextId (other.nextId)
 {
     if (other.frozenAudioClip != nullptr)
@@ -43,6 +44,8 @@ Track& Track::operator= (const Track& other)
     outputRouting = other.outputRouting;
     parentGroupId = other.parentGroupId;
     linkedGroupId = other.linkedGroupId;
+    preFaderSends = other.preFaderSends;
+    sends = other.sends;
     nextId = other.nextId;
     automation = other.automation;
     clips.clear();

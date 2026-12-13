@@ -10,10 +10,18 @@
 
 namespace roll
 {
-enum class TrackType { Midi, Audio, Group };
+enum class TrackType { Midi, Audio, Group, Return };
 enum class TrackOutputRouting { Master, ExtOut };
+
+struct TrackSend
+{
+    int targetTrackId = 0;
+    double gain = 0.0;
+    bool enabled = true;
+    bool operator== (const TrackSend&) const = default;
+};
 enum class AutomationParameterType {
-    Volume, Pan, Mute, PluginParameter,
+    Volume, Pan, Mute, SendLevel, PluginParameter,
     AudioClipGain, AudioClipPitch, AudioClipFadeIn, AudioClipFadeOut
 };
 
@@ -24,11 +32,14 @@ struct AutomationTarget
     int parameterIndex = -1, deviceIndex = -1;
     double currentValue = 0.0;
     int clipId = -1;
+    int sendTargetTrackId = -1;
 
     bool operator== (const AutomationTarget& other) const
     {
         if (type != other.type)
             return false;
+        if (type == AutomationParameterType::SendLevel)
+            return sendTargetTrackId == other.sendTargetTrackId;
         if (type != AutomationParameterType::PluginParameter)
             if (type == AutomationParameterType::AudioClipGain
                 || type == AutomationParameterType::AudioClipPitch
@@ -80,6 +91,7 @@ inline std::pair<double, double> automationValueRange (AutomationParameterType t
         case AutomationParameterType::Volume: return { 0.0, 1.5 };
         case AutomationParameterType::Pan: return { -1.0, 1.0 };
         case AutomationParameterType::Mute: return { 0.0, 1.0 };
+        case AutomationParameterType::SendLevel: return { 0.0, 2.0 };
         case AutomationParameterType::PluginParameter: return { 0.0, 1.0 };
         case AutomationParameterType::AudioClipGain: return { -24.0, 24.0 };
         case AutomationParameterType::AudioClipPitch: return { -25.0, 25.0 };
@@ -98,6 +110,9 @@ inline bool isValidAutomationEnvelope (const AutomationEnvelope& envelope)
         && (envelope.target.pluginIdentifier.empty()
             || envelope.target.deviceIndex < -1
             || (envelope.target.parameterId.empty() && envelope.target.parameterIndex < 0)))
+        return false;
+    if (envelope.target.type == AutomationParameterType::SendLevel
+        && envelope.target.sendTargetTrackId < 1)
         return false;
     if ((envelope.target.type == AutomationParameterType::AudioClipGain
          || envelope.target.type == AutomationParameterType::AudioClipPitch
@@ -322,6 +337,8 @@ public:
     TrackOutputRouting outputRouting = TrackOutputRouting::Master;
     int         parentGroupId = 0;
     int         linkedGroupId = 0;
+    bool        preFaderSends = false;
+    std::vector<TrackSend> sends;
 
     std::vector<std::unique_ptr<Placement>> clips;
     std::vector<std::unique_ptr<AudioPlacement>> audioClips;

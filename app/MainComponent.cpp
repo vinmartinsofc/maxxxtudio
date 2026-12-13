@@ -707,21 +707,179 @@ private:
     bool collapsed = false, horizontalStripMode = false;
 };
 
+namespace
+{
+class MixerSendControl final : public juce::Component
+{
+public:
+    MixerSendControl (ProjectModel& model, int sourceId, int targetId, bool sourceIsReturn,
+                      juce::String targetName,
+                      std::function<void (int, int, double)> onAutomationSelected)
+        : project (model), sourceTrackId (sourceId), targetReturnId (targetId),
+          isReturnSource (sourceIsReturn), automationSelected (std::move (onAutomationSelected))
+    {
+        const int separator = targetName.indexOfChar ('-');
+        const auto shortName = separator > 0 ? targetName.substring (0, separator)
+                                             : targetName;
+        name.setText (shortName, juce::dontSendNotification);
+        name.setColour (juce::Label::textColourId, theme::textDim());
+        name.setJustificationType (juce::Justification::centred);
+        name.setFont (theme::fontOptions (8.5f, juce::Font::bold));
+        name.setTooltip ("Send destination: " + targetName);
+        addAndMakeVisible (name);
+
+        level.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        level.setRange (-60.0, 6.0, 0.1);
+        level.setDoubleClickReturnValue (true, -60.0);
+        level.setTooltip ("Send level to " + targetName
+            + ". Parallel send: the original channel keeps its output routing. "
+              "Use a wet-only effect on the Return to avoid a dry duplicate. "
+              "Set to -inf to silence this send. In automation mode, adjusting this knob "
+              "selects its send automation lane.");
+        level.onDragStart = [this] { project.beginEdit(); };
+        level.onDragEnd = [this] { project.endEdit(); };
+        level.onValueChange = [this] { setLevel(); };
+        addAndMakeVisible (level);
+
+        amount.setColour (juce::Label::textColourId, theme::textDim());
+        amount.setFont (Fonts::mono (Fonts::TextTokens::valueText).withHeight (7.5f));
+        amount.setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (amount);
+        syncFromProject();
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (1, 0);
+        name.setJustificationType (juce::Justification::centred);
+        name.setMinimumHorizontalScale (1.0f);
+        name.setBounds (area.removeFromTop (9));
+        auto amountRow = area.removeFromBottom (9);
+        amount.setJustificationType (juce::Justification::centred);
+        amount.setBounds (amountRow);
+        const int knobSize = std::min (18, std::min (area.getWidth(), area.getHeight()));
+        level.setBounds (area.withSizeKeepingCentre (knobSize, knobSize));
+    }
+
+    int targetId() const noexcept { return targetReturnId; }
+    bool isActive() const
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return false;
+        const auto send = findSend (*source);
+        const bool automated = std::any_of (source->automation.begin(), source->automation.end(),
+            [this] (const roll::AutomationEnvelope& envelope)
+            {
+                return envelope.target.type == roll::AutomationParameterType::SendLevel
+                    && envelope.target.sendTargetTrackId == targetReturnId;
+            });
+        return automated || (send != source->sends.end() && send->enabled && send->gain > 0.0);
+    }
+
+    void syncFromProject()
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return;
+        const auto send = findSend (*source);
+        const double gain = send != source->sends.end() ? send->gain : 0.0;
+        const bool automated = std::any_of (source->automation.begin(), source->automation.end(),
+            [this] (const roll::AutomationEnvelope& envelope)
+            {
+                return envelope.target.type == roll::AutomationParameterType::SendLevel
+                    && envelope.target.sendTargetTrackId == targetReturnId;
+            });
+        const bool sendActive = automated
+            || (send != source->sends.end() && send->enabled && gain > 0.0);
+        level.setValue (gain > 0.0 ? roll::gainToDecibels (static_cast<float> (gain)) : -60.0,
+                        juce::dontSendNotification);
+        amount.setText (formatDb (gain), juce::dontSendNotification);
+        level.setColour (juce::Slider::rotarySliderFillColourId,
+                         sendActive ? theme::accent() : theme::textDim());
+    }
+
+private:
+    auto findSend (const roll::Track& source) const
+    {
+        return std::find_if (source.sends.begin(), source.sends.end(),
+            [this] (const roll::TrackSend& item)
+            {
+                return item.targetTrackId == targetReturnId;
+            });
+    }
+
+    static juce::String formatDb (double gain)
+    {
+        if (gain <= 0.001)
+            return "-inf";
+        const auto db = roll::gainToDecibels (static_cast<float> (gain));
+        return (db > 0.05f ? "+" : "") + juce::String (db, 0) + "dB";
+    }
+
+    void setLevel()
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return;
+        const double gain = level.getValue() <= -59.9
+            ? 0.0 : roll::decibelsToGain (static_cast<float> (level.getValue()));
+        const bool sendEnabled = ! isReturnSource || gain > 0.0;
+        project.setTrackSend (sourceTrackId, targetReturnId, gain, sendEnabled);
+        if (automationSelected)
+            automationSelected (sourceTrackId, targetReturnId, gain);
+        amount.setText (formatDb (gain), juce::dontSendNotification);
+        level.setColour (juce::Slider::rotarySliderFillColourId,
+                         gain > 0.0 ? theme::accent() : theme::textDim());
+    }
+
+    ProjectModel& project;
+    int sourceTrackId = 0, targetReturnId = 0;
+    bool isReturnSource = false;
+    std::function<void (int, int, double)> automationSelected;
+    juce::Label name, amount;
+    juce::Slider level;
+};
+}
+
 class MainComponent::MixerView final : public juce::Component
 {
     class ChannelStrip final : public PanelCard
     {
     public:
         ChannelStrip (ProjectModel& model, int trackIdentifier,
-                      AudioEngine& audio, juce::String channelName, bool isMaster)
+                      AudioEngine& audio, juce::String channelName, bool isMaster,
+                      std::function<void (int, int, double)> onSendAutomationSelected)
             : project (model), engine (audio), trackId (trackIdentifier), master (isMaster),
-              channelLabel (std::move (channelName))
+              channelLabel (std::move (channelName)),
+              sendAutomationSelected (std::move (onSendAutomationSelected))
         {
             name.setText (channelLabel, juce::dontSendNotification);
             name.setColour (juce::Label::textColourId, theme::text());
             name.setJustificationType (juce::Justification::centred);
             name.setMinimumHorizontalScale (0.75f);
             addAndMakeVisible (name);
+
+            prePost.setColour (juce::TextButton::buttonColourId, theme::control());
+            prePost.setColour (juce::TextButton::textColourOffId, theme::textDim());
+            prePost.setTooltip ("Choose whether this Return sends before or after its fader.");
+            prePost.onClick = [this]
+            {
+                if (const auto* track = getTrack())
+                {
+                    project.beginEdit();
+                    project.setReturnPreFader (trackId, ! track->preFaderSends);
+                    project.endEdit();
+                    syncPrePost();
+                }
+            };
+            addAndMakeVisible (prePost);
+
+            sendViewport.setScrollBarsShown (false, true);
+            sendViewport.setScrollBarThickness (5);
+            sendViewport.setViewedComponent (&sendContent, false);
+            addAndMakeVisible (sendViewport);
 
             panLabel.setText ("PAN", juce::dontSendNotification);
             panLabel.setColour (juce::Label::textColourId, theme::textDim());
@@ -778,7 +936,13 @@ class MainComponent::MixerView final : public juce::Component
 
             meter.onReset = [this] { engine.resetPeak (trackId); };
             addAndMakeVisible (meter);
+            addMouseListener (this, true);
             syncFromProject();
+        }
+
+        ~ChannelStrip() override
+        {
+            sendViewport.setViewedComponent (nullptr, false);
         }
 
         void syncFromProject()
@@ -789,6 +953,14 @@ class MainComponent::MixerView final : public juce::Component
 
             name.setText (master ? "MASTER" : ArrangementView::displayNameFor (*track),
                           juce::dontSendNotification);
+            const bool hasReturns = std::any_of (project.tracks.begin(), project.tracks.end(),
+                [] (const auto& candidate)
+                {
+                    return candidate->type == roll::TrackType::Return;
+                });
+            prePost.setVisible (track->type == roll::TrackType::Return && hasReturns);
+            refreshSendControls();
+            syncPrePost();
             channelColour = ArrangementView::colourFor (*track);
             volume.setTrackColour (channelColour);
             pan.setTrackColour (channelColour);
@@ -818,7 +990,16 @@ class MainComponent::MixerView final : public juce::Component
             g.setColour (channelColour);
             g.fillRoundedRectangle (bounds.getX() + 3.0f, bounds.getY() + 3.0f,
                                     bounds.getWidth() - 6.0f, 3.0f, 1.0f);
-
+            if (isFirstReturnStrip())
+            {
+                g.setColour (theme::accent().withAlpha (0.85f));
+                g.fillRect (0, 0, 2, getHeight());
+            }
+            if (project.isTrackSelected (trackId))
+            {
+                g.setColour (theme::accent().withAlpha (0.8f));
+                g.drawRoundedRectangle (bounds.reduced (1.0f), 5.0f, 1.2f);
+            }
         }
 
         void resized() override
@@ -826,7 +1007,8 @@ class MainComponent::MixerView final : public juce::Component
             PanelCard::resized();
             const bool compact = getHeight() < 210;
             auto area = getLocalBounds().reduced (5);
-            name.setBounds (area.removeFromTop (compact ? 18 : 20));
+            auto nameRow = area.removeFromTop (compact ? 18 : 20);
+            name.setBounds (nameRow);
             const int panLabelHeight = compact ? 11 : 13;
             const int panSize = compact ? 24 : 32;
             auto panControls = area.removeFromTop (std::max (46, panLabelHeight + panSize));
@@ -842,20 +1024,40 @@ class MainComponent::MixerView final : public juce::Component
                 mute.setBounds ({});
                 solo.setBounds ({});
             }
-            panLabel.setBounds (panControls.removeFromTop (panLabelHeight));
+            auto panHeading = panControls.removeFromTop (panLabelHeight);
+            if (prePost.isVisible())
+                prePost.setBounds (panHeading.removeFromRight (34).reduced (0, 1));
+            else
+                prePost.setBounds ({});
+            panLabel.setBounds (panHeading);
             pan.setBounds (panControls.removeFromTop (panSize)
                                .withSizeKeepingCentre (panSize, panSize));
-            if (! master)
-                area.removeFromTop (compact ? 3 : 5);
-            const int meterTop = area.getY() - (master ? 0 : (compact ? 3 : 5)) + 2;
             const int faderBottom = getHeight() - (compact ? 20 : 22);
-            const int meterWidth = 40;
-            const int faderWidth = std::max (30, getWidth() - meterWidth - 10);
-            meter.setBounds (getWidth() - meterWidth - 3, meterTop, meterWidth,
-                             std::max (1, getHeight() - meterTop - 24));
-            volumeDb.setBounds (0, faderBottom, faderWidth + 3, compact ? 15 : 17);
-            volume.setBounds (3, area.getY(), faderWidth,
-                              std::max (1, faderBottom - area.getY()));
+            const int faderTop = area.getY();
+            const int meterWidth = master ? 40 : 32;
+            const int sendColumnWidth = sendViewport.isVisible() ? 30 : 0;
+            const int faderX = area.getX() + sendColumnWidth + (sendColumnWidth > 0 ? 3 : 0);
+            const int faderWidth = std::max (26,
+                area.getRight() - faderX - meterWidth - 3);
+            const int meterX = getWidth() - meterWidth - 3;
+            meter.setBounds (meterX, faderTop, meterWidth,
+                             std::max (1, getHeight() - faderTop - 24));
+            if (sendColumnWidth > 0)
+            {
+                constexpr int sendRowHeight = 34;
+                const int visibleHeight = std::min (
+                    faderBottom - faderTop,
+                    static_cast<int> (std::min (activeSendCount, 6))
+                        * sendRowHeight);
+                sendViewport.setBounds (area.getX(), faderTop, sendColumnWidth,
+                                        std::max (1, visibleHeight));
+                layoutSendControls();
+            }
+            else
+                sendViewport.setBounds ({});
+            volumeDb.setBounds (faderX - 6, faderBottom, faderWidth + 12, compact ? 15 : 17);
+            volume.setBounds (faderX, faderTop, faderWidth,
+                              std::max (1, faderBottom - faderTop));
         }
 
     private:
@@ -869,6 +1071,96 @@ class MainComponent::MixerView final : public juce::Component
             if (db <= -59.5)
                 return "-inf";
             return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB";
+        }
+
+        void refreshSendControls()
+        {
+            auto* source = getTrack();
+            if (source == nullptr)
+                return;
+
+            std::vector<std::pair<int, juce::String>> returns;
+            for (const auto& candidate : project.tracks)
+                if (candidate->type == roll::TrackType::Return)
+                    returns.emplace_back (candidate->id, candidate->name);
+
+            bool rebuild = returns.size() != sendControls.size();
+            for (std::size_t i = 0; ! rebuild && i < returns.size(); ++i)
+                rebuild = sendControls[i]->targetId() != returns[i].first;
+
+            if (rebuild)
+            {
+                sendControls.clear();
+                sendContent.removeAllChildren();
+                for (const auto& [targetId, targetName] : returns)
+                {
+                    auto control = std::make_unique<MixerSendControl> (
+                        project, trackId, targetId,
+                        source->type == roll::TrackType::Return, targetName,
+                        sendAutomationSelected);
+                    sendContent.addAndMakeVisible (*control);
+                    sendControls.push_back (std::move (control));
+                }
+            }
+
+            constexpr int rowHeight = 34;
+            activeSendCount = 0;
+            int y = 0;
+            for (auto& control : sendControls)
+            {
+                control->syncFromProject();
+                const bool active = control->isActive();
+                control->setVisible (active);
+                if (active)
+                {
+                    control->setBounds (0, y, std::max (1, sendViewport.getWidth() - 5),
+                                        rowHeight);
+                    y += rowHeight;
+                    ++activeSendCount;
+                }
+            }
+            sendViewport.setVisible (! master && activeSendCount > 0);
+            sendContent.setSize (std::max (1, sendViewport.getWidth() - 5),
+                                 activeSendCount * rowHeight);
+        }
+
+        void syncPrePost()
+        {
+            if (const auto* track = getTrack())
+                prePost.setButtonText (track->preFaderSends ? "Pre" : "Post");
+        }
+
+        bool isFirstReturnStrip() const
+        {
+            const auto* track = getTrack();
+            if (track == nullptr || track->type != roll::TrackType::Return)
+                return false;
+            return std::none_of (project.tracks.begin(),
+                project.tracks.begin() + project.trackIndex (trackId),
+                [] (const auto& candidate)
+                {
+                    return candidate->type == roll::TrackType::Return;
+                });
+        }
+
+        void layoutSendControls()
+        {
+            constexpr int rowHeight = 34;
+            sendContent.setSize (std::max (1, sendViewport.getWidth() - 5),
+                                 activeSendCount * rowHeight);
+            int y = 0;
+            for (auto& control : sendControls)
+            {
+                if (! control->isVisible())
+                    continue;
+                control->setBounds (0, y, sendContent.getWidth(), rowHeight);
+                y += rowHeight;
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent&) override
+        {
+            project.selectTrack (trackId);
         }
 
         void updateVolume()
@@ -916,13 +1208,20 @@ class MainComponent::MixerView final : public juce::Component
         MixerPanSlider pan;
         MixerFaderSlider volume;
         StereoLevelMeter meter { StereoLevelMeter::Density::Detailed, true };
-        juce::TextButton mute { "M" }, solo { "S" };
+        juce::TextButton mute { "M" }, solo { "S" }, prePost;
+        juce::Viewport sendViewport;
+        juce::Component sendContent;
+        std::vector<std::unique_ptr<MixerSendControl>> sendControls;
+        std::function<void (int, int, double)> sendAutomationSelected;
+        int activeSendCount = 0;
         juce::Colour channelColour = theme::accent();
     };
 
 public:
-    MixerView (ProjectModel& model, AudioEngine& audio)
-        : project (model), engine (audio)
+    MixerView (ProjectModel& model, AudioEngine& audio,
+               std::function<void (int, int, double)> onSendAutomationSelected)
+        : project (model), engine (audio),
+          sendAutomationSelected (std::move (onSendAutomationSelected))
     {
         viewport.setScrollBarsShown (false, true);
         viewport.setScrollBarThickness (10);
@@ -957,7 +1256,8 @@ public:
             {
                 const auto [trackId, channelName] = channels[i];
                 auto strip = std::make_unique<ChannelStrip> (
-                    project, trackId, engine, channelName, trackId == 0);
+                    project, trackId, engine, channelName, trackId == 0,
+                    sendAutomationSelected);
                 content.addAndMakeVisible (*strip);
                 strips.push_back (std::move (strip));
             }
@@ -976,13 +1276,27 @@ public:
     void resized() override
     {
         viewport.setBounds (getLocalBounds());
-        constexpr int stripWidth = 94;
+        constexpr int stripWidth = 104;
         constexpr int gap = 6;
-        const int contentWidth = std::max (1, 8 + static_cast<int> (strips.size()) * (stripWidth + gap));
+        const bool hasReturns = std::any_of (project.tracks.begin(), project.tracks.end(),
+            [] (const auto& track) { return track->type == roll::TrackType::Return; });
+        const int sectionGaps = hasReturns ? 20 : 10;
+        const int contentWidth = std::max (
+            1, 8 + static_cast<int> (strips.size()) * (stripWidth + gap) + sectionGaps);
         content.setSize (contentWidth, std::max (1, viewport.getHeight() - 10));
         int x = 4;
+        bool returnDividerAdded = false;
         for (auto& strip : strips)
         {
+            if (strip->id() == 0)
+                x += 10;
+            else if (! returnDividerAdded)
+                if (const auto* track = project.track (strip->id());
+                    track != nullptr && track->type == roll::TrackType::Return)
+                {
+                    x += 10;
+                    returnDividerAdded = true;
+                }
             strip->setBounds (x, 4, stripWidth, std::max (1, content.getHeight() - 8));
             x += stripWidth + gap;
         }
@@ -991,6 +1305,7 @@ public:
 private:
     ProjectModel& project;
     AudioEngine& engine;
+    std::function<void (int, int, double)> sendAutomationSelected;
     juce::Viewport viewport;
     juce::Component content;
     std::vector<std::unique_ptr<ChannelStrip>> strips;
@@ -1700,7 +2015,12 @@ MainComponent::MainComponent (
     addAndMakeVisible (audioClipEditor);
     audioClipEditor.setVisible (false);
     addAndMakeVisible (deviceView);
-    mixerView = std::make_unique<MixerView> (project, engine);
+    mixerView = std::make_unique<MixerView> (project, engine,
+        [this] (int sourceTrackId, int targetReturnId, double value)
+        {
+            arrangement.selectSendAutomationParameter (
+                sourceTrackId, targetReturnId, value);
+        });
     addAndMakeVisible (mixerView.get());
     mixerView->setVisible (false);
     addAndMakeVisible (clipTab);
@@ -5329,6 +5649,8 @@ juce::String MainComponent::deviceSummary (int trackId) const
         return {};
     if (track->type == roll::TrackType::Group)
         return theme::ui ("Group Bus");
+    if (track->type == roll::TrackType::Return)
+        return theme::ui ("Return Track");
     return track->type == roll::TrackType::Audio ? theme::ui ("Audio Channel") : juce::String();
 }
 
@@ -5339,6 +5661,7 @@ void MainComponent::applyMixers()
     for (const auto& t : project.tracks)
     {
         engine.setTrackRouting (t->id, t->outputRouting, t->parentGroupId);
+        engine.setTrackSends (t->id, t->sends, t->preFaderSends);
         bool audibleWhenSoloed = t->solo;
         if (t->type == roll::TrackType::Group)
         {

@@ -644,7 +644,8 @@ juce::Colour ArrangementView::colourFor (const roll::Track& track)
 juce::String ArrangementView::displayNameFor (const roll::Track& track)
 {
     const auto typeName = track.type == roll::TrackType::Audio ? "AUDIO"
-                        : track.type == roll::TrackType::Group ? "GROUP" : "MIDI";
+                        : track.type == roll::TrackType::Group ? "GROUP"
+                        : track.type == roll::TrackType::Return ? "RETURN" : "MIDI";
     const juce::String generatedName = juce::String (track.id) + " " + typeName;
     const juce::String storedName (track.name);
     return storedName == generatedName ? juce::String (typeName) : storedName;
@@ -1198,8 +1199,20 @@ public:
             if (height <= 0)
                 continue;
 
-            g.setColour ((i % 2 == 0) ? theme::rowWhite() : theme::rowBlack());
+            const bool isReturn = project.tracks[i]->type == roll::TrackType::Return;
+            const bool firstReturn = isReturn && std::none_of (
+                project.tracks.begin(), project.tracks.begin() + static_cast<std::ptrdiff_t> (i),
+                [] (const auto& track) { return track->type == roll::TrackType::Return; });
+            auto rowColour = (i % 2 == 0) ? theme::rowWhite() : theme::rowBlack();
+            if (isReturn)
+                rowColour = rowColour.interpolatedWith (theme::accent(), 0.035f);
+            g.setColour (rowColour);
             g.fillRect (cb.getX(), y, cb.getWidth(), height);
+            if (firstReturn)
+            {
+                g.setColour (theme::accent().withAlpha (0.55f));
+                g.fillRect (cb.getX(), y, cb.getWidth(), 2);
+            }
             if (project.isTrackSelected (project.tracks[i]->id))
             {
                 g.setColour (colourFor (*project.tracks[i]).withAlpha (0.10f));
@@ -2473,7 +2486,8 @@ public:
         menu.addItem (2, theme::ui ("Delete (Del)"), hasSelection);
 
         const auto* contextTrack = project.track (trackId);
-        if (contextTrack != nullptr && contextTrack->type != roll::TrackType::Group)
+        if (contextTrack != nullptr && contextTrack->type != roll::TrackType::Group
+            && contextTrack->type != roll::TrackType::Return)
         {
             if (contextTrack->frozen)
             {
@@ -4442,6 +4456,12 @@ private:
             case roll::AutomationParameterType::Volume: label = "Volume"; break;
             case roll::AutomationParameterType::Pan: label = "Pan"; break;
             case roll::AutomationParameterType::Mute: label = "Mute"; break;
+            case roll::AutomationParameterType::SendLevel:
+                if (const auto* destination = project.track (envelope.target.sendTargetTrackId))
+                    label = "Send " + juce::String::fromUTF8 (destination->name.c_str());
+                else
+                    label = "Send";
+                break;
             case roll::AutomationParameterType::PluginParameter:
                 label = juce::String::fromUTF8 (envelope.target.parameterName.c_str());
                 break;
@@ -4557,6 +4577,17 @@ private:
                 automationEditEnvelope.target.currentValue = track->pan;
             else if (owner.automationTarget.type == roll::AutomationParameterType::Mute)
                 automationEditEnvelope.target.currentValue = track->mute ? 1.0 : 0.0;
+            else if (owner.automationTarget.type == roll::AutomationParameterType::SendLevel)
+            {
+                const auto send = std::find_if (track->sends.begin(), track->sends.end(),
+                    [this] (const roll::TrackSend& item)
+                    {
+                        return item.targetTrackId
+                            == owner.automationTarget.sendTargetTrackId;
+                    });
+                automationEditEnvelope.target.currentValue = send != track->sends.end()
+                    ? send->gain : 0.0;
+            }
         }
 
         const double beat = automationBeatAt (e);
@@ -4651,6 +4682,11 @@ private:
                 break;
             case roll::AutomationParameterType::Mute:
                 automationPointValueText = value >= 0.5 ? "On" : "Off";
+                break;
+            case roll::AutomationParameterType::SendLevel:
+                automationPointValueText = value <= 0.001 ? "-inf dB"
+                    : juce::String (roll::gainToDecibels (static_cast<float> (value)), 1)
+                        + " dB";
                 break;
             case roll::AutomationParameterType::PluginParameter:
                 if (owner.automationParameterValueTextProvider)
@@ -7116,6 +7152,115 @@ private:
 
 // ============================================================ Header (track header)
 
+class ArrangementSendControl final : public juce::Component
+{
+public:
+    ArrangementSendControl (ProjectModel& model, int sourceId, int targetId,
+                            juce::String targetName,
+                            std::function<void (int, int, double)> onAutomationSelected)
+        : project (model), sourceTrackId (sourceId), targetReturnId (targetId),
+          automationSelected (std::move (onAutomationSelected))
+    {
+        const int separator = targetName.indexOfChar ('-');
+        const int shortNameLength = separator > 0 ? separator
+                                                   : std::min (2, targetName.length());
+        name.setText (targetName.substring (0, shortNameLength), juce::dontSendNotification);
+        name.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+        name.setColour (juce::Label::textColourId, theme::textDim());
+        name.setJustificationType (juce::Justification::centred);
+        name.setTooltip ("Send destination: " + targetName);
+        addAndMakeVisible (name);
+
+        level.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        level.setRange (-60.0, 6.0, 0.1);
+        level.setDoubleClickReturnValue (true, -60.0);
+        level.setTooltip ("Parallel send to " + targetName
+            + ". The source keeps its output routing. Use a wet-only effect on the Return "
+              "to avoid a dry duplicate. Set to -inf to silence this send. In automation "
+              "mode, adjusting this knob selects its send automation lane.");
+        level.onDragStart = [this] { project.beginEdit(); };
+        level.onDragEnd = [this] { project.endEdit(); };
+        level.onValueChange = [this] { setLevel(); };
+        addAndMakeVisible (level);
+
+        amount.setFont (Fonts::mono (Fonts::TextTokens::valueText).withHeight (8.0f));
+        amount.setColour (juce::Label::textColourId, theme::textDim());
+        amount.setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (amount);
+        syncFromProject();
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (1, 0);
+        name.setBounds (area.removeFromLeft (14));
+        const int knobSize = std::min (20, area.getHeight());
+        level.setBounds (area.removeFromLeft (knobSize).withSizeKeepingCentre (knobSize, knobSize));
+        amount.setBounds (area);
+    }
+
+    int targetId() const noexcept { return targetReturnId; }
+
+    void syncFromProject()
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return;
+
+        const auto send = std::find_if (source->sends.begin(), source->sends.end(),
+            [this] (const roll::TrackSend& item)
+            {
+                return item.targetTrackId == targetReturnId;
+            });
+        const double gain = send != source->sends.end() ? send->gain : 0.0;
+        const bool automated = std::any_of (source->automation.begin(), source->automation.end(),
+            [this] (const roll::AutomationEnvelope& envelope)
+            {
+                return envelope.target.type == roll::AutomationParameterType::SendLevel
+                    && envelope.target.sendTargetTrackId == targetReturnId;
+            });
+        const bool active = automated
+            || (send != source->sends.end() && send->enabled && gain > 0.0);
+        level.setValue (gain > 0.0 ? roll::gainToDecibels (static_cast<float> (gain)) : -60.0,
+                        juce::dontSendNotification);
+        level.setColour (juce::Slider::rotarySliderFillColourId,
+                         active ? theme::accent() : theme::textDim());
+        amount.setText (formatDb (gain), juce::dontSendNotification);
+    }
+
+private:
+    static juce::String formatDb (double gain)
+    {
+        if (gain <= 0.001)
+            return "-inf dB";
+        const auto db = roll::gainToDecibels (static_cast<float> (gain));
+        return (db > 0.05f ? "+" : "") + juce::String (db, 0) + " dB";
+    }
+
+    void setLevel()
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return;
+        const double gain = level.getValue() <= -59.9
+            ? 0.0 : roll::decibelsToGain (static_cast<float> (level.getValue()));
+        const bool enabled = source->type != roll::TrackType::Return || gain > 0.0;
+        project.setTrackSend (sourceTrackId, targetReturnId, gain, enabled);
+        if (automationSelected)
+            automationSelected (sourceTrackId, targetReturnId, gain);
+        amount.setText (formatDb (gain), juce::dontSendNotification);
+        level.setColour (juce::Slider::rotarySliderFillColourId,
+                         gain > 0.0 ? theme::accent() : theme::textDim());
+    }
+
+    ProjectModel& project;
+    int sourceTrackId = 0, targetReturnId = 0;
+    std::function<void (int, int, double)> automationSelected;
+    juce::Label name, amount;
+    juce::Slider level;
+};
+
 class ArrangementView::Header : public juce::Component
 {
 public:
@@ -7141,6 +7286,17 @@ public:
         addAndMakeVisible (pan);
         addAndMakeVisible (panValue);
         addAndMakeVisible (routingButton);
+        addAndMakeVisible (sendLabel);
+        sendViewport.setScrollBarsShown (false, true);
+        sendViewport.setScrollBarThickness (4);
+        sendViewport.setViewedComponent (&sendContent, false);
+        addAndMakeVisible (sendViewport);
+
+        sendLabel.setText ("SEND:", juce::dontSendNotification);
+        sendLabel.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+        sendLabel.setColour (juce::Label::textColourId, theme::textDim());
+        sendLabel.setTooltip ("Parallel send: the source keeps its output routing. "
+                              "Use a wet-only effect on the Return to avoid a dry duplicate.");
 
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.onClick = [this] { owner.toggleTrackCollapsed (trackId); };
@@ -7325,6 +7481,7 @@ public:
 
         name.onEditorShow = [this] { project.beginEdit(); };
         name.onEditorHide = [this] { project.endEdit(); };
+        refreshSendControls();
     }
 
     int id() const { return trackId; }
@@ -7370,6 +7527,7 @@ public:
     void refreshText()
     {
         refreshMidiMappingInfo();
+        refreshSendControls();
         if (const auto* tr = project.track (trackId))
         {
             mute.setToggleState (tr->mute, juce::dontSendNotification);
@@ -7420,6 +7578,55 @@ public:
         panValue.setText (text, juce::dontSendNotification);
     }
 
+    void refreshSendControls()
+    {
+        std::vector<std::pair<int, juce::String>> returns;
+        for (const auto& candidate : project.tracks)
+            if (candidate->type == roll::TrackType::Return)
+                returns.emplace_back (candidate->id, candidate->name);
+
+        bool rebuild = returns.size() != sendControls.size();
+        for (std::size_t i = 0; ! rebuild && i < returns.size(); ++i)
+            rebuild = sendControls[i]->targetId() != returns[i].first;
+
+        if (rebuild)
+        {
+            sendControls.clear();
+            sendContent.removeAllChildren();
+            const juce::Component::SafePointer<Header> safeThis (this);
+            for (const auto& [targetId, targetName] : returns)
+            {
+                auto control = std::make_unique<ArrangementSendControl> (
+                    project, trackId, targetId, targetName,
+                    [safeThis] (int sourceId, int returnId, double value)
+                    {
+                        if (safeThis != nullptr)
+                            safeThis->owner.selectSendAutomationParameter (
+                                sourceId, returnId, value);
+                    });
+                sendContent.addAndMakeVisible (*control);
+                sendControls.push_back (std::move (control));
+            }
+        }
+
+        for (auto& control : sendControls)
+            control->syncFromProject();
+        refreshSendControlBounds();
+        sendLabel.setVisible (! sendControls.empty());
+        sendViewport.setVisible (! sendControls.empty());
+    }
+
+    void refreshSendControlBounds()
+    {
+        constexpr int controlWidth = 72;
+        const int contentHeight = std::max (1, sendViewport.getHeight());
+        sendContent.setSize (static_cast<int> (sendControls.size()) * controlWidth,
+                             contentHeight);
+        for (std::size_t i = 0; i < sendControls.size(); ++i)
+            sendControls[i]->setBounds (static_cast<int> (i) * controlWidth, 0,
+                                        controlWidth, contentHeight);
+    }
+
     void updateVolumeText (double gain)
     {
         const float db = roll::gainToDecibels (static_cast<float> (gain));
@@ -7446,12 +7653,25 @@ public:
         const bool sel = project.isTrackSelected (trackId);
         const auto* track = project.track (trackId);
         const bool isGroup = track != nullptr && track->type == roll::TrackType::Group;
+        const bool isReturn = track != nullptr && track->type == roll::TrackType::Return;
+        const bool firstReturn = isReturn && std::none_of (
+            project.tracks.begin(),
+            project.tracks.begin() + project.trackIndex (trackId),
+            [] (const auto& candidate) { return candidate->type == roll::TrackType::Return; });
         const auto trackColour = track != nullptr ? colourFor (*track) : colourFor (trackId);
-        g.setColour (sel ? theme::panelLight().interpolatedWith (trackColour, 0.08f)
-                         : isGroup ? theme::panelLight().darker (0.12f) : theme::panel());
+        auto headerColour = sel ? theme::panelLight().interpolatedWith (trackColour, 0.08f)
+                                : isGroup ? theme::panelLight().darker (0.12f) : theme::panel();
+        if (isReturn)
+            headerColour = headerColour.interpolatedWith (theme::accent(), 0.035f);
+        g.setColour (headerColour);
         g.fillRect (getLocalBounds());
         g.setColour (trackColour);
         g.fillRect (0, 0, sel ? 4 : 3, getHeight());
+        if (firstReturn)
+        {
+            g.setColour (theme::accent().withAlpha (0.55f));
+            g.fillRect (0, 0, getWidth(), 2);
+        }
         if (track != nullptr && track->parentGroupId != 0)
         {
             const int index = project.trackIndex (trackId);
@@ -7531,7 +7751,8 @@ public:
         const auto* track = project.track (trackId);
         const bool collapsed = track != nullptr && track->collapsed;
         updateFoldButton();
-        routingButton.setVisible (! collapsed);
+        routingButton.setVisible (! collapsed && track != nullptr
+                                  && track->type != roll::TrackType::Return);
         frozenBadge.setVisible (track != nullptr && track->frozen);
         mute.setVisible (! collapsed);
         solo.setVisible (! collapsed);
@@ -7541,6 +7762,9 @@ public:
         panLabel.setVisible (! collapsed);
         pan.setVisible (! collapsed);
         panValue.setVisible (! collapsed);
+        const bool showSends = ! collapsed && ! sendControls.empty();
+        sendLabel.setVisible (showSends);
+        sendViewport.setVisible (showSends);
 
         if (collapsed)
         {
@@ -7604,6 +7828,10 @@ public:
         pan.setBounds (panRow.removeFromLeft (26));
         panRow.removeFromLeft (4);
         panValue.setBounds (panRow.removeFromLeft (44));
+        auto sendRow = a.removeFromTop (24);
+        sendLabel.setBounds (sendRow.removeFromLeft (36));
+        sendViewport.setBounds (sendRow);
+        refreshSendControlBounds();
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -7727,6 +7955,7 @@ public:
                 {
                     const auto* selected = project.track (id);
                     return selected != nullptr && selected->type != roll::TrackType::Group
+                        && selected->type != roll::TrackType::Return
                         && selected->parentGroupId == 0;
                 });
         m.addItem (4, theme::ui ("Group Selected Tracks (Ctrl+G)"), canGroup);
@@ -7741,9 +7970,12 @@ public:
         m.addItem (15, theme::ui ("Unlink Selected Tracks"), canUnlink);
         const int tid = trackId;
         const bool isGroup = selected != nullptr && selected->type == roll::TrackType::Group;
+        const bool isReturn = selected != nullptr && selected->type == roll::TrackType::Return;
         const bool isFrozen = selected != nullptr && selected->frozen;
         if (isGroup)
             m.addItem (5, theme::ui ("Ungroup Track (Ctrl+Shift+G)"));
+        else if (isReturn)
+            m.addItem (2, theme::ui ("Delete Return Track"), project.tracks.size() > 1);
         else
         {
             m.addItem (6, theme::ui ("Duplicate Track (Ctrl+D)"));
@@ -7811,10 +8043,13 @@ private:
     StereoLevelMeter meter { StereoLevelMeter::Density::Compact };
     StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact, false,
                                    StereoLevelMeter::Orientation::Horizontal };
-    juce::Label name, frozenBadge, volumeDb, volumeLabel, panLabel, panValue;
+    juce::Label name, frozenBadge, volumeDb, volumeLabel, panLabel, panValue, sendLabel;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse track" };
     MidiLearnButton mute { "M" }, solo { "S" };
     juce::TextButton routingButton;
+    juce::Viewport sendViewport;
+    juce::Component sendContent;
+    std::vector<std::unique_ptr<ArrangementSendControl>> sendControls;
     MixerKnobSlider volume, pan;
     float leftPeak = 0.0f, rightPeak = 0.0f;
     float outputLeftRms = 0.0f, outputRightRms = 0.0f;
@@ -8502,6 +8737,7 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     addAndMakeVisible (headerToggleButton);
     addAndMakeVisible (addTrackButton);
     addAndMakeVisible (addAudioTrackButton);
+    addAndMakeVisible (addReturnTrackButton);
     addAndMakeVisible (gridBox);
     addAndMakeVisible (locatorPreviousButton);
     addAndMakeVisible (locatorSetButton);
@@ -8566,6 +8802,7 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     headerToggleButton.onClick = [this] { toggleTrackHeaders(); };
     addTrackButton.onClick = [this] { project.addTrack(); };
     addAudioTrackButton.onClick = [this] { project.addTrack (roll::TrackType::Audio); };
+    addReturnTrackButton.onClick = [this] { project.addTrack (roll::TrackType::Return); };
     static constexpr double gridValues[] { 1.0, 0.5, 0.25, 0.125, 0.0625,
                                            2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0,
                                            1.0 / 12.0, 4.0 };
@@ -8857,6 +9094,7 @@ void ArrangementView::selectMixerAutomationParameter (
         case roll::AutomationParameterType::Volume: target.currentValue = track->volume; break;
         case roll::AutomationParameterType::Pan: target.currentValue = track->pan; break;
         case roll::AutomationParameterType::Mute: target.currentValue = track->mute ? 1.0 : 0.0; break;
+        case roll::AutomationParameterType::SendLevel:
         case roll::AutomationParameterType::PluginParameter: return;
     }
 
@@ -8876,6 +9114,50 @@ void ArrangementView::selectMixerAutomationParameter (
         if (! envelopeCreated)
             juce::Logger::writeToLog (
                 "ArrangementView: Could not initialize mixer automation.");
+    }
+
+    if (targetChanged || envelopeCreated)
+    {
+        updateAutomationTargetButton();
+        updateAutomationStatus();
+        lanes->repaint();
+    }
+}
+
+void ArrangementView::selectSendAutomationParameter (
+    int sourceTrackId, int targetReturnId, double value)
+{
+    if (! automationMode)
+        return;
+    auto* source = project.track (sourceTrackId);
+    const auto* targetReturn = project.track (targetReturnId);
+    if (source == nullptr || targetReturn == nullptr
+        || targetReturn->type != roll::TrackType::Return
+        || (source->type == roll::TrackType::Return && sourceTrackId == targetReturnId))
+        return;
+
+    roll::AutomationTarget target;
+    target.type = roll::AutomationParameterType::SendLevel;
+    target.sendTargetTrackId = targetReturnId;
+    target.currentValue = std::clamp (value, 0.0, 2.0);
+
+    const bool targetChanged = automationTargetTrackId != sourceTrackId
+        || !(automationTarget == target);
+    automationTargetTrackId = sourceTrackId;
+    automationTarget = target;
+
+    bool envelopeCreated = false;
+    const auto existing = std::find_if (source->automation.begin(), source->automation.end(),
+        [&target] (const auto& envelope) { return envelope.target == target; });
+    if (existing == source->automation.end())
+    {
+        roll::AutomationEnvelope envelope;
+        envelope.target = target;
+        envelope.points.push_back ({ std::max (0.0, playhead), target.currentValue });
+        envelopeCreated = project.setAutomationEnvelope (sourceTrackId, std::move (envelope));
+        if (! envelopeCreated)
+            juce::Logger::writeToLog (
+                "ArrangementView: Could not initialize send automation.");
     }
 
     if (targetChanged || envelopeCreated)
@@ -8982,6 +9264,37 @@ void ArrangementView::showAutomationTargetMenu()
     addMixerChoice (3, roll::AutomationParameterType::Mute,
                     theme::ui ("Mute"), track != nullptr && track->mute ? 1.0 : 0.0);
 
+    struct SendMenuTarget
+    {
+        int menuId;
+        roll::AutomationTarget target;
+    };
+    std::vector<SendMenuTarget> sendTargets;
+    int nextSendId = 4;
+    if (track != nullptr && trackId > 0)
+        for (const auto& candidate : project.tracks)
+        {
+            if (candidate == nullptr || candidate->type != roll::TrackType::Return
+                || (track->type == roll::TrackType::Return && candidate->id == trackId))
+                continue;
+
+            roll::AutomationTarget target;
+            target.type = roll::AutomationParameterType::SendLevel;
+            target.sendTargetTrackId = candidate->id;
+            const auto send = std::find_if (track->sends.begin(), track->sends.end(),
+                [&candidate] (const roll::TrackSend& item)
+                {
+                    return item.targetTrackId == candidate->id;
+                });
+            target.currentValue = send != track->sends.end() ? send->gain : 0.0;
+            const int id = nextSendId++;
+            const auto label = theme::ui ("Send") + " " + juce::String::fromUTF8 (
+                candidate->name.c_str());
+            menu.addItem (id, label + (hasAutomation (trackId, target) ? "  [A]" : ""),
+                          true, automationTargetTrackId == trackId && automationTarget == target);
+            sendTargets.push_back ({ id, target });
+        }
+
     struct PluginMenuTarget
     {
         int menuId;
@@ -9028,6 +9341,7 @@ void ArrangementView::showAutomationTargetMenu()
     juce::Component::SafePointer<ArrangementView> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&automationTargetButton),
         [safeThis, trackId, choices = std::move (choices),
+         sendTargets = std::move (sendTargets),
          targets = std::move (targets)] (int result)
         {
             if (safeThis == nullptr)
@@ -9047,6 +9361,19 @@ void ArrangementView::showAutomationTargetMenu()
             }
             else
             {
+                const auto sendTarget = std::find_if (sendTargets.begin(), sendTargets.end(),
+                    [result] (const auto& target) { return target.menuId == result; });
+                if (sendTarget != sendTargets.end())
+                {
+                    if (safeThis->project.track (trackId) == nullptr)
+                        return;
+                    safeThis->automationTargetTrackId = trackId;
+                    safeThis->automationTarget = sendTarget->target;
+                    safeThis->updateAutomationTargetButton();
+                    safeThis->updateAutomationStatus();
+                    safeThis->lanes->repaint();
+                    return;
+                }
                 const auto pluginTarget = std::find_if (targets.begin(), targets.end(),
                     [result] (const auto& target) { return target.menuId == result; });
                 if (pluginTarget == targets.end())
@@ -9069,6 +9396,13 @@ void ArrangementView::updateAutomationTargetButton()
         case roll::AutomationParameterType::Volume: label = theme::ui ("Volume"); break;
         case roll::AutomationParameterType::Pan: label = theme::ui ("Pan"); break;
         case roll::AutomationParameterType::Mute: label = theme::ui ("Mute"); break;
+        case roll::AutomationParameterType::SendLevel:
+            if (const auto* destination = project.track (automationTarget.sendTargetTrackId))
+                label = theme::ui ("Send") + " "
+                    + juce::String::fromUTF8 (destination->name.c_str());
+            else
+                label = theme::ui ("Send");
+            break;
         case roll::AutomationParameterType::PluginParameter:
             label = juce::String::fromUTF8 (automationTarget.parameterName.c_str());
             if (label.isEmpty())
@@ -9121,6 +9455,19 @@ void ArrangementView::updateAutomationStatus()
                 targetName = "Mute";
                 value = track->mute ? 1.0 : 0.0;
                 break;
+            case roll::AutomationParameterType::SendLevel:
+            {
+                const auto send = std::find_if (track->sends.begin(), track->sends.end(),
+                    [this] (const roll::TrackSend& item)
+                    {
+                        return item.targetTrackId == automationTarget.sendTargetTrackId;
+                    });
+                targetName = "Send";
+                if (const auto* destination = project.track (automationTarget.sendTargetTrackId))
+                    targetName += " " + juce::String::fromUTF8 (destination->name.c_str());
+                value = send != track->sends.end() ? send->gain : 0.0;
+                break;
+            }
             case roll::AutomationParameterType::PluginParameter:
                 break;
         }
@@ -9153,6 +9500,10 @@ void ArrangementView::updateAutomationStatus()
             break;
         case roll::AutomationParameterType::Mute:
             valueText = value >= 0.5 ? "On" : "Off";
+            break;
+        case roll::AutomationParameterType::SendLevel:
+            valueText = value <= 0.001 ? "-inf dB"
+                : juce::String (roll::gainToDecibels (static_cast<float> (value)), 1) + " dB";
             break;
         case roll::AutomationParameterType::PluginParameter:
             if (automationParameterValueTextProvider)
@@ -9604,16 +9955,20 @@ void ArrangementView::resized()
         addTrackArea.removeFromLeft (3);
         addAudioTrackButton.setBounds (addTrackArea.removeFromLeft (64));
         addTrackArea.removeFromLeft (3);
+        addReturnTrackButton.setBounds (addTrackArea.removeFromLeft (70));
+        addTrackArea.removeFromLeft (3);
         gridBox.setBounds (addTrackArea);
     }
     else
     {
         addTrackButton.setBounds ({});
         addAudioTrackButton.setBounds ({});
+        addReturnTrackButton.setBounds ({});
         gridBox.setBounds ({});
     }
     addTrackButton.setVisible (trackHeadersVisible);
     addAudioTrackButton.setVisible (trackHeadersVisible);
+    addReturnTrackButton.setVisible (trackHeadersVisible);
     gridBox.setVisible (trackHeadersVisible);
     headerHolder.setVisible (trackHeadersVisible);
     timeReadout.setVisible (trackHeadersVisible);

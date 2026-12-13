@@ -51,6 +51,67 @@ TEST_CASE ("ProjectModel undo restores mixer and loop edits")
     REQUIRE (project.loopEnd == 16.0);
 }
 
+TEST_CASE ("Return tracks stay last and sends are undoable")
+{
+    ProjectModel project;
+    auto* midi = project.addTrack (roll::TrackType::Midi);
+    auto* audio = project.addTrack (roll::TrackType::Audio);
+    auto* firstReturn = project.addTrack (roll::TrackType::Return);
+    auto* secondReturn = project.addTrack (roll::TrackType::Return);
+    REQUIRE (midi != nullptr);
+    REQUIRE (audio != nullptr);
+    REQUIRE (firstReturn != nullptr);
+    REQUIRE (secondReturn != nullptr);
+    CHECK (firstReturn->name == "A-Return");
+    CHECK (secondReturn->name == "B-Return");
+    const int midiId = midi->id;
+    const int firstReturnId = firstReturn->id;
+    const int secondReturnId = secondReturn->id;
+
+    auto* laterMidi = project.addTrack (roll::TrackType::Midi);
+    REQUIRE (laterMidi != nullptr);
+    CHECK (project.trackIndex (laterMidi->id) < project.trackIndex (firstReturnId));
+    CHECK (project.trackIndex (firstReturnId) < project.trackIndex (secondReturnId));
+    CHECK (project.moveTrack (secondReturnId, 0));
+    CHECK (project.trackIndex (secondReturnId) < project.trackIndex (firstReturnId));
+    CHECK (project.trackIndex (secondReturnId) > project.trackIndex (laterMidi->id));
+
+    REQUIRE (project.setTrackSend (midiId, firstReturnId, 0.5, true));
+    REQUIRE (project.track (midiId)->sends.size() == 1);
+    CHECK (project.track (midiId)->sends.front().gain == 0.5);
+    REQUIRE (project.undo());
+    CHECK (project.track (midiId)->sends.empty());
+
+    REQUIRE (project.setReturnPreFader (firstReturnId, true));
+    CHECK (project.track (firstReturnId)->preFaderSends);
+    REQUIRE (project.undo());
+    CHECK_FALSE (project.track (firstReturnId)->preFaderSends);
+    CHECK_FALSE (project.setTrackSend (midiId, secondReturnId, 2.1, true));
+}
+
+TEST_CASE ("Send automation targets a Return channel on its source track")
+{
+    ProjectModel project;
+    auto* source = project.addTrack (roll::TrackType::Audio);
+    auto* target = project.addTrack (roll::TrackType::Return);
+    REQUIRE (source != nullptr);
+    REQUIRE (target != nullptr);
+
+    roll::AutomationEnvelope envelope;
+    envelope.target.type = roll::AutomationParameterType::SendLevel;
+    envelope.target.sendTargetTrackId = target->id;
+    envelope.target.currentValue = 0.25;
+    envelope.points = { { 0.0, 0.0 }, { 4.0, 1.0 } };
+    REQUIRE (project.setAutomationEnvelope (source->id, envelope));
+    REQUIRE (project.track (source->id)->automation.size() == 1);
+    REQUIRE (project.track (source->id)->sends.size() == 1);
+    CHECK (project.track (source->id)->sends.front().targetTrackId == target->id);
+    CHECK (project.track (source->id)->automation.front().target.sendTargetTrackId == target->id);
+
+    envelope.target.sendTargetTrackId = source->id;
+    CHECK_FALSE (project.setAutomationEnvelope (source->id, envelope));
+}
+
 TEST_CASE ("ProjectModel inserts silence across clip types and undo restores it")
 {
     ProjectModel project;

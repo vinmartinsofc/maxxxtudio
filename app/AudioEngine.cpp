@@ -1901,6 +1901,74 @@ bool SequencerGraph::copyVisualizationSamples (
     return false;
 }
 
+class FeedbackDelayBuffer
+{
+public:
+    static constexpr int capacity = 16384;
+
+    void beginBlock (int samples) noexcept
+    {
+        readIndex = 1 - readIndex;
+        writeIndex = 1 - readIndex;
+        sampleCount = std::clamp (samples, 0, capacity);
+        for (auto& channel : buffers[writeIndex])
+            std::fill_n (channel.begin(), sampleCount, 0.0f);
+    }
+
+    float read (int channel, int sample) const noexcept
+    {
+        return channel < 2 && sample < sampleCount
+            ? buffers[readIndex][static_cast<std::size_t> (channel)]
+                             [static_cast<std::size_t> (sample)]
+            : 0.0f;
+    }
+
+    void writeSample (int channel, int sample, float value) noexcept
+    {
+        if (channel < 2 && sample < sampleCount)
+            buffers[writeIndex][static_cast<std::size_t> (channel)]
+                                [static_cast<std::size_t> (sample)] = value;
+    }
+
+    void write (const juce::AudioBuffer<float>& source, float gain) noexcept
+    {
+        if (source.getNumChannels() == 0)
+            return;
+        const int count = std::min (sampleCount, source.getNumSamples());
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            const auto* input = source.getReadPointer (
+                std::min (channel, source.getNumChannels() - 1));
+            auto& destination = buffers[writeIndex][static_cast<std::size_t> (channel)];
+            for (int sample = 0; sample < count; ++sample)
+                destination[static_cast<std::size_t> (sample)] = input[sample] * gain;
+        }
+    }
+
+private:
+    std::array<std::array<std::vector<float>, 2>, 2> buffers {
+        std::array<std::vector<float>, 2> { std::vector<float> (capacity),
+                                            std::vector<float> (capacity) },
+        std::array<std::vector<float>, 2> { std::vector<float> (capacity),
+                                            std::vector<float> (capacity) }
+    };
+    int readIndex = 0, writeIndex = 1, sampleCount = 0;
+};
+
+namespace
+{
+void advanceFeedbackBuffers (
+    const std::atomic<std::shared_ptr<const std::vector<std::shared_ptr<FeedbackDelayBuffer>>>>& buffers,
+    int sampleCount)
+{
+    const auto activeBuffers = buffers.load (std::memory_order_acquire);
+    if (activeBuffers != nullptr)
+        for (const auto& buffer : *activeBuffers)
+            if (buffer != nullptr)
+                buffer->beginBlock (sampleCount);
+}
+}
+
 void SequencerGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const auto blockStart = std::chrono::steady_clock::now();
@@ -1929,6 +1997,7 @@ void SequencerGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     positionAtomic = clock.position();
+    advanceFeedbackBuffers (feedbackBuffers, buffer.getNumSamples());
     juce::AudioProcessorGraph::processBlock (buffer, midi);
 
     const double sampleRate = getSampleRate();
@@ -2047,15 +2116,42 @@ void SequencerGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 class PassThroughProcessor : public juce::AudioProcessor
 {
 public:
-    PassThroughProcessor()
+    explicit PassThroughProcessor (bool isReturnBus = false)
         : juce::AudioProcessor (BusesProperties()
                                     .withInput  ("In",  juce::AudioChannelSet::stereo(), true)
-                                    .withOutput ("Out", juce::AudioChannelSet::stereo(), true)) {}
+                                    .withOutput ("Out", juce::AudioChannelSet::stereo(), true)),
+          returnBus (isReturnBus) {}
 
-    const juce::String getName() const override { return "Master Bus In"; }
+    void setFeedbackInputs (
+        std::shared_ptr<const std::vector<std::shared_ptr<FeedbackDelayBuffer>>> inputs)
+    {
+        feedbackInputs.store (std::move (inputs), std::memory_order_release);
+    }
+
+    const juce::String getName() const override { return returnBus ? "Return Bus In" : "Master Bus In"; }
     void prepareToPlay (double, int) override {}
     void releaseResources() override {}
-    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        if (! returnBus)
+            return;
+
+        const auto inputs = feedbackInputs.load (std::memory_order_acquire);
+        if (inputs == nullptr || inputs->empty())
+            return;
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+        {
+            auto* destination = buffer.getWritePointer (channel);
+            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+            {
+                float value = destination[sample];
+                for (const auto& input : *inputs)
+                    if (input != nullptr)
+                        value += input->read (channel, sample);
+                destination[sample] = std::clamp (value, -4.0f, 4.0f);
+            }
+        }
+    }
     using juce::AudioProcessor::processBlock;
     bool acceptsMidi() const override  { return false; }
     bool producesMidi() const override { return false; }
@@ -2069,6 +2165,101 @@ public:
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override {}
     void setStateInformation (const void*, int) override {}
+
+private:
+    bool returnBus = false;
+    std::atomic<std::shared_ptr<const std::vector<std::shared_ptr<FeedbackDelayBuffer>>>>
+        feedbackInputs;
+};
+
+class SendGainProcessor : public juce::AudioProcessor
+{
+public:
+    SendGainProcessor (float initialGain, std::shared_ptr<FeedbackDelayBuffer> delayedInput,
+                       const BlockShared& blockState)
+        : juce::AudioProcessor (BusesProperties()
+                                    .withInput  ("In",  juce::AudioChannelSet::stereo(), true)
+                                    .withOutput ("Out", juce::AudioChannelSet::stereo(), true)),
+          gain (initialGain), feedbackBuffer (std::move (delayedInput)), shared (blockState) {}
+
+    void setGain (float value) { gain.store (value, std::memory_order_relaxed); }
+    void setAutomation (std::shared_ptr<const roll::AutomationEnvelope> envelope)
+    {
+        automation.store (std::move (envelope), std::memory_order_release);
+    }
+    const juce::String getName() const override { return "Aux Send"; }
+    void prepareToPlay (double, int) override {}
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        if (buffer.getNumChannels() == 0)
+            return;
+        const auto activeAutomation = automation.load (std::memory_order_acquire);
+        const float baseGain = gain.load (std::memory_order_relaxed);
+        if (activeAutomation == nullptr)
+        {
+            if (feedbackBuffer != nullptr)
+            {
+                feedbackBuffer->write (buffer, baseGain);
+                buffer.clear();
+                return;
+            }
+            buffer.applyGain (baseGain);
+            return;
+        }
+
+        const bool playing = shared.playing && shared.plan.count > 0;
+        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+        {
+            float amount = baseGain;
+            if (playing)
+                for (int segmentIndex = 0; segmentIndex < shared.plan.count; ++segmentIndex)
+                {
+                    const auto& segment = shared.plan.seg[segmentIndex];
+                    if (sample >= segment.offset && sample < segment.offset + segment.samples)
+                    {
+                        const double beat = segment.a
+                            + static_cast<double> (sample - segment.offset)
+                                * shared.plan.beatsPerSample;
+                        amount = static_cast<float> (roll::automationValueAt (
+                            *activeAutomation, beat, baseGain));
+                        break;
+                    }
+                }
+
+            const int channelCount = feedbackBuffer != nullptr ? 2 : buffer.getNumChannels();
+            for (int channel = 0; channel < channelCount; ++channel)
+            {
+                const int sourceChannel = std::min (channel, buffer.getNumChannels() - 1);
+                const float value = buffer.getSample (sourceChannel, sample) * amount;
+                if (feedbackBuffer != nullptr)
+                    feedbackBuffer->writeSample (std::min (channel, 1), sample, value);
+                else
+                    buffer.setSample (channel, sample, value);
+            }
+        }
+        if (feedbackBuffer != nullptr)
+            buffer.clear();
+    }
+    using juce::AudioProcessor::processBlock;
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return false; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override {}
+    void setStateInformation (const void*, int) override {}
+
+private:
+    std::atomic<float> gain { 0.0f };
+    std::shared_ptr<FeedbackDelayBuffer> feedbackBuffer;
+    const BlockShared& shared;
+    std::atomic<std::shared_ptr<const roll::AutomationEnvelope>> automation;
 };
 
 class TrackRangeCaptureProcessor : public juce::AudioProcessor
@@ -2243,9 +2434,10 @@ void AudioEngine::addTrack (int trackId, roll::TrackType type)
 
     TrackNodes t;
     t.audioTrack = type != roll::TrackType::Midi;
-    t.isGroup = type == roll::TrackType::Group;
+    t.isGroup = type == roll::TrackType::Group || type == roll::TrackType::Return;
+    t.isReturn = type == roll::TrackType::Return;
     if (t.isGroup)
-        t.source = seqGraph.addNode (std::make_unique<PassThroughProcessor>());
+        t.source = seqGraph.addNode (std::make_unique<PassThroughProcessor> (t.isReturn));
     else if (type == roll::TrackType::Audio)
     {
         auto src = std::make_unique<TrackAudioSource> (seqGraph.sharedBlock());
@@ -2280,7 +2472,7 @@ void AudioEngine::setTrackType (int trackId, roll::TrackType type)
 {
     auto* track = find (trackId);
     if (track == nullptr || track->isMaster || track->isGroup
-        || type == roll::TrackType::Group)
+        || type == roll::TrackType::Group || type == roll::TrackType::Return)
         return;
 
     const bool audioTrack = type == roll::TrackType::Audio;
@@ -2315,12 +2507,16 @@ void AudioEngine::removeTrack (int trackId)
 
     static_cast<TrackAutomationProcessor*> (t->automationProcessor)->clearBindings();
     for (auto& d : t->devices) seqGraph.removeNode (d.node->nodeID);
+    for (auto& send : t->sendNodes)
+        if (send.node != nullptr)
+            seqGraph.removeNode (send.node->nodeID);
     seqGraph.removeNode (t->source->nodeID);
     if (t->freezeSource != nullptr)
         seqGraph.removeNode (t->freezeSource->nodeID);
     seqGraph.removeNode (t->automationNode->nodeID);
     seqGraph.removeNode (t->mixer->nodeID);
     tracks.erase (trackId);
+    updateFeedbackInputs();
 }
 
 void AudioEngine::clearConnectionsOf (juce::AudioProcessorGraph::NodeID id)
@@ -2382,6 +2578,12 @@ void AudioEngine::rewire (TrackNodes& t)
         return;
     }
 
+    for (auto& send : t.sendNodes)
+        if (send.node != nullptr)
+            seqGraph.removeNode (send.node->nodeID);
+    t.sendNodes.clear();
+    t.preMixerOutput = nullptr;
+
     if (t.isGroup)
         clearOutputConnectionsOf (t.source->nodeID);
     else
@@ -2403,10 +2605,11 @@ void AudioEngine::rewire (TrackNodes& t)
 
     auto* master = find (masterTrackId);
     auto* parentGroup = t.parentGroupId != 0 ? find (t.parentGroupId) : nullptr;
-    auto destNode = (t.routing == roll::TrackOutputRouting::ExtOut || master == nullptr)
-                        ? outputNode
-                        : parentGroup != nullptr && parentGroup->isGroup ? parentGroup->source
-                                                                         : master->source;
+    auto destNode = t.isReturn && master != nullptr ? master->source
+        : (t.routing == roll::TrackOutputRouting::ExtOut || master == nullptr)
+            ? outputNode
+            : parentGroup != nullptr && parentGroup->isGroup ? parentGroup->source
+                                                             : master->source;
 
     for (int ch = 0; ch < 2; ++ch)
         seqGraph.addConnection ({ { t.mixer->nodeID, ch }, { destNode->nodeID, ch } });
@@ -2415,11 +2618,14 @@ void AudioEngine::rewire (TrackNodes& t)
     {
         if (t.freezeSource == nullptr)
         {
+            rewireSends (t);
             rewireChainSidechains();
             return;
         }
+        t.preMixerOutput = t.freezeSource;
         for (int ch = 0; ch < 2; ++ch)
             seqGraph.addConnection ({ { t.freezeSource->nodeID, ch }, { t.mixer->nodeID, ch } });
+        rewireSends (t);
         rewireChainSidechains();
         return;
     }
@@ -2441,13 +2647,16 @@ void AudioEngine::rewire (TrackNodes& t)
             if (connectAudioChannels (seqGraph, previous, device.node))
                 previous = device.node;
         }
+        t.preMixerOutput = previous;
         connectAudioChannels (seqGraph, previous, t.mixer);
+        rewireSends (t);
         rewireChainSidechains();
         return;
     }
 
     if (t.devices.empty() || ! t.devices.front().instrument)
     {
+        rewireSends (t);
         return;
     }
 
@@ -2468,8 +2677,112 @@ void AudioEngine::rewire (TrackNodes& t)
         if (connectAudioChannels (seqGraph, previous, t.devices[i].node))
             previous = t.devices[i].node;
     }
+    t.preMixerOutput = previous;
     connectAudioChannels (seqGraph, previous, t.mixer);
+    rewireSends (t);
     rewireChainSidechains();
+}
+
+void AudioEngine::rewireSends (TrackNodes& source)
+{
+    const auto sourceTap = source.isReturn && source.preFaderSends
+        ? source.preMixerOutput : source.mixer;
+    if (sourceTap == nullptr)
+    {
+        updateFeedbackInputs();
+        return;
+    }
+
+    const auto hasPath = [this] (juce::AudioProcessorGraph::NodeID start,
+                                 juce::AudioProcessorGraph::NodeID destination)
+    {
+        if (start == destination)
+            return true;
+        std::vector<juce::AudioProcessorGraph::NodeID> pending { start }, visited;
+        while (! pending.empty())
+        {
+            const auto current = pending.back();
+            pending.pop_back();
+            if (std::find (visited.begin(), visited.end(), current) != visited.end())
+                continue;
+            visited.push_back (current);
+            for (const auto& connection : seqGraph.getConnections())
+            {
+                if (connection.source.nodeID != current)
+                    continue;
+                if (connection.destination.nodeID == destination)
+                    return true;
+                pending.push_back (connection.destination.nodeID);
+            }
+        }
+        return false;
+    };
+
+    for (const auto& send : source.sends)
+    {
+        const auto envelope = std::find_if (source.automation.begin(), source.automation.end(),
+            [&send] (const roll::AutomationEnvelope& item)
+            {
+                return item.target.type == roll::AutomationParameterType::SendLevel
+                    && item.target.sendTargetTrackId == send.targetTrackId;
+            });
+        const bool hasAutomation = envelope != source.automation.end();
+        if (! hasAutomation && (! send.enabled || send.gain <= 0.0))
+            continue;
+        auto* target = find (send.targetTrackId);
+        if (target == nullptr || ! target->isReturn)
+            continue;
+
+        const bool feedback = source.isReturn && target->isReturn
+            && hasPath (target->source->nodeID, sourceTap->nodeID);
+        auto delay = feedback ? std::make_shared<FeedbackDelayBuffer>() : nullptr;
+        auto processor = std::make_unique<SendGainProcessor> (
+            static_cast<float> (send.gain), delay, seqGraph.sharedBlock());
+        if (hasAutomation)
+            processor->setAutomation (
+                std::make_shared<const roll::AutomationEnvelope> (*envelope));
+        auto* processorPtr = processor.get();
+        auto node = seqGraph.addNode (std::move (processor));
+        if (connectAudioChannels (seqGraph, sourceTap, node))
+        {
+            const auto& destination = feedback ? outputNode : target->source;
+            connectAudioChannels (seqGraph, node, destination);
+            source.sendNodes.push_back ({ send.targetTrackId, node, processorPtr, delay });
+        }
+        else
+            seqGraph.removeNode (node->nodeID);
+    }
+    updateFeedbackInputs();
+}
+
+void AudioEngine::updateFeedbackInputs()
+{
+    std::map<int, std::vector<std::shared_ptr<FeedbackDelayBuffer>>> inputsByReturn;
+    auto activeBuffers = std::make_shared<std::vector<std::shared_ptr<FeedbackDelayBuffer>>>();
+    for (const auto& [sourceId, source] : tracks)
+    {
+        juce::ignoreUnused (sourceId);
+        for (const auto& send : source.sendNodes)
+            if (send.feedbackBuffer != nullptr)
+            {
+                inputsByReturn[send.targetTrackId].push_back (send.feedbackBuffer);
+                activeBuffers->push_back (send.feedbackBuffer);
+            }
+    }
+
+    for (auto& [trackId, track] : tracks)
+    {
+        if (! track.isReturn || track.source == nullptr)
+            continue;
+        if (auto* processor = dynamic_cast<PassThroughProcessor*> (
+                track.source->getProcessor()))
+        {
+            auto inputs = std::make_shared<std::vector<std::shared_ptr<FeedbackDelayBuffer>>> (
+                inputsByReturn[trackId]);
+            processor->setFeedbackInputs (std::move (inputs));
+        }
+    }
+    seqGraph.setFeedbackBuffers (std::move (activeBuffers));
 }
 
 void AudioEngine::rewireChainSidechains()
@@ -2539,6 +2852,69 @@ void AudioEngine::setMixer (int trackId, float gain, float pan, bool muted, bool
     if (auto* t = find (trackId)) t->mixerPtr->set (gain, pan, muted, controlMuted);
 }
 
+void AudioEngine::setTrackSends (int trackId, const std::vector<roll::TrackSend>& sends,
+                                 bool preFaderSends)
+{
+    auto* track = find (trackId);
+    if (track == nullptr)
+        return;
+    if (track->sends == sends && track->preFaderSends == preFaderSends)
+        return;
+
+    const auto hasSendAutomation = [&] (int targetTrackId)
+    {
+        return std::any_of (track->automation.begin(), track->automation.end(),
+            [targetTrackId] (const roll::AutomationEnvelope& envelope)
+            {
+                return envelope.target.type == roll::AutomationParameterType::SendLevel
+                    && envelope.target.sendTargetTrackId == targetTrackId;
+            });
+    };
+    const auto needsSendNode = [&] (const roll::TrackSend& send)
+    {
+        return hasSendAutomation (send.targetTrackId)
+            || (send.enabled && send.gain > 0.0);
+    };
+
+    bool topologyChanged = track->preFaderSends != preFaderSends
+        || track->sends.size() != sends.size();
+    if (! topologyChanged)
+        for (const auto& current : track->sends)
+        {
+            const auto updated = std::find_if (sends.begin(), sends.end(),
+                [&current] (const roll::TrackSend& item)
+                {
+                    return item.targetTrackId == current.targetTrackId;
+                });
+            if (updated == sends.end()
+                || needsSendNode (current) != needsSendNode (*updated))
+            {
+                topologyChanged = true;
+                break;
+            }
+        }
+
+    if (! topologyChanged)
+    {
+        for (const auto& updated : sends)
+        {
+            const auto current = std::find_if (track->sendNodes.begin(), track->sendNodes.end(),
+                [&updated] (const TrackNodes::SendNode& item)
+                {
+                    return item.targetTrackId == updated.targetTrackId;
+                });
+            if (current != track->sendNodes.end() && current->processor != nullptr)
+                current->processor->setGain (static_cast<float> (updated.gain));
+        }
+        track->sends = sends;
+        return;
+    }
+
+    track->sends = sends;
+    track->preFaderSends = preFaderSends;
+    rewire (*track);
+}
+
 void AudioEngine::setTrackAutomation (int trackId,
                                       const std::vector<roll::AutomationEnvelope>& automation)
 {
@@ -2550,6 +2926,48 @@ void AudioEngine::setTrackAutomation (int trackId,
 
     track->automation = automation;
     track->mixerPtr->setAutomation (automation);
+    const auto hasSendAutomation = [&] (int targetTrackId)
+    {
+        return std::any_of (automation.begin(), automation.end(),
+            [targetTrackId] (const roll::AutomationEnvelope& envelope)
+            {
+                return envelope.target.type == roll::AutomationParameterType::SendLevel
+                    && envelope.target.sendTargetTrackId == targetTrackId;
+            });
+    };
+    bool sendTopologyChanged = false;
+    for (const auto& send : track->sends)
+    {
+        auto* destination = find (send.targetTrackId);
+        const bool required = destination != nullptr && destination->isReturn
+            && (hasSendAutomation (send.targetTrackId) || (send.enabled && send.gain > 0.0));
+        const bool exists = std::any_of (track->sendNodes.begin(), track->sendNodes.end(),
+            [&send] (const TrackNodes::SendNode& node)
+            {
+                return node.targetTrackId == send.targetTrackId;
+            });
+        if (required != exists)
+        {
+            sendTopologyChanged = true;
+            break;
+        }
+    }
+    if (sendTopologyChanged)
+        rewireSends (*track);
+
+    for (auto& send : track->sendNodes)
+    {
+        if (send.processor == nullptr)
+            continue;
+        const auto envelope = std::find_if (automation.begin(), automation.end(),
+            [&send] (const roll::AutomationEnvelope& item)
+            {
+                return item.target.type == roll::AutomationParameterType::SendLevel
+                    && item.target.sendTargetTrackId == send.targetTrackId;
+            });
+        send.processor->setAutomation (envelope != automation.end()
+            ? std::make_shared<const roll::AutomationEnvelope> (*envelope) : nullptr);
+    }
     std::vector<std::tuple<juce::String, juce::AudioProcessor*, int>> devices;
     for (std::size_t i = 0; i < track->devices.size(); ++i)
         devices.emplace_back (track->devices[i].pluginIdentifier,
@@ -3253,6 +3671,14 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
     }
     if (device.node == nullptr)
         return 0;
+    if (track->isReturn)
+        if (auto* processor = device.node->getProcessor())
+            for (auto* parameter : processor->getParameters())
+                if (auto* parameterWithId =
+                        dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                    parameterWithId != nullptr && parameterWithId->paramID == "mix")
+                    parameter->setValueNotifyingHost (1.0f);
+
     const int firstEffect = ! track->devices.empty() && track->devices.front().instrument ? 1 : 0;
     const int index = insertionIndex < 0
         ? static_cast<int> (track->devices.size())

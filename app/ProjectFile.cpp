@@ -47,7 +47,7 @@ private:
 
 std::size_t trackWorkUnits (const roll::Track& track)
 {
-    std::size_t count = 1;
+    std::size_t count = 1 + track.sends.size();
     for (const auto& envelope : track.automation)
         count += 1 + envelope.points.size();
     for (const auto& clip : track.clips)
@@ -87,6 +87,8 @@ std::size_t xmlWorkUnits (const juce::XmlElement& xml)
                             ++count;
                 }
                 else if (child->hasTagName ("FrozenAudioClip"))
+                    ++count;
+                else if (child->hasTagName ("Send"))
                     ++count;
                 else if (child->hasTagName ("Automation"))
                 {
@@ -176,7 +178,8 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
     node->setAttribute ("id", track.id);
     node->setAttribute ("name", stringFromUtf8 (track.name));
     node->setAttribute ("type", track.type == roll::TrackType::Audio ? "audio"
-                                      : track.type == roll::TrackType::Group ? "group" : "midi");
+                                      : track.type == roll::TrackType::Group ? "group"
+                                      : track.type == roll::TrackType::Return ? "return" : "midi");
     node->setAttribute ("parentGroupId", track.parentGroupId);
     node->setAttribute ("linkedGroupId", track.linkedGroupId);
     node->setAttribute ("colour", juce::String (static_cast<juce::int64> (track.colour)));
@@ -188,6 +191,19 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
     node->setAttribute ("frozen", track.frozen);
     node->setAttribute ("freezeReversible", track.freezeReversible);
     node->setAttribute ("routing", track.outputRouting == roll::TrackOutputRouting::ExtOut ? "external" : "master");
+    node->setAttribute ("preFaderSends", track.preFaderSends);
+
+    for (const auto& send : track.sends)
+    {
+        if (send.targetTrackId <= 0 || ! std::isfinite (send.gain)
+            || send.gain < 0.0 || send.gain > 2.0)
+            throw std::runtime_error ("A track contains an invalid send.");
+        auto* sendNode = node->createNewChildElement ("Send");
+        sendNode->setAttribute ("targetTrackId", send.targetTrackId);
+        sendNode->setAttribute ("gain", send.gain);
+        sendNode->setAttribute ("enabled", send.enabled);
+        progress.completeUnit();
+    }
 
     for (const auto& envelope : track.automation)
     {
@@ -201,6 +217,7 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
             case roll::AutomationParameterType::Volume: targetNode->setAttribute ("type", "volume"); break;
             case roll::AutomationParameterType::Pan: targetNode->setAttribute ("type", "pan"); break;
             case roll::AutomationParameterType::Mute: targetNode->setAttribute ("type", "mute"); break;
+            case roll::AutomationParameterType::SendLevel: targetNode->setAttribute ("type", "sendLevel"); break;
             case roll::AutomationParameterType::PluginParameter: targetNode->setAttribute ("type", "plugin"); break;
             case roll::AutomationParameterType::AudioClipGain: targetNode->setAttribute ("type", "audioGain"); break;
             case roll::AutomationParameterType::AudioClipPitch: targetNode->setAttribute ("type", "audioPitch"); break;
@@ -213,6 +230,7 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
         targetNode->setAttribute ("parameterIndex", envelope.target.parameterIndex);
         targetNode->setAttribute ("deviceIndex", envelope.target.deviceIndex);
         targetNode->setAttribute ("clipId", envelope.target.clipId);
+        targetNode->setAttribute ("sendTargetTrackId", envelope.target.sendTargetTrackId);
         targetNode->setAttribute ("currentValue", envelope.target.currentValue);
         for (const auto& point : envelope.points)
         {
@@ -378,12 +396,13 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
     track.id = node.getIntAttribute ("id", -1);
     const auto type = node.getStringAttribute ("type");
     if (track.id < 0 || ! trackIds.insert (track.id).second
-        || (type != "midi" && type != "audio" && type != "group"))
+        || (type != "midi" && type != "audio" && type != "group" && type != "return"))
         return false;
 
     track.name = node.getStringAttribute ("name").toStdString();
     track.type = type == "audio" ? roll::TrackType::Audio
-               : type == "group" ? roll::TrackType::Group : roll::TrackType::Midi;
+               : type == "group" ? roll::TrackType::Group
+               : type == "return" ? roll::TrackType::Return : roll::TrackType::Midi;
     track.parentGroupId = node.getIntAttribute ("parentGroupId", 0);
     track.linkedGroupId = node.getIntAttribute ("linkedGroupId", 0);
     track.colour = static_cast<std::uint32_t> (
@@ -399,15 +418,29 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
         return false;
     track.outputRouting = node.getStringAttribute ("routing") == "external"
         ? roll::TrackOutputRouting::ExtOut : roll::TrackOutputRouting::Master;
+    track.preFaderSends = node.getBoolAttribute ("preFaderSends", false);
     if (track.parentGroupId < 0 || track.linkedGroupId < 0
         || ! validNumber (track.volume) || track.volume < 0.0 || track.volume > 1.5
         || ! validNumber (track.pan) || track.pan < -1.0 || track.pan > 1.0)
         return false;
 
     std::set<int> clipIds;
+    std::set<int> sendTargets;
     for (auto* child = node.getFirstChildElement(); child != nullptr; child = child->getNextElement())
     {
-        if (child->hasTagName ("Automation"))
+        if (child->hasTagName ("Send"))
+        {
+            roll::TrackSend send;
+            send.targetTrackId = child->getIntAttribute ("targetTrackId", -1);
+            send.gain = child->getDoubleAttribute ("gain", std::numeric_limits<double>::quiet_NaN());
+            send.enabled = child->getBoolAttribute ("enabled", true);
+            if (send.targetTrackId <= 0 || ! sendTargets.insert (send.targetTrackId).second
+                || ! validNumber (send.gain) || send.gain < 0.0 || send.gain > 2.0)
+                return false;
+            track.sends.push_back (send);
+            progress.completeUnit();
+        }
+        else if (child->hasTagName ("Automation"))
         {
             auto* targetNode = child->getChildByName ("Target");
             if (targetNode == nullptr)
@@ -421,6 +454,8 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
                 envelope.target.type = roll::AutomationParameterType::Pan;
             else if (targetType == "mute")
                 envelope.target.type = roll::AutomationParameterType::Mute;
+            else if (targetType == "sendLevel")
+                envelope.target.type = roll::AutomationParameterType::SendLevel;
             else if (targetType == "plugin")
                 envelope.target.type = roll::AutomationParameterType::PluginParameter;
             else if (targetType == "audioGain")
@@ -440,6 +475,8 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
             envelope.target.parameterIndex = targetNode->getIntAttribute ("parameterIndex", -1);
             envelope.target.deviceIndex = targetNode->getIntAttribute ("deviceIndex", -1);
             envelope.target.clipId = targetNode->getIntAttribute ("clipId", -1);
+            envelope.target.sendTargetTrackId = targetNode->getIntAttribute (
+                "sendTargetTrackId", -1);
             envelope.target.currentValue = targetNode->getDoubleAttribute ("currentValue", 0.0);
             for (auto* pointNode = child->getFirstChildElement(); pointNode != nullptr;
                  pointNode = pointNode->getNextElement())
@@ -663,7 +700,12 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
             progress.completeUnit();
         }
     }
-    if (track.frozen != (track.frozenAudioClip != nullptr))
+    if (track.frozen != (track.frozenAudioClip != nullptr)
+        || (track.type != roll::TrackType::Return && track.preFaderSends)
+        || (track.type == roll::TrackType::Return
+            && (track.parentGroupId != 0 || track.linkedGroupId != 0
+                || track.outputRouting != roll::TrackOutputRouting::Master
+                || track.frozen || ! track.clips.empty() || ! track.audioClips.empty())))
         return false;
     progress.completeUnit();
     return true;
@@ -685,6 +727,37 @@ juce::Result ProjectFile::save (const juce::File& file, const ProjectFileData& d
             return juce::Result::fail ("Unable to create the project audio folder.");
 
         const auto& state = data.project;
+        bool returnTracksStarted = false;
+        for (const auto& track : state.tracks)
+        {
+            const bool isReturn = track.type == roll::TrackType::Return;
+            if (isReturn)
+                returnTracksStarted = true;
+            else if (returnTracksStarted)
+                return juce::Result::fail ("Return tracks must follow arrangement tracks.");
+
+            if ((isReturn && (track.parentGroupId != 0 || track.linkedGroupId != 0
+                              || track.frozen || ! track.clips.empty()
+                              || ! track.audioClips.empty()
+                              || track.outputRouting != roll::TrackOutputRouting::Master))
+                || (! isReturn && track.preFaderSends)
+                || (track.id == AudioEngine::masterTrackId && ! track.sends.empty()))
+                return juce::Result::fail ("A return track contains invalid arrangement state.");
+
+            std::set<int> sendTargets;
+            for (const auto& send : track.sends)
+            {
+                const auto target = std::find_if (
+                    state.tracks.begin(), state.tracks.end(),
+                    [&send] (const auto& candidate) { return candidate.id == send.targetTrackId; });
+                if (send.targetTrackId <= 0 || ! sendTargets.insert (send.targetTrackId).second
+                    || ! std::isfinite (send.gain) || send.gain < 0.0 || send.gain > 2.0
+                        || (track.type != roll::TrackType::Return && ! send.enabled)
+                    || target == state.tracks.end() || target->type != roll::TrackType::Return
+                    || (track.id == send.targetTrackId && ! isReturn))
+                    return juce::Result::fail ("A track contains an invalid send.");
+            }
+        }
         std::size_t totalWork = 1 + trackWorkUnits (state.master) + state.locators.size()
                               + state.timeSignatures.size();
         for (const auto& track : state.tracks)
@@ -935,9 +1008,17 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
     }
     if (! foundMaster || loaded.project.tracks.empty())
         return juce::Result::fail ("The project is missing its master or arrangement tracks.");
+    if (! loaded.project.master.sends.empty())
+        return juce::Result::fail ("The Master track cannot contain sends.");
 
+    bool foundReturnTrack = false;
     for (const auto& track : loaded.project.tracks)
     {
+        if (track.type == roll::TrackType::Return)
+            foundReturnTrack = true;
+        else if (foundReturnTrack)
+            return juce::Result::fail ("Return tracks must follow arrangement tracks.");
+
         if (track.type == roll::TrackType::Group && track.parentGroupId != 0)
             return juce::Result::fail ("Groups cannot be nested.");
         if (track.parentGroupId != 0)
@@ -946,6 +1027,17 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
                 [&track] (const auto& candidate) { return candidate.id == track.parentGroupId; });
             if (group == loaded.project.tracks.end() || group->type != roll::TrackType::Group)
                 return juce::Result::fail ("A track references a missing group.");
+        }
+        for (const auto& send : track.sends)
+        {
+            const auto target = std::find_if (
+                loaded.project.tracks.begin(), loaded.project.tracks.end(),
+                [&send] (const auto& candidate) { return candidate.id == send.targetTrackId; });
+            if (target == loaded.project.tracks.end()
+                || target->type != roll::TrackType::Return
+                || (track.type != roll::TrackType::Return && ! send.enabled)
+                || (track.id == send.targetTrackId && track.type != roll::TrackType::Return))
+                return juce::Result::fail ("A send references an invalid return track.");
         }
     }
 

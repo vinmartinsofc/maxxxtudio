@@ -193,7 +193,10 @@ void StereoLevelMeter::paint (juce::Graphics& g)
                     / static_cast<float> (channelCount)));
         rightX = leftX + channelWidth + channelGap;
 
-        g.setFont (Fonts::mono (Fonts::TextTokens::valueText));
+        const float scaleLabelWidth = std::max (1.0f, scaleWidth - 3.0f);
+        const float scaleFontHeight = std::clamp (
+            scaleLabelWidth * 0.52f, 5.5f, Fonts::TextTokens::valueText);
+        g.setFont (Fonts::mono (Fonts::TextTokens::valueText).withHeight (scaleFontHeight));
         g.setColour (skin.meterScale);
         constexpr std::array<int, 11> scaleDb {
             0, -6, -12, -18, -24, -30,

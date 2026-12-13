@@ -591,10 +591,33 @@ roll::Track* ProjectModel::addTrack (roll::TrackType type)
     auto t = std::make_unique<roll::Track>();
     t->id = nextTrackId++;
     t->type = type;
-    t->name = std::to_string (t->id) + (type == roll::TrackType::Audio ? " AUDIO"
+    if (type == roll::TrackType::Return)
+    {
+        for (char letter = 'A'; letter <= 'Z'; ++letter)
+        {
+            const auto candidate = std::string (1, letter) + "-Return";
+            if (std::none_of (tracks.begin(), tracks.end(),
+                              [&candidate] (const auto& track) { return track->name == candidate; }))
+            {
+                t->name = candidate;
+                break;
+            }
+        }
+        if (t->name.empty())
+            t->name = "Return " + std::to_string (t->id);
+    }
+    else
+        t->name = std::to_string (t->id) + (type == roll::TrackType::Audio ? " AUDIO"
                                : type == roll::TrackType::Group ? " GROUP" : " MIDI");
     auto* raw = t.get();
-    tracks.push_back (std::move (t));
+    if (type == roll::TrackType::Return)
+        tracks.push_back (std::move (t));
+    else
+    {
+        const auto firstReturn = std::find_if (tracks.begin(), tracks.end(),
+            [] (const auto& track) { return track->type == roll::TrackType::Return; });
+        tracks.insert (firstReturn, std::move (t));
+    }
     if (onTrackAdded) onTrackAdded (raw->id);
     selectTrack (raw->id);
     sendChangeMessage();
@@ -620,6 +643,11 @@ void ProjectModel::removeTrack (int id)
         if (onSelectionChanged) onSelectionChanged();     // The piano roll releases the clip before it is deleted.
     }
     if (onTrackRemoved) onTrackRemoved (id);
+    for (auto& track : tracks)
+        std::erase_if (track->sends, [id] (const roll::TrackSend& send)
+        {
+            return send.targetTrackId == id;
+        });
     std::erase_if (midiMappings, [id] (const MidiMapping& mapping)
     {
         return mapping.trackId == id;
@@ -644,6 +672,18 @@ bool ProjectModel::moveTrack (int id, int newIndex)
     const int oldIndex = trackIndex (id);
     if (oldIndex < 0 || newIndex < 0 || newIndex >= static_cast<int> (tracks.size())
         || oldIndex == newIndex)
+        return false;
+
+    const bool isReturn = tracks[static_cast<std::size_t> (oldIndex)]->type
+        == roll::TrackType::Return;
+    const int firstReturn = static_cast<int> (std::distance (tracks.begin(),
+        std::find_if (tracks.begin(), tracks.end(),
+            [] (const auto& track) { return track->type == roll::TrackType::Return; })));
+    const int firstReturnAfterRemoval = firstReturn - (oldIndex < firstReturn ? 1 : 0);
+    newIndex = isReturn
+        ? std::clamp (newIndex, firstReturnAfterRemoval, static_cast<int> (tracks.size()) - 1)
+        : std::clamp (newIndex, 0, std::max (0, firstReturnAfterRemoval));
+    if (oldIndex == newIndex)
         return false;
 
     recordUndo();
@@ -722,7 +762,8 @@ int ProjectModel::duplicateTrack (int id)
 {
     const int index = trackIndex (id);
     const auto* source = track (id);
-    if (index < 0 || source == nullptr || source->type == roll::TrackType::Group)
+    if (index < 0 || source == nullptr || source->type == roll::TrackType::Group
+        || source->type == roll::TrackType::Return)
         return -1;
 
     recordUndo();
@@ -767,6 +808,7 @@ int ProjectModel::groupTracks (const std::vector<int>& trackIds)
         const int index = trackIndex (id);
         const auto* selected = track (id);
         if (index < 0 || selected == nullptr || selected->type == roll::TrackType::Group
+            || selected->type == roll::TrackType::Return
             || selected->parentGroupId != 0)
             return -1;
         firstSelectedIndex = std::min (firstSelectedIndex, index);
@@ -1018,6 +1060,52 @@ void ProjectModel::setTrackSolo (int id, bool solo, bool additive)
     notifyMixer();
 }
 
+bool ProjectModel::setTrackSend (int sourceTrackId, int targetReturnId,
+                                 double gain, bool enabled)
+{
+    auto* source = track (sourceTrackId);
+    const auto* target = track (targetReturnId);
+    if (source == nullptr || target == nullptr || target->type != roll::TrackType::Return
+        || sourceTrackId == 0 || ! std::isfinite (gain) || gain < 0.0 || gain > 2.0
+        || (source->type != roll::TrackType::Return && ! enabled)
+        || (sourceTrackId == targetReturnId && source->type != roll::TrackType::Return))
+        return false;
+
+    auto send = std::find_if (source->sends.begin(), source->sends.end(),
+        [targetReturnId] (const roll::TrackSend& item)
+        {
+            return item.targetTrackId == targetReturnId;
+        });
+    if (send == source->sends.end())
+    {
+        recordUndo();
+        source->sends.push_back ({ targetReturnId, gain, enabled });
+        notifyMixer();
+        return true;
+    }
+    if (send->gain == gain && send->enabled == enabled)
+        return false;
+
+    recordUndo();
+    send->gain = gain;
+    send->enabled = enabled;
+    notifyMixer();
+    return true;
+}
+
+bool ProjectModel::setReturnPreFader (int returnTrackId, bool preFader)
+{
+    auto* target = track (returnTrackId);
+    if (target == nullptr || target->type != roll::TrackType::Return
+        || target->preFaderSends == preFader)
+        return false;
+
+    recordUndo();
+    target->preFaderSends = preFader;
+    notifyMixer();
+    return true;
+}
+
 void ProjectModel::selectClip (int trackId, int clipId)
 {
     if (track (trackId) == nullptr) return;
@@ -1081,6 +1169,8 @@ void ProjectModel::setTrackRouting (int trackId, roll::TrackOutputRouting routin
 {
     if (auto* t = track (trackId))
     {
+        if (t->type == roll::TrackType::Return)
+            routing = roll::TrackOutputRouting::Master;
         if (t->outputRouting != routing)
         {
             recordUndo();
@@ -1341,6 +1431,15 @@ bool ProjectModel::setAutomationEnvelope (int trackId, roll::AutomationEnvelope 
         && (targetTrack->type != roll::TrackType::Audio
             || targetTrack->findAudioClip (envelope.target.clipId) == nullptr))
         return false;
+    if (envelope.target.type == roll::AutomationParameterType::SendLevel)
+    {
+        const auto* sendTarget = track (envelope.target.sendTargetTrackId);
+        if (trackId == 0 || sendTarget == nullptr
+            || sendTarget->type != roll::TrackType::Return
+            || (targetTrack->type == roll::TrackType::Return
+                && targetTrack->id == sendTarget->id))
+            return false;
+    }
 
     const auto found = std::find_if (targetTrack->automation.begin(), targetTrack->automation.end(),
         [&envelope] (const auto& existing) { return existing.target == envelope.target; });
@@ -1349,6 +1448,14 @@ bool ProjectModel::setAutomationEnvelope (int trackId, roll::AutomationEnvelope 
 
     const bool audioClipAutomation = isAudioClipAutomation (envelope.target.type);
     recordUndo();
+    if (envelope.target.type == roll::AutomationParameterType::SendLevel
+        && std::none_of (targetTrack->sends.begin(), targetTrack->sends.end(),
+            [&envelope] (const roll::TrackSend& send)
+            {
+                return send.targetTrackId == envelope.target.sendTargetTrackId;
+            }))
+        targetTrack->sends.push_back ({
+            envelope.target.sendTargetTrackId, envelope.target.currentValue, true });
     if (found == targetTrack->automation.end())
         targetTrack->automation.push_back (std::move (envelope));
     else

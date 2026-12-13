@@ -109,6 +109,8 @@ public:
     void selectTrack (int id, bool toggleSelection = false);
     void selectTrackRange (int anchorTrackId, int targetTrackId, bool additive = false);
     void setTrackSolo (int id, bool solo, bool additive);
+    bool setTrackSend (int sourceTrackId, int targetReturnId, double gain, bool enabled);
+    bool setReturnPreFader (int returnTrackId, bool preFader);
     void selectClip (int trackId, int clipId);
 
     roll::Placement* addClip (int trackId, double start, double length);

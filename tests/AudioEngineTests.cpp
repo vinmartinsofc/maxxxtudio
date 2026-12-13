@@ -3391,6 +3391,160 @@ TEST_CASE ("Audio from a track passes through its group bus before the master")
     REQUIRE (settledLevel < 0.13f);
 }
 
+TEST_CASE ("Audio sends feed a return channel and its fader")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.addTrack (2, roll::TrackType::Return);
+    engine.setTrackSends (1, { { 2, 0.5, true } }, false);
+    engine.setMixer (2, 0.5f, 0.0f, false);
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    source->samples->clear();
+    for (int channel = 0; channel < source->samples->getNumChannels(); ++channel)
+        for (int sample = 0; sample < source->samples->getNumSamples(); ++sample)
+            source->samples->setSample (channel, sample, 0.25f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = std::move (source);
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::String error;
+    REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+    juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+    const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    const float settledLevel = std::abs (rendered.getSample (0, rendered.getNumSamples() - 1));
+    CHECK (settledLevel > 0.30f);
+    CHECK (settledLevel < 0.33f);
+}
+
+TEST_CASE ("Send level automation opens a silent send during playback")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.addTrack (2, roll::TrackType::Return);
+    engine.setTrackSends (1, { { 2, 0.0, true } }, false);
+
+    roll::AutomationEnvelope sendEnvelope;
+    sendEnvelope.target.type = roll::AutomationParameterType::SendLevel;
+    sendEnvelope.target.sendTargetTrackId = 2;
+    sendEnvelope.target.currentValue = 0.0;
+    sendEnvelope.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+    engine.setTrackAutomation (1, { sendEnvelope });
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    source->samples->clear();
+    for (int channel = 0; channel < source->samples->getNumChannels(); ++channel)
+        for (int sample = 0; sample < source->samples->getNumSamples(); ++sample)
+            source->samples->setSample (channel, sample, 0.25f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = std::move (source);
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::String error;
+    REQUIRE (engine.beginOfflineRender (error));
+    TemporaryWavFile output;
+    const auto result = engine.renderMasterToWav (output.file, 0.9, {}, {});
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+    REQUIRE (reader != nullptr);
+    juce::AudioBuffer<float> rendered (2, 39690);
+    REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+
+    const float initialLevel = rendered.getMagnitude (0, 2048);
+    const float automatedLevel = rendered.getMagnitude (30000, 2048);
+    CHECK (initialLevel > 0.20f);
+    CHECK (initialLevel < 0.30f);
+    CHECK (automatedLevel > 0.45f);
+    CHECK (automatedLevel < 0.55f);
+}
+
+TEST_CASE ("Native effect Mix controls default to wet-only on Return tracks")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.addTrack (2, roll::TrackType::Return);
+
+    REQUIRE (engine.addNativeEffect (1, AudioEngine::reverbMasterPluginIdentifier) > 0);
+    REQUIRE (engine.addNativeEffect (2, AudioEngine::reverbMasterPluginIdentifier) > 0);
+    REQUIRE (engine.addNativeEffect (2, AudioEngine::echoMasterPluginIdentifier) > 0);
+
+    const auto sourceDevices = engine.devices (1);
+    const auto returnDevices = engine.devices (2);
+    REQUIRE (sourceDevices.size() == 1);
+    REQUIRE (returnDevices.size() == 2);
+
+    const auto mixValue = [] (const DeviceInfo& device)
+    {
+        const auto mix = std::find_if (device.automatableParameters.begin(),
+            device.automatableParameters.end(),
+            [] (const DeviceInfo::Parameter& parameter) { return parameter.id == "mix"; });
+        return mix != device.automatableParameters.end() ? mix->value : -1.0f;
+    };
+
+    CHECK (std::abs (mixValue (sourceDevices.front()) - 0.25f) < 0.0001f);
+    CHECK (std::abs (mixValue (returnDevices[0]) - 1.0f) < 0.0001f);
+    CHECK (std::abs (mixValue (returnDevices[1]) - 1.0f) < 0.0001f);
+}
+
+TEST_CASE ("Return-to-return feedback is delayed and remains bounded")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.addTrack (2, roll::TrackType::Return);
+    engine.addTrack (3, roll::TrackType::Return);
+    engine.setTrackSends (1, { { 2, 0.25, true } }, false);
+    engine.setTrackSends (2, { { 3, 0.5, true } }, false);
+    engine.setTrackSends (3, { { 2, 0.5, true } }, false);
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    source->samples->clear();
+    for (int channel = 0; channel < source->samples->getNumChannels(); ++channel)
+        for (int sample = 0; sample < source->samples->getNumSamples(); ++sample)
+            source->samples->setSample (channel, sample, 0.25f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = std::move (source);
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::String error;
+    REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+    juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+    const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    const float settledLevel = rendered.getSample (0, rendered.getNumSamples() - 1);
+    CHECK (std::isfinite (settledLevel));
+    CHECK (std::abs (settledLevel) < 4.0f);
+}
+
 TEST_CASE ("MIDI instrument audio reaches the Master output")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
