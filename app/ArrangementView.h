@@ -98,7 +98,8 @@ public:
     bool getAutomationMode() const noexcept { return automationMode; }
     void duplicateSelection();
     void refresh();                       // recria os cabecalhos
-    juce::Component* masterControlComponent() noexcept;
+    bool areTrackHeadersVisible() const noexcept { return trackHeadersVisible; }
+    void setTopControlsHeight (int height);
     void refreshWaveformAppearance();
     void refreshMidiMappingInfo();
     void grabFocus();
@@ -138,6 +139,7 @@ public:
 
     static constexpr int headerWidth = 210, collapsedHeaderWidth = 32, overviewHeight = 20,
                          rulerHeight = 28, timeRulerHeight = 0, trackHeight = 94,
+                         masterArrangementHeight = trackHeight,
                          collapsedTrackHeight = 24;
 
 private:
@@ -179,6 +181,7 @@ private:
     void selectTrackFromHeader (int trackId, juce::ModifierKeys modifiers);
     int rowTop (int row) const;
     int rowHeight (int row) const;
+    int masterRowHeight() const noexcept;
     int rowAt (int y) const;
     int rowInsertionIndexAt (int y) const;
     void toggleTrackCollapsed (int trackId);
@@ -226,6 +229,7 @@ private:
     bool automationMode = false;
     bool automationModeKeyDown = false;
     bool trackHeadersVisible = true;
+    int topControlsHeight = 0;
     int automationTargetTrackId = -1, lastSelectedTrackId = -1;
     int trackReorderSourceId = -1;
     int trackReorderDropIndex = -1;

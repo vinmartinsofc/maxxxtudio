@@ -92,6 +92,12 @@ TEST_CASE ("Waveform display scaling makes quiet audio legible and applies clip 
            == darkInk);
     CHECK (waveformClipHeaderTextColour (juce::Colours::black) == theme::text());
     CHECK (waveformClipHeaderTextColour (juce::Colours::white) == darkInk);
+
+    const juce::Colour brightWaveform (0xffe6cfff);
+    CHECK (waveformColourForBackground (brightWaveform, juce::Colours::white)
+           != brightWaveform);
+    CHECK (waveformColourForBackground (brightWaveform, juce::Colours::black)
+           == brightWaveform);
 }
 
 TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[theme]")

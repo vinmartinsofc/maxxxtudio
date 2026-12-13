@@ -597,9 +597,16 @@ public:
     }
 
     std::function<void()> onCollapseChanged;
+    void setArrangementStripMode (bool enabled)
+    {
+        horizontalStripMode = enabled;
+        resized();
+    }
     bool isCollapsed() const noexcept { return collapsed; }
     int preferredHeight() const noexcept
     {
+        if (horizontalStripMode)
+            return collapsed ? 28 : 38;
         return collapsed ? 28 : arrangement.getAutomationMode() ? 112 : 92;
     }
 
@@ -612,6 +619,39 @@ public:
     {
         PanelCard::resized();
         auto bounds = getLocalBounds().reduced (8, 5);
+        if (horizontalStripMode)
+        {
+            title.setBounds (bounds.removeFromLeft (164));
+            foldButton.setBounds (getWidth() - 30, 2, 24, 24);
+            bounds.removeFromRight (30);
+            if (collapsed)
+            {
+                for (auto* control : controls())
+                    control->setBounds ({});
+                return;
+            }
+
+            bounds.removeFromLeft (4);
+            arrangement.automationModeControl().setBounds (bounds.removeFromLeft (28));
+            bounds.removeFromLeft (4);
+            const int targetWidth = std::min (170, std::max (120, bounds.getWidth() - 164));
+            arrangement.automationTargetControl().setBounds (bounds.removeFromLeft (targetWidth));
+            bounds.removeFromLeft (4);
+            arrangement.locatorOverflowControl().setBounds (bounds.removeFromRight (26));
+            bounds.removeFromRight (3);
+            arrangement.locatorDeleteControl().setBounds (bounds.removeFromRight (34));
+            bounds.removeFromRight (3);
+            arrangement.locatorNextControl().setBounds (bounds.removeFromRight (26));
+            bounds.removeFromRight (3);
+            arrangement.locatorSetControl().setBounds (bounds.removeFromRight (26));
+            bounds.removeFromRight (3);
+            arrangement.locatorPreviousControl().setBounds (bounds.removeFromRight (26));
+            bounds.removeFromRight (5);
+            arrangement.automationStatusControl().setBounds (
+                arrangement.getAutomationMode() ? bounds : juce::Rectangle<int>());
+            return;
+        }
+
         auto heading = bounds.removeFromTop (20);
         title.setBounds (heading);
         foldButton.setBounds (getWidth() - 30, 2, 24, 24);
@@ -664,7 +704,7 @@ private:
     ArrangementView& arrangement;
     juce::Label title;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse markers and automation" };
-    bool collapsed = false;
+    bool collapsed = false, horizontalStripMode = false;
 };
 
 class MainComponent::MixerView final : public juce::Component
@@ -1608,27 +1648,47 @@ MainComponent::MainComponent (
         refreshAudioClipEditor();
     };
     addAndMakeVisible (browser);
+    browser.setVisible (false);
     addAndMakeVisible (audioBrowser);
     audioBrowser.setVisible (false);
+    for (auto* button : { &focusAudioTab, &focusFavoritesTab, &focusPluginsTab, &focusNativeTab,
+                          &focusRestoreButton })
+    {
+        addAndMakeVisible (*button);
+        button->setMouseClickGrabsKeyboardFocus (false);
+        button->setColour (juce::TextButton::buttonColourId, theme::panel());
+        button->setColour (juce::TextButton::buttonOnColourId, theme::accent().withAlpha (0.22f));
+        button->setColour (juce::TextButton::textColourOnId, theme::text());
+        button->setColour (juce::TextButton::textColourOffId, theme::text());
+    }
+    for (auto* button : { &focusAudioTab, &focusFavoritesTab, &focusPluginsTab, &focusNativeTab })
+        button->setClickingTogglesState (true);
+    focusAudioTab.onClick = [this] { selectBrowserFocusTab (0); };
+    focusFavoritesTab.onClick = [this] { selectBrowserFocusTab (1); };
+    focusPluginsTab.onClick = [this] { selectBrowserFocusTab (2); };
+    focusNativeTab.onClick = [this] { selectBrowserFocusTab (3); };
+    focusRestoreButton.onClick = [this] { setBrowserFocusMode (false); };
+    focusAudioTab.setTooltip ("Browse audio files and drag them into the Arrangement or tracks");
+    focusFavoritesTab.setTooltip ("Browse favorite audio files");
+    focusPluginsTab.setTooltip ("Browse plugins and drag them into the Arrangement or tracks");
+    focusNativeTab.setTooltip ("Browse MaXXXtudio instruments and effects");
+    focusRestoreButton.setTooltip ("Close the focused browser and restore the previous layout (Tab)");
     addAndMakeVisible (arrangement);
     arrangement.setBoostedWaveforms (boostWaveforms);
-    addAndMakeVisible (rightMonitorPanelToggle);
-    rightMonitorPanelToggle.setMouseClickGrabsKeyboardFocus (false);
-    rightMonitorPanelToggle.onClick = [this]
+    locatorAutomationPanel = std::make_unique<LocatorAutomationPanel> (arrangement);
+    locatorAutomationPanel->setArrangementStripMode (true);
+    arrangement.addAndMakeVisible (locatorAutomationPanel.get());
+    arrangement.setTopControlsHeight (locatorAutomationPanel->preferredHeight());
+    locatorAutomationPanel->onCollapseChanged = [this]
     {
-        rightMonitorPanelVisible = ! rightMonitorPanelVisible;
-        rightMonitorPanelToggle.setIcon (rightMonitorPanelVisible
-            ? icons::IconId::ChevronRight : icons::IconId::ChevronLeft);
-        rightMonitorPanelToggle.setTooltip (rightMonitorPanelVisible
-            ? "Hide right panel" : "Show right panel");
+        arrangement.setTopControlsHeight (locatorAutomationPanel->preferredHeight());
         resized();
     };
-    if (auto* masterControl = arrangement.masterControlComponent())
-        addAndMakeVisible (masterControl);
-    locatorAutomationPanel = std::make_unique<LocatorAutomationPanel> (arrangement);
-    addAndMakeVisible (locatorAutomationPanel.get());
-    locatorAutomationPanel->onCollapseChanged = [this] { resized(); };
-    arrangement.onAutomationModeChanged = [this] { resized(); };
+    arrangement.onAutomationModeChanged = [this]
+    {
+        locatorAutomationPanel->setArrangementStripMode (true);
+        resized();
+    };
     arrangement.setBpm (engine.graph().getBpm());
     arrangement.setAudioDataProvider ([this] (const std::string& path)
         -> std::shared_ptr<const AudioFileData>
@@ -2599,9 +2659,21 @@ MainComponent::MainComponent (
     };
     transport.onLoopToggled = [this] (bool on) { arrangement.setLoopEnabled (on); };
     arrangement.onLoopToggleRequested = [this] (bool on) { transport.setLoopEnabled (on); };
-    transport.onBrowserToggled = [this] (bool visible) { setBrowserVisible (visible); };
-    transport.onFileBrowserToggled = [this] (bool visible) { setAudioBrowserVisible (visible); };
-    transport.onFavoritesToggled = [this] (bool visible) { setFavoritesVisible (visible); };
+    transport.onBrowserToggled = [this] (bool visible)
+    {
+        if (visible || ! browserFocusMode) selectBrowserFocusTab (2);
+        else if (browserFocusTab >= 2) setBrowserFocusMode (false);
+    };
+    transport.onFileBrowserToggled = [this] (bool visible)
+    {
+        if (visible || ! browserFocusMode) selectBrowserFocusTab (0);
+        else if (browserFocusTab == 0) setBrowserFocusMode (false);
+    };
+    transport.onFavoritesToggled = [this] (bool visible)
+    {
+        if (visible || ! browserFocusMode) selectBrowserFocusTab (1);
+        else if (browserFocusTab == 1) setBrowserFocusMode (false);
+    };
     transport.onPianoRollToggled = [this] (bool visible) { setPianoRollVisible (visible); };
     transport.onComputerMidiKeyboardToggled = [this] (bool enabled)
     {
@@ -3772,77 +3844,75 @@ void MainComponent::resized()
             transport.computerMidiIndicatorBounds().translated (transport.getX(), transport.getY()));
 
     auto workspace = area.reduced (8);
-    auto fullLowerWorkspace = workspace;
-    monitorPanelWidth = std::clamp (workspace.getWidth() / 5, 220, 280);
-    auto monitorArea = rightMonitorPanelVisible
-        ? workspace.removeFromRight (monitorPanelWidth)
-        : juce::Rectangle<int>();
-    if (rightMonitorPanelVisible)
-        workspace.removeFromRight (8);
 
-    int masterHeight = 0;
-    if (auto* masterControl = arrangement.masterControlComponent())
+    auto browserFocusDock = juce::Rectangle<int>();
+    if (browserFocusMode)
     {
-        masterControl->setVisible (rightMonitorPanelVisible);
-        masterHeight = rightMonitorPanelVisible
-            ? (project.masterTrack != nullptr && project.masterTrack->collapsed ? 30 : 184)
-            : 0;
-        masterControl->setBounds (rightMonitorPanelVisible
-            ? monitorArea.removeFromTop (masterHeight) : juce::Rectangle<int>());
-    }
-    if (rightMonitorPanelVisible)
-        monitorArea.removeFromTop (8);
-    const int locatorHeight = std::min (locatorAutomationPanel->preferredHeight(),
-                                        monitorArea.getHeight());
-    locatorAutomationPanel->setVisible (rightMonitorPanelVisible);
-    locatorAutomationPanel->setBounds (rightMonitorPanelVisible
-        ? monitorArea.removeFromTop (std::min (locatorHeight, monitorArea.getHeight()))
-        : juce::Rectangle<int>());
-    rightMonitorPanelToggle.setBounds (
-        workspace.getRight() - 30,
-        arrangement.getY() + ArrangementView::overviewHeight + 4,
-        26, 26);
+        const int maxDockWidth = std::max (260, std::min (380, workspace.getWidth() - 500));
+        browserWidth = std::clamp (browserWidth, 260, maxDockWidth);
+        browserFocusDock = workspace.removeFromLeft (browserWidth);
+        browserSplitterRect = workspace.removeFromLeft (8);
 
-    rightTop = workspace.getY();
-    rightHeight = std::max (1, workspace.getHeight());
-    const bool browserVisible = browser.isVisible() || audioBrowser.isVisible();
-    const bool needsLowerPane = pianoRollVisible || browserVisible;
-    const int lowerPaneMinimum = pianoRollVisible ? 230 : 190;
-    const int maxArrangementHeight = needsLowerPane
-        ? std::max (130, workspace.getHeight() - lowerPaneMinimum - 8)
-        : workspace.getHeight();
-    const int preferredArrangementHeight = needsLowerPane
-        ? (arrangementHeight >= 0
-            ? std::clamp (arrangementHeight, 130, maxArrangementHeight)
-            : std::clamp (static_cast<int> (workspace.getHeight() * arrangementRatio),
-                          130, maxArrangementHeight))
-        : workspace.getHeight();
-    const int rightStackHeight = rightMonitorPanelVisible
-        ? masterHeight + 8 + locatorHeight : 130;
-    minimumArrangementHeight = std::min (rightStackHeight, maxArrangementHeight);
-    const int arrH = needsLowerPane
-        ? std::max (preferredArrangementHeight,
-                    std::min (rightStackHeight, maxArrangementHeight))
-        : preferredArrangementHeight;
-    arrangement.setBounds (workspace.removeFromTop (arrH));
-    const int lowerTop = needsLowerPane ? workspace.getY() + 8
-                                        : workspace.getBottom();
-    splitterRect = needsLowerPane
-        ? juce::Rectangle<int> (fullLowerWorkspace.getX(), lowerTop - 8,
-                                fullLowerWorkspace.getWidth(), 8)
-        : juce::Rectangle<int>();
+        auto header = browserFocusDock.removeFromTop (36);
+        header.reduce (0, 2);
+        focusAudioTab.setButtonText ("Audio");
+        focusAudioTab.setBounds (header.removeFromLeft (52));
+        header.removeFromLeft (2);
+        focusFavoritesTab.setButtonText ("Fav.");
+        focusFavoritesTab.setBounds (header.removeFromLeft (48));
+        header.removeFromLeft (2);
+        focusPluginsTab.setButtonText ("VST");
+        focusPluginsTab.setBounds (header.removeFromLeft (46));
+        header.removeFromLeft (2);
+        focusNativeTab.setButtonText ("Native");
+        focusNativeTab.setBounds (header.removeFromLeft (62));
+        focusRestoreButton.setBounds (header.removeFromRight (24));
+        focusRestoreButton.setButtonText ("X");
 
-    auto lower = fullLowerWorkspace.withTop (lowerTop);
-    if (browserVisible)
-    {
-        const int maxBrowserWidth = std::max (180, std::min (430, lower.getWidth() - 420));
-        const int visibleBrowserWidth = std::clamp (browserWidth, 180, maxBrowserWidth);
-        auto browserBounds = lower.removeFromLeft (visibleBrowserWidth);
-        browser.setBounds (browser.isVisible() ? browserBounds : juce::Rectangle<int>());
-        audioBrowser.setBounds (audioBrowser.isVisible() ? browserBounds : juce::Rectangle<int>());
-        browserSplitterRect = lower.removeFromLeft (8);
+        browser.setBounds (browser.isVisible() ? browserFocusDock : juce::Rectangle<int>());
+        audioBrowser.setBounds (audioBrowser.isVisible() ? browserFocusDock : juce::Rectangle<int>());
+        for (auto* button : { &focusAudioTab, &focusFavoritesTab, &focusPluginsTab,
+                              &focusNativeTab, &focusRestoreButton })
+            button->setVisible (true);
     }
     else
+    {
+        focusRestoreButton.setButtonText ("Restore layout");
+        for (auto* button : { &focusAudioTab, &focusFavoritesTab, &focusPluginsTab,
+                              &focusNativeTab, &focusRestoreButton })
+            button->setVisible (false);
+    }
+
+    rightTop = workspace.getY();
+    const bool needsLowerPane = pianoRollVisible;
+    const int lowerPaneMinimum = needsLowerPane ? 230 : 0;
+    const int minimumArrangementContent = locatorAutomationPanel->preferredHeight()
+        + 4 + ArrangementView::overviewHeight + ArrangementView::rulerHeight
+        + 2 * ArrangementView::trackHeight + ArrangementView::masterArrangementHeight;
+    const int maxArrangementHeight = needsLowerPane
+        ? std::max (minimumArrangementContent, workspace.getHeight() - lowerPaneMinimum - 8)
+        : workspace.getHeight();
+    rightHeight = std::max (1, workspace.getHeight());
+    const int preferredArrangementHeight = pianoRollMaximized ? 0
+        : ! needsLowerPane ? maxArrangementHeight
+        : arrangementHeight >= 0
+            ? std::clamp (arrangementHeight, 0, maxArrangementHeight)
+            : std::clamp (static_cast<int> (rightHeight * arrangementRatio),
+                          std::min (minimumArrangementContent, maxArrangementHeight),
+                          maxArrangementHeight);
+    arrangement.setBounds (workspace.removeFromTop (preferredArrangementHeight));
+    locatorAutomationPanel->setVisible (true);
+    locatorAutomationPanel->setBounds (0, 0, arrangement.getWidth(),
+                                       std::min (locatorAutomationPanel->preferredHeight(),
+                                                 arrangement.getHeight()));
+    const int lowerTop = needsLowerPane ? workspace.getY() + 8 : workspace.getBottom();
+    splitterRect = needsLowerPane
+        ? juce::Rectangle<int> (workspace.getX(), lowerTop - 8,
+                                workspace.getWidth(), 8)
+        : juce::Rectangle<int>();
+
+    auto lower = workspace.withTop (lowerTop);
+    if (! browserFocusMode)
     {
         browser.setBounds ({});
         audioBrowser.setBounds ({});
@@ -3914,6 +3984,8 @@ void MainComponent::mouseDown (const juce::MouseEvent& e)
 {
     draggingBrowserSplitter = browserSplitterRect.expanded (4, 0).contains (e.getPosition());
     draggingSplitter = splitterRect.expanded (0, 4).contains (e.getPosition());
+    if (draggingSplitter)
+        splitterDragOffset = e.y - splitterRect.getY();
     grabKeyboardFocus();
 }
 
@@ -3921,18 +3993,29 @@ void MainComponent::mouseDrag (const juce::MouseEvent& e)
 {
     if (draggingBrowserSplitter)
     {
-        const int maxBrowserWidth = std::max (180, std::min (430, getWidth() - 436));
-        browserWidth = std::clamp (e.x - 8, 180, maxBrowserWidth);
+        const int minBrowserWidth = browserFocusMode ? 260 : 180;
+        const int maxBrowserWidth = browserFocusMode
+            ? std::max (minBrowserWidth, std::min (380, getWidth() - 500))
+            : std::max (180, std::min (430, getWidth() - 436));
+        browserWidth = std::clamp (e.x - 8, minBrowserWidth, maxBrowserWidth);
         resized();
         repaint();
     }
     else if (draggingSplitter)
     {
-        arrangementHeight = std::clamp (e.y - rightTop,
-                                        minimumArrangementHeight,
-                                        std::max (minimumArrangementHeight + 1,
-                                                  rightHeight - 230));
-        arrangementRatio = std::clamp (static_cast<double> (arrangementHeight) / rightHeight, 0.15, 0.75);
+        const int draggedHeight = e.y - rightTop - splitterDragOffset;
+        if (draggedHeight <= 0)
+        {
+            pianoRollMaximized = true;
+        }
+        else
+        {
+            pianoRollMaximized = false;
+            arrangementHeight = std::clamp (draggedHeight, 0,
+                                            std::max (0, rightHeight - 230));
+            arrangementRatio = std::clamp (
+                static_cast<double> (arrangementHeight) / rightHeight, 0.0, 0.75);
+        }
         resized();
         repaint();
     }
@@ -4007,52 +4090,96 @@ void MainComponent::showMixer()
 
 void MainComponent::setBrowserVisible (bool visible)
 {
-    if (visible && audioBrowser.isVisible())
-    {
-        audioBrowser.setVisible (false);
-        audioBrowser.setFavoritesMode (false);
-        transport.setFileBrowserVisible (false);
-        transport.setFavoritesVisible (false);
-    }
-    browser.setVisible (visible);
-    transport.setBrowserVisible (visible);
-    resized();
+    if (visible)
+        selectBrowserFocusTab (2);
+    else if (browserFocusMode && browserFocusTab >= 2)
+        setBrowserFocusMode (false);
 }
 
 void MainComponent::setAudioBrowserVisible (bool visible)
 {
-    if (! visible)
-        audioBrowser.stopPreview();
-    if (visible && browser.isVisible())
-    {
-        browser.setVisible (false);
-        transport.setBrowserVisible (false);
-    }
     if (visible)
-        audioBrowser.setFavoritesMode (false);
-    audioBrowser.setVisible (visible);
-    transport.setFileBrowserVisible (visible);
-    transport.setFavoritesVisible (false);
-    resized();
+        selectBrowserFocusTab (0);
+    else if (browserFocusMode && browserFocusTab == 0)
+        setBrowserFocusMode (false);
 }
 
 void MainComponent::setFavoritesVisible (bool visible)
 {
-    if (visible && browser.isVisible())
+    if (visible)
+        selectBrowserFocusTab (1);
+    else if (browserFocusMode && browserFocusTab == 1)
+        setBrowserFocusMode (false);
+}
+
+void MainComponent::setBrowserFocusMode (bool visible)
+{
+    if (visible)
     {
-        browser.setVisible (false);
-        transport.setBrowserVisible (false);
+        selectBrowserFocusTab (browserFocusMode ? browserFocusTab : 2);
+        return;
     }
-    audioBrowser.setFavoritesMode (visible);
-    audioBrowser.setVisible (visible);
+
+    if (! browserFocusMode)
+        return;
+
+    browserFocusMode = false;
+    browser.setVisible (false);
+    audioBrowser.setVisible (false);
+    audioBrowser.stopPreview();
+    transport.setBrowserVisible (false);
     transport.setFileBrowserVisible (false);
-    transport.setFavoritesVisible (visible);
+    transport.setFavoritesVisible (false);
     resized();
+}
+
+void MainComponent::selectBrowserFocusTab (int tab)
+{
+    if (! browserFocusMode)
+    {
+        browserFocusMode = true;
+    }
+
+    browserFocusTab = std::clamp (tab, 0, 3);
+    const bool showPlugins = browserFocusTab == 2 || browserFocusTab == 3;
+    const bool showAudio = browserFocusTab < 2;
+    browser.setVisible (showPlugins);
+    browser.showNativeTools (browserFocusTab == 3);
+    audioBrowser.setVisible (showAudio);
+    if (showAudio)
+        audioBrowser.setFavoritesMode (browserFocusTab == 1);
+
+    focusAudioTab.setToggleState (browserFocusTab == 0, juce::dontSendNotification);
+    focusFavoritesTab.setToggleState (browserFocusTab == 1, juce::dontSendNotification);
+    focusPluginsTab.setToggleState (browserFocusTab == 2, juce::dontSendNotification);
+    focusNativeTab.setToggleState (browserFocusTab == 3, juce::dontSendNotification);
+    transport.setBrowserVisible (showPlugins);
+    transport.setFileBrowserVisible (browserFocusTab == 0);
+    transport.setFavoritesVisible (browserFocusTab == 1);
+    resized();
+}
+
+void MainComponent::toggleBrowserFocusMode()
+{
+    if (browserFocusMode)
+    {
+        setBrowserFocusMode (false);
+        return;
+    }
+
+    const int tab = browser.isVisible()
+        ? (browser.isShowingNativeTools() ? 3 : 2)
+        : audioBrowser.isVisible()
+            ? (audioBrowser.isFavoritesMode() ? 1 : 0)
+            : 2;
+    selectBrowserFocusTab (tab);
 }
 
 void MainComponent::setPianoRollVisible (bool visible)
 {
     pianoRollVisible = visible;
+    if (! visible)
+        pianoRollMaximized = false;
     transport.setPianoRollVisible (visible);
     resized();
 }
@@ -4986,6 +5113,14 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
     if (handleFollowKeyPress (key))
         return true;
 
+    if (key.getKeyCode() == juce::KeyPress::tabKey
+        && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isCommandDown()
+        && ! key.getModifiers().isAltDown() && ! key.getModifiers().isShiftDown())
+    {
+        toggleBrowserFocusMode();
+        return true;
+    }
+
     const auto modifiers = key.getModifiers();
     const bool ctrl = modifiers.isCtrlDown() || modifiers.isCommandDown();
     const auto keyCode = juce::CharacterFunctions::toUpperCase (
@@ -5023,6 +5158,14 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
         return true;
     if (handleFollowKeyPress (k))
         return true;
+
+    if (k.getKeyCode() == juce::KeyPress::tabKey && ! isTextEditorFocused()
+        && ! k.getModifiers().isCtrlDown() && ! k.getModifiers().isCommandDown()
+        && ! k.getModifiers().isAltDown() && ! k.getModifiers().isShiftDown())
+    {
+        toggleBrowserFocusMode();
+        return true;
+    }
 
 #if JUCE_DEBUG
     if (k.getKeyCode() == juce::KeyPress::F10Key
@@ -5127,7 +5270,10 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     if (k.getModifiers().isCtrlDown()
         && juce::CharacterFunctions::toLowerCase (k.getKeyCode()) == 'b')
     {
-        setBrowserVisible (! browser.isVisible());
+        if (browserFocusMode)
+            setBrowserFocusMode (false);
+        else
+            selectBrowserFocusTab (2);
         return true;
     }
     if (k.getModifiers().isCtrlDown()

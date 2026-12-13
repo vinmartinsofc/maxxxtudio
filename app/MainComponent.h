@@ -96,6 +96,9 @@ private:
     void setBrowserVisible (bool);
     void setAudioBrowserVisible (bool);
     void setFavoritesVisible (bool);
+    void setBrowserFocusMode (bool);
+    void selectBrowserFocusTab (int);
+    void toggleBrowserFocusMode();
     void setPianoRollVisible (bool);
     void loadAudioFile (const juce::File&, int trackId, double startBeat);
     void consolidateAudioRange (double startBeat, double endBeat, int firstTrack, int lastTrack);
@@ -212,6 +215,9 @@ private:
 
     // Clip panel.
     juce::TextButton clipTab { "Clip" }, deviceTab { "Devices" }, mixerTab { "Mixer" };
+    juce::TextButton focusAudioTab { "Audio Files" }, focusFavoritesTab { "Favorites" },
+                     focusPluginsTab { "Plugins" }, focusNativeTab { "MaXXXtudio" },
+                     focusRestoreButton { "Restore layout" };
     juce::Label scaleCaption { {}, "Scale" }, lengthCaption { {}, "Size" }, gridCaption { {}, "Grid" };
     juce::ComboBox rootBox, modeBox, lengthBox;
     juce::TextButton scaleButton { "Scale" }, highlightButton { "Highlight (K)" }, foldButton { "Fold" }, foldScaleButton { "Scale Fold" },
@@ -304,7 +310,9 @@ private:
     bool boostWaveforms = false;
     bool audioClipEditorOpen = false;
     bool pianoRollVisible = true;
-    bool rightMonitorPanelVisible = true;
+    bool pianoRollMaximized = false;
+    bool browserFocusMode = false;
+    int browserFocusTab = 0;
     bool suppressSongStartOnce = false;
     bool pendingArrangementSeek = false;
     bool transportPaused = false;
@@ -316,7 +324,7 @@ private:
     double displayedBpm = 120.0;
     juce::Rectangle<int> splitterRect;
     int rightTop = 0, rightHeight = 1;
-    int minimumArrangementHeight = 130;
+    int splitterDragOffset = 0;
     bool draggingSplitter = false, draggingBrowserSplitter = false;
     bool hoveringSplitter = false, hoveringBrowserSplitter = false;
     std::uint64_t lastLo = 0, lastHi = 0;
@@ -328,10 +336,8 @@ private:
     bool computerMidiModeKeyDown = false, computerMidiKeyboardEnabled = false;
     bool remoteTransportSpaceKeyDown = false;
     int computerMidiOctaveOffset = 0, computerMidiVelocity = 100;
-    int browserWidth = 350;
-    int monitorPanelWidth = 260;
+    int browserWidth = 300;
     juce::Rectangle<int> browserSplitterRect;
-    IconActionButton rightMonitorPanelToggle { icons::IconId::ChevronRight, "Hide right panel" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

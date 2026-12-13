@@ -1076,11 +1076,15 @@ void PianoRollOverview::paint (juce::Graphics& g)
             g.fillRect (x, y, width, height);
         }
 
-        const auto visible = visibleRangeBounds();
-        g.setColour (theme::accent().withAlpha (hovered ? 0.26f : 0.16f));
-        g.fillRect (visible);
-        g.setColour (hovered ? theme::accent() : theme::border());
-        g.drawRect (visible, 1.0f);
+        const auto visible = visibleRangeBounds().getSmallestIntegerContainer()
+                                                   .getIntersection (getLocalBounds());
+        if (! visible.isEmpty())
+        {
+            g.setColour (theme::accent().withAlpha (hovered ? 0.16f : 0.10f));
+            g.fillRect (visible);
+            g.setColour (hovered ? theme::accent() : theme::border());
+            g.drawRect (visible, 1);
+        }
     }
 
 }

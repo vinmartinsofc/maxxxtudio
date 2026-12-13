@@ -36,6 +36,13 @@ inline juce::Colour waveformClipHeaderTextColour (juce::Colour background) noexc
         ? juce::Colour (0xff0e1116) : theme::text();
 }
 
+inline juce::Colour waveformColourForBackground (juce::Colour colour,
+                                                  juce::Colour background) noexcept
+{
+    return waveformRelativeLuminance (background) >= 0.30f
+        ? colour.darker (0.42f) : colour;
+}
+
 inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
                                  const std::vector<WaveformPeakRms>& waveform,
                                  juce::Colour colour, bool boosted,
@@ -48,6 +55,8 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
     const auto plot = area.reduced (0.0f, std::min (3.0f, area.getHeight() * 0.2f));
     const auto centre = plot.getCentreY();
     const auto halfHeight = std::max (1.0f, plot.getHeight() * 0.5f);
+    const bool lightBackground = waveformRelativeLuminance (theme::workAlternate()) >= 0.30f;
+    const auto displayColour = waveformColourForBackground (colour, theme::workAlternate());
     const int columns = std::max (1, static_cast<int> (std::ceil (plot.getWidth())));
     std::vector<juce::Point<float>> peakTop, peakBottom, rmsTop, rmsBottom;
     peakTop.reserve (static_cast<std::size_t> (columns));
@@ -128,11 +137,13 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
     const auto peakEnvelope = makeEnvelope (peakTop, peakBottom);
     const auto rmsEnvelope = makeEnvelope (rmsTop, rmsBottom);
 
-    g.setColour (colour.withAlpha (0.12f));
+    g.setColour (displayColour.withAlpha (0.12f));
     g.drawHorizontalLine (juce::roundToInt (centre), plot.getX(), plot.getRight());
-    g.setColour (colour.withAlpha (0.26f));
+    g.setColour (displayColour.withAlpha (lightBackground ? 0.38f : 0.26f));
     g.fillPath (peakEnvelope);
-    g.setColour (colour.brighter (0.45f).withAlpha (0.86f));
+    g.setColour ((lightBackground ? displayColour.brighter (0.08f)
+                                  : colour.brighter (0.45f))
+                     .withAlpha (0.86f));
     g.fillPath (rmsEnvelope);
 
     juce::Path peakContour;
@@ -145,7 +156,9 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
         for (std::size_t index = 1; index < peakBottom.size(); ++index)
             peakContour.lineTo (peakBottom[index]);
     }
-    g.setColour (colour.brighter (0.58f).withAlpha (0.42f));
+    g.setColour ((lightBackground ? displayColour.darker (0.08f)
+                                  : colour.brighter (0.58f))
+                     .withAlpha (lightBackground ? 0.72f : 0.42f));
     g.strokePath (peakContour, juce::PathStrokeType (0.7f));
     g.setColour (juce::Colour (0xffff3b30));
     g.fillRectList (clipCaps);

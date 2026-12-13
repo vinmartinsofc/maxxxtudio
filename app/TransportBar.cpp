@@ -210,9 +210,9 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     loopButton.setToggleState (graph.isLoop(), juce::dontSendNotification);
     loopButton.onClick = [this] { setLoopEnabled (loopButton.getToggleState()); };
 
-    browserButton.setTooltip ("VSTs and instruments: show or hide the plugin browser (Ctrl+B)");
+    browserButton.setTooltip ("Open the vertical plugin browser (Ctrl+B)");
     browserButton.setClickingTogglesState (true);
-    browserButton.setToggleState (true, juce::dontSendNotification);
+    browserButton.setToggleState (false, juce::dontSendNotification);
     browserButton.onClick = [this]
     {
         if (onBrowserToggled)

@@ -36,6 +36,8 @@ public:
     void setStatus (const juce::String& text) { status.setText (text, juce::dontSendNotification); }
     void refresh();
     void grabFocus();
+    void showNativeTools (bool shouldShow) { setMaXXXtudioTab (shouldShow); }
+    bool isShowingNativeTools() const noexcept { return showingMaXXXtudioTools; }
 
     void paint (juce::Graphics&) override;
     void resized() override;

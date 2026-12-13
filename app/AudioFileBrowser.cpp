@@ -799,7 +799,8 @@ void AudioFileBrowser::resized()
     previewGainLabel.setBounds (volume.removeFromLeft (48));
     previewGain.setBounds (volume);
     area.removeFromTop (4);
-    previewWaveformBounds = area.removeFromTop (44);
+    auto previewArea = area.removeFromTop (44);
+    previewWaveformBounds = previewArea.withWidth (std::min (360, previewArea.getWidth()));
     area.removeFromTop (4);
     tree.setBounds (area.removeFromTop (std::max (0, area.getHeight() - 30)));
     status.setBounds (area);

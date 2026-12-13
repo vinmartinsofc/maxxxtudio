@@ -1123,8 +1123,10 @@ public:
 
     void updateSize()
     {
-        setSize (std::max (1, static_cast<int> (project.totalBeats * owner.pixelsPerBeat)),
-                 std::max (owner.rowTop (static_cast<int> (project.tracks.size())),
+        setSize (std::max ({ 1, static_cast<int> (project.totalBeats * owner.pixelsPerBeat),
+                             owner.viewport.getMaximumVisibleWidth() }),
+                 std::max (owner.rowTop (static_cast<int> (project.tracks.size()))
+                               + owner.masterRowHeight(),
                            owner.viewport.getMaximumVisibleHeight()));
     }
 
@@ -7833,6 +7835,7 @@ public:
         addAndMakeVisible (name);
         addAndMakeVisible (foldButton);
         addAndMakeVisible (volume);
+        addAndMakeVisible (masterVolumeDbLabel);
         addAndMakeVisible (peakDbLabel);
         addAndMakeVisible (panLabel);
         addAndMakeVisible (pan);
@@ -7869,9 +7872,15 @@ public:
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.onClick = [this]
         {
-            owner.toggleTrackCollapsed (0);
-            if (auto* parent = getParentComponent())
-                parent->resized();
+            if (project.masterTrack == nullptr)
+                return;
+            project.beginEdit();
+            project.masterTrack->collapsed = ! project.masterTrack->collapsed;
+            project.endEdit();
+            updateFoldButton();
+            owner.updateSizes();
+            owner.repaint();
+            project.sendChangeMessage();
         };
         updateFoldButton();
 
@@ -8127,27 +8136,30 @@ public:
     void paint (juce::Graphics& g) override
     {
         const bool sel = project.isTrackSelected (0);
-        const auto fill = sel ? theme::panelLight().brighter (0.15f) : theme::panel();
-        theme::drawChromeSurface (g, getLocalBounds().toFloat().reduced (0.5f), 5.0f, fill);
-
-        // Master track color band.
-        g.setColour (project.masterTrack != nullptr && project.masterTrack->colour != 0
-                         ? ArrangementView::colourFor (*project.masterTrack)
-                         : theme::accent());
-        g.fillRect (0, 0, 3, getHeight());
+        const auto masterColour = project.masterTrack != nullptr && project.masterTrack->colour != 0
+            ? ArrangementView::colourFor (*project.masterTrack) : theme::accent();
+        g.setColour (sel ? theme::panelLight().interpolatedWith (masterColour, 0.08f)
+                         : theme::panel());
+        g.fillRect (getLocalBounds());
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
+        g.setColour (masterColour.withAlpha (sel ? 1.0f : 0.88f));
+        g.fillRect (0, 0, sel ? 4 : 3, getHeight());
+        g.setColour (masterColour.withAlpha (0.24f));
+        g.drawHorizontalLine (0, 3.0f, static_cast<float> (getWidth()));
 
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
         if (! collapsed)
         {
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (12.5f));
+            g.setFont (theme::fontOptions (10.5f));
             const juce::String summary = owner.deviceSummary ? owner.deviceSummary (0) : juce::String();
             g.drawText (summary.isEmpty() ? theme::ui ("No effects") : summary,
-                        14, 26, getWidth() - 122, 14, juce::Justification::centredLeft, true);
-
+                        34, 25, std::max (0, getWidth() - 124), 14,
+                        juce::Justification::centredLeft, true);
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (11.5f));
-            g.drawText (theme::ui ("Vol"), volumeLabelBounds, juce::Justification::centredLeft, true);
+            g.setFont (theme::fontOptions (10.5f));
+            g.drawText ("Vol", volumeLabelBounds, juce::Justification::centred, true);
         }
 
         if (getHeight() < 40)
@@ -8171,12 +8183,14 @@ public:
     void resized() override
     {
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
+        meter.setVisible (! collapsed && getHeight() >= ArrangementView::masterArrangementHeight);
+        meter.setBounds (12, getHeight() - 10, std::max (1, getWidth() - 22), 7);
+        foldButton.setBounds (6, 2, 24, 24);
+        name.setBounds (34, 3, 86, 20);
         if (collapsed)
         {
-            meter.setVisible (false);
-            meter.setBounds ({});
             foldButton.setBounds (6, 0, 24, 24);
-            name.setBounds (34, 2, 70, 20);
+            name.setBounds (34, 2, std::max (0, getWidth() - 58), 20);
             const int peakLabelX = std::max (0, getWidth() - 138);
             peakDbLabel.setBounds (peakLabelX, 2,
                                    std::max (0, std::min (108, getWidth() - peakLabelX)), 20);
@@ -8192,19 +8206,14 @@ public:
         panLabel.setVisible (true);
         pan.setVisible (true);
         panValue.setVisible (true);
-        meter.setVisible (getHeight() >= 40);
-        const int meterWidth = std::min (52, getWidth());
-        meter.setBounds (getWidth() - meterWidth, 14, meterWidth,
-                         std::max (1, getHeight() - 24));
-        foldButton.setBounds (6, 2, 24, 24);
-        name.setBounds (30, 4, 66, 20);
-        peakDbLabel.setBounds (90, 82, std::max (0, getWidth() - 164), 16);
-        volumeLabelBounds = { 14, 64, 28, 18 };
-        volume.setBounds (44, 56, 40, 40);
-        masterVolumeDbLabel.setBounds (90, 64, std::max (0, getWidth() - 164), 18);
-        panLabel.setBounds (14, 113, 28, 18);
-        pan.setBounds (44, 102, 40, 40);
-        panValue.setBounds (90, 113, std::max (0, getWidth() - 164), 18);
+        volumeLabelBounds = { 8, 53, 21, 17 };
+        volume.setBounds (29, 46, 28, 28);
+        masterVolumeDbLabel.setBounds (59, 53, 42, 17);
+        panLabel.setBounds (103, 53, 24, 17);
+        pan.setBounds (128, 46, 28, 28);
+        panValue.setBounds (158, 53, std::max (0, getWidth() - 166), 17);
+        peakDbLabel.setBounds (std::max (118, getWidth() - 86), 25,
+                               std::min (78, std::max (0, getWidth() - 126)), 14);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -8220,9 +8229,8 @@ public:
         project.selectTrack (0);
         owner.grabFocus();
 
-        const int meterLeft = getWidth() - 49;
         if (peakDbLabel.getBounds().contains (e.getPosition())
-            || (e.x >= meterLeft && e.x <= getWidth() - 14 && e.y >= 20))
+            || meter.getBounds().contains (e.getPosition()))
         {
             resetPeakReadout();
             if (owner.onMasterPeakReset)
@@ -8280,10 +8288,8 @@ private:
 
     ProjectModel& project;
     ArrangementView& owner;
-    StereoLevelMeter meter {
-        StereoLevelMeter::Density::Detailed, true,
-        StereoLevelMeter::Orientation::Vertical
-    };
+    StereoLevelMeter meter { StereoLevelMeter::Density::Compact, false,
+                             StereoLevelMeter::Orientation::Horizontal };
     juce::Label name, peakDbLabel, masterVolumeDbLabel, panLabel, panValue;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Master" };
     MixerKnobSlider volume;
@@ -8517,6 +8523,7 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     headerToggleButton.setColour (juce::TextButton::buttonColourId, theme::control());
     headerToggleButton.setColour (juce::TextButton::textColourOffId, theme::text());
     headerToggleButton.setTooltip ("Hide track headers");
+    headerToggleButton.setIcon (icons::IconId::ChevronRight);
     gridBox.setMouseClickGrabsKeyboardFocus (false);
     locatorPreviousButton.setMouseClickGrabsKeyboardFocus (false);
     locatorSetButton.setMouseClickGrabsKeyboardFocus (false);
@@ -8720,6 +8727,12 @@ int ArrangementView::rowHeight (int row) const
             return collapsedTrackHeight;
     }
     return trackHeight;
+}
+
+int ArrangementView::masterRowHeight() const noexcept
+{
+    return project.masterTrack != nullptr && project.masterTrack->collapsed
+        ? collapsedTrackHeight : masterArrangementHeight;
 }
 
 int ArrangementView::rowAt (int y) const
@@ -9293,6 +9306,7 @@ void ArrangementView::refresh()
     if (masterHeader == nullptr)
     {
         masterHeader = std::make_unique<MasterHeader> (project, *this);
+        headerHolder.addAndMakeVisible (*masterHeader);
     }
     else
     {
@@ -9302,9 +9316,13 @@ void ArrangementView::refresh()
     resized();
 }
 
-juce::Component* ArrangementView::masterControlComponent() noexcept
+void ArrangementView::setTopControlsHeight (int height)
 {
-    return masterHeader.get();
+    const int nextHeight = std::max (0, height);
+    if (topControlsHeight == nextHeight)
+        return;
+    topControlsHeight = nextHeight;
+    resized();
 }
 
 void ArrangementView::refreshWaveformAppearance()
@@ -9358,6 +9376,13 @@ void ArrangementView::syncPositions()
         headers[i]->setVisible (trackHeadersVisible && height > 0);
         headers[i]->setBounds (0, rowTop (static_cast<int> (i)) - vp.y,
                                trackPaneWidth(), height);
+    }
+    if (masterHeader != nullptr)
+    {
+        masterHeader->setVisible (trackHeadersVisible);
+        masterHeader->setBounds (
+            0, rowTop (static_cast<int> (project.tracks.size())) - vp.y,
+            trackPaneWidth(), masterRowHeight());
     }
 }
 
@@ -9562,12 +9587,15 @@ void ArrangementView::paint (juce::Graphics& g)
 void ArrangementView::resized()
 {
     auto area = getLocalBounds();
+    area.removeFromTop (std::min (topControlsHeight, area.getHeight()));
+    if (topControlsHeight > 0)
+        area.removeFromTop (std::min (4, area.getHeight()));
     const int paneWidth = trackPaneWidth();
     auto overviewArea = area.removeFromTop (overviewHeight);
-    overviewArea.removeFromLeft (paneWidth);
+    overviewArea.removeFromRight (paneWidth);
     overview->setBounds (overviewArea);
     auto top = area.removeFromTop (rulerHeight);
-    auto addTrackArea = top.removeFromLeft (paneWidth).reduced (4);
+    auto addTrackArea = top.removeFromRight (paneWidth).reduced (4);
     headerToggleButton.setBounds (addTrackArea.removeFromLeft (24));
     if (trackHeadersVisible)
     {
@@ -9592,11 +9620,11 @@ void ArrangementView::resized()
     rulerHolder.setBounds (top);
     updateAutomationStatus();
     auto timeArea = area.removeFromBottom (timeRulerHeight);
-    auto left = area.removeFromLeft (paneWidth);
-    timeArea.removeFromLeft (paneWidth);
+    auto right = area.removeFromRight (paneWidth);
+    timeArea.removeFromRight (paneWidth);
     viewport.setBounds (area);
-    headerHolder.setBounds (left.withHeight (viewport.getMaximumVisibleHeight()));
-    timeReadout.setBounds (left.getX(), timeArea.getY(), paneWidth, timeRulerHeight);
+    headerHolder.setBounds (right.withHeight (viewport.getMaximumVisibleHeight()));
+    timeReadout.setBounds (right.getX(), timeArea.getY(), paneWidth, timeRulerHeight);
     timeRulerHolder.setBounds (timeArea);
     updateSizes();
 }
@@ -9604,8 +9632,10 @@ void ArrangementView::resized()
 void ArrangementView::toggleTrackHeaders()
 {
     trackHeadersVisible = ! trackHeadersVisible;
+    if (masterHeader != nullptr)
+        masterHeader->setVisible (trackHeadersVisible);
     headerToggleButton.setIcon (trackHeadersVisible
-        ? icons::IconId::ChevronLeft : icons::IconId::ChevronRight);
+        ? icons::IconId::ChevronRight : icons::IconId::ChevronLeft);
     headerToggleButton.setTooltip (
         trackHeadersVisible ? "Hide track headers" : "Show track headers");
     resized();

@@ -24,6 +24,7 @@ public:
     std::function<void (float)> onPreviewGainChanged;
     std::function<bool (const juce::File&)> canDeleteFile;
     void setFavoritesMode (bool);
+    bool isFavoritesMode() const noexcept { return showingFavorites; }
     void stopPreview();
     void revealFile (const juce::File&);
     void setPreviewWaveform (const std::vector<roll::WaveformRange>&);
