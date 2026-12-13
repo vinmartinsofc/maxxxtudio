@@ -15,6 +15,9 @@ ARM64/
 Debug/
 Release/
 
+# Generated visual preview renders
+/docs/previews/*.png
+
 # CMake artifacts & FetchContent
 CMakeUserPresets.json
 CMakeLists.txt.user

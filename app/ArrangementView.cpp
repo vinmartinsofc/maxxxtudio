@@ -326,7 +326,9 @@ void drawAudioClipWaveform (juce::Graphics& graphics, const roll::AudioPlacement
                             const AudioFileData* data, double sourceDuration,
                             double bpm,
                             juce::Rectangle<float> area, juce::Colour colour,
-                            bool boosted, bool stereoSplit, float amplitudeScale)
+                            bool boosted, bool stereoSplit, float amplitudeScale,
+                            int requestedFirstColumn = -1,
+                            int requestedLastColumn = -1)
 {
     if (data == nullptr || data->samples == nullptr
         || data->samples->getNumSamples() <= 0
@@ -363,15 +365,21 @@ void drawAudioClipWaveform (juce::Graphics& graphics, const roll::AudioPlacement
                           && data->samples->getNumChannels() >= 2;
     const int laneCount = splitStereo ? 2 : 1;
     const float laneHeight = area.getHeight() / static_cast<float> (laneCount);
-    const auto visibleArea = area.getIntersection (
-        graphics.getClipBounds().toFloat());
+    const bool hasRequestedColumnRange = requestedFirstColumn >= 0
+                                      && requestedLastColumn >= requestedFirstColumn;
+    const auto visibleArea = hasRequestedColumnRange
+        ? area : area.getIntersection (graphics.getClipBounds().toFloat());
     if (visibleArea.isEmpty())
         return;
     const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth())));
-    const int firstColumn = std::clamp (static_cast<int> (
-        std::floor (visibleArea.getX() - area.getX())), 0, columns);
-    const int lastColumn = std::clamp (static_cast<int> (
-        std::ceil (visibleArea.getRight() - area.getX())), firstColumn, columns);
+    const int firstColumn = hasRequestedColumnRange
+        ? std::clamp (requestedFirstColumn, 0, columns)
+        : std::clamp (static_cast<int> (
+            std::floor (visibleArea.getX() - area.getX())), 0, columns);
+    const int lastColumn = hasRequestedColumnRange
+        ? std::clamp (requestedLastColumn, firstColumn, columns)
+        : std::clamp (static_cast<int> (
+            std::ceil (visibleArea.getRight() - area.getX())), firstColumn, columns);
     if (lastColumn <= firstColumn)
         return;
 
@@ -455,6 +463,62 @@ void drawAudioClipWaveform (juce::Graphics& graphics, const roll::AudioPlacement
             area.getX() + static_cast<float> (firstColumn),
             area.getX() + static_cast<float> (lastColumn));
     }
+}
+
+std::size_t audioClipWaveformSignature (
+    const roll::AudioPlacement& clip, const AudioFileData& data,
+    double sourceDuration, double bpm, juce::Rectangle<float> area,
+    juce::Colour colour, bool boosted, bool stereoSplit, float amplitudeScale,
+    float deviceScale)
+{
+    std::size_t signature = 0;
+    const auto combine = [&signature] (std::size_t value)
+    {
+        signature ^= value + static_cast<std::size_t> (0x9e3779b9)
+                   + (signature << 6) + (signature >> 2);
+    };
+    const auto addDouble = [&combine] (double value)
+    {
+        combine (std::hash<double> {} (value));
+    };
+    const auto addInt = [&combine] (int value)
+    {
+        combine (std::hash<int> {} (value));
+    };
+
+    combine (std::hash<const void*> {} (&data));
+    combine (std::hash<const void*> {} (data.samples.get()));
+    combine (std::hash<const void*> {} (data.waveformPyramid.get()));
+    addInt (data.waveformPyramid != nullptr ? data.waveformPyramid->getRevision() : 0);
+    combine (std::hash<std::size_t> {} (static_cast<std::size_t> (
+        std::max (0, data.samples != nullptr ? data.samples->getNumSamples() : 0))));
+    addDouble (data.sampleRate);
+    addInt (data.sourceChannelCount);
+    addDouble (sourceDuration);
+    addDouble (bpm);
+    addDouble (clip.lengthBeats);
+    addDouble (clip.durationSeconds);
+    addDouble (clip.sourceOffsetSeconds);
+    addDouble (clip.sourceLoopStartSeconds);
+    addDouble (clip.sourceLoopEndSeconds);
+    addDouble (clip.sourceBpm);
+    addDouble (clip.gainDb);
+    combine (std::hash<bool> {} (clip.warpEnabled));
+    combine (std::hash<bool> {} (clip.reverse));
+    combine (std::hash<bool> {} (boosted));
+    combine (std::hash<bool> {} (stereoSplit));
+    combine (std::hash<float> {} (amplitudeScale));
+    combine (std::hash<float> {} (area.getWidth()));
+    combine (std::hash<float> {} (area.getHeight()));
+    combine (std::hash<float> {} (deviceScale));
+    combine (std::hash<juce::uint32> {} (colour.getARGB()));
+    combine (std::hash<std::size_t> {} (clip.warpMarkers.size()));
+    for (const auto& marker : clip.warpMarkers)
+    {
+        addDouble (marker.sourceSeconds);
+        addDouble (marker.beat);
+    }
+    return signature;
 }
 
 juce::String formatTimelineTime (double seconds)
@@ -592,6 +656,18 @@ class ArrangementView::Lanes : public juce::Component, public juce::DragAndDropT
                                public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
+    struct WaveformImageCacheEntry
+    {
+        std::size_t signature = 0;
+        std::uint64_t lastUsed = 0;
+        struct Tile
+        {
+            std::uint64_t lastUsed = 0;
+            juce::Image image;
+        };
+        std::unordered_map<int, Tile> tiles;
+    };
+
     struct AudioClipRef
     {
         int clipId = 0;
@@ -702,8 +778,159 @@ public:
 
         const float amplitudeScale = static_cast<float> (
             std::pow (10.0, clip.gainDb / 20.0));
-        drawAudioClipWaveform (graphics, clip, data.get(), sourceDuration, bpm,
-                               area, colour, boostedWaveforms, true, amplitudeScale);
+        if (data == nullptr || data->samples == nullptr)
+        {
+            drawAudioClipWaveform (graphics, clip, nullptr, sourceDuration, bpm,
+                                   area, colour, boostedWaveforms, true, amplitudeScale);
+            return;
+        }
+
+        // Keep cache misses cheap while Follow scrolls into new territory.
+        // Rasterisation is synchronous, so smaller tiles reduce each UI-thread
+        // burst at high zoom without changing the cached waveform appearance.
+        constexpr int tileWidth = 128;
+        constexpr std::size_t maximumWaveformImagePixels = 12u * 1024u * 1024u;
+        const auto visibleArea = area.getIntersection (graphics.getClipBounds().toFloat());
+        if (visibleArea.isEmpty())
+            return;
+
+        const auto scale = juce::jmax (1.0f, getDesktopScaleFactor());
+        const auto signature = audioClipWaveformSignature (
+            clip, *data, sourceDuration, bpm, area, colour, boostedWaveforms,
+            true, amplitudeScale, scale);
+        auto found = waveformImageCache.find (&clip);
+        if (found == waveformImageCache.end())
+        {
+            constexpr std::size_t maximumCachedWaveformClips = 64;
+            if (waveformImageCache.size() >= maximumCachedWaveformClips)
+            {
+                const auto leastRecentlyUsed = std::min_element (
+                    waveformImageCache.begin(), waveformImageCache.end(),
+                    [] (const auto& left, const auto& right)
+                    {
+                        return left.second.lastUsed < right.second.lastUsed;
+                    });
+                if (leastRecentlyUsed != waveformImageCache.end())
+                    eraseWaveformImageCache (leastRecentlyUsed);
+            }
+            found = waveformImageCache.try_emplace (&clip).first;
+            found->second.signature = signature;
+        }
+        else if (found->second.signature != signature)
+        {
+            clearWaveformImageTiles (found->second);
+            found->second.signature = signature;
+        }
+
+        found->second.lastUsed = ++waveformImageCacheClock;
+        const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth())));
+        const int tileCount = std::max (1, (columns + tileWidth - 1) / tileWidth);
+        const auto firstVisibleColumn = std::clamp (static_cast<int> (
+            std::floor (visibleArea.getX() - area.getX())), 0, columns - 1);
+        const auto lastVisibleColumn = std::clamp (static_cast<int> (
+            std::ceil (visibleArea.getRight() - area.getX())),
+            firstVisibleColumn + 1, columns);
+        const int firstTile = firstVisibleColumn / tileWidth;
+        const int lastTile = std::min (tileCount - 1,
+            (lastVisibleColumn - 1) / tileWidth);
+        for (int tileIndex = firstTile; tileIndex <= lastTile; ++tileIndex)
+        {
+            auto tile = found->second.tiles.find (tileIndex);
+            const int tileStartColumn = tileIndex * tileWidth;
+            const int tileEndColumn = std::min (columns, tileStartColumn + tileWidth);
+            const int firstColumn = std::max (0, tileStartColumn - 1);
+            const int lastColumn = std::min (columns, tileEndColumn + 1);
+            const auto logicalTileWidth = std::min (
+                area.getWidth() - static_cast<float> (tileStartColumn),
+                static_cast<float> (tileEndColumn - tileStartColumn));
+            const int pixelWidth = juce::jmax (1, juce::roundToInt (logicalTileWidth * scale));
+            const int pixelHeight = juce::jmax (1, juce::roundToInt (area.getHeight() * scale));
+            const auto imagePixels = static_cast<std::size_t> (pixelWidth)
+                                   * static_cast<std::size_t> (pixelHeight);
+
+            if (tile == found->second.tiles.end())
+            {
+                if (imagePixels > maximumWaveformImagePixels)
+                {
+                    drawAudioClipWaveform (graphics, clip, data.get(), sourceDuration, bpm,
+                        area, colour, boostedWaveforms, true, amplitudeScale);
+                    return;
+                }
+                while (cachedWaveformImagePixels + imagePixels > maximumWaveformImagePixels
+                       && evictLeastRecentlyUsedWaveformTile())
+                {
+                }
+                if (cachedWaveformImagePixels + imagePixels > maximumWaveformImagePixels)
+                {
+                    drawAudioClipWaveform (graphics, clip, data.get(), sourceDuration, bpm,
+                        area, colour, boostedWaveforms, true, amplitudeScale);
+                    return;
+                }
+
+                juce::Image image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
+                image.clear (image.getBounds(), juce::Colours::transparentBlack);
+                juce::Graphics imageGraphics (image);
+                imageGraphics.addTransform (juce::AffineTransform (
+                    scale, 0.0f, -static_cast<float> (tileStartColumn) * scale,
+                    0.0f, scale, 0.0f));
+                drawAudioClipWaveform (imageGraphics, clip, data.get(), sourceDuration, bpm,
+                    { 0.0f, 0.0f, area.getWidth(), area.getHeight() }, colour,
+                    boostedWaveforms, true, amplitudeScale, firstColumn, lastColumn);
+                tile = found->second.tiles.emplace (tileIndex,
+                    WaveformImageCacheEntry::Tile { ++waveformImageCacheClock,
+                                                    std::move (image) }).first;
+                cachedWaveformImagePixels += imagePixels;
+            }
+
+            tile->second.lastUsed = ++waveformImageCacheClock;
+            const auto target = juce::Rectangle<float> (
+                area.getX() + static_cast<float> (firstColumn), area.getY(),
+                logicalTileWidth, area.getHeight());
+            graphics.drawImage (tile->second.image, target);
+        }
+    }
+
+    void clearWaveformImageTiles (WaveformImageCacheEntry& entry)
+    {
+        for (const auto& [tileIndex, tile] : entry.tiles)
+        {
+            juce::ignoreUnused (tileIndex);
+            cachedWaveformImagePixels -= static_cast<std::size_t> (tile.image.getWidth())
+                                       * static_cast<std::size_t> (tile.image.getHeight());
+        }
+        entry.tiles.clear();
+    }
+
+    template <typename Iterator>
+    void eraseWaveformImageCache (Iterator entry)
+    {
+        clearWaveformImageTiles (entry->second);
+        waveformImageCache.erase (entry);
+    }
+
+    bool evictLeastRecentlyUsedWaveformTile()
+    {
+        auto oldestEntry = waveformImageCache.end();
+        auto oldestTileIndex = -1;
+        auto oldestUse = std::numeric_limits<std::uint64_t>::max();
+        for (auto entry = waveformImageCache.begin(); entry != waveformImageCache.end(); ++entry)
+            for (const auto& [tileIndex, tile] : entry->second.tiles)
+                if (tile.lastUsed < oldestUse)
+                {
+                    oldestEntry = entry;
+                    oldestTileIndex = tileIndex;
+                    oldestUse = tile.lastUsed;
+                }
+
+        if (oldestEntry == waveformImageCache.end())
+            return false;
+        const auto tile = oldestEntry->second.tiles.find (oldestTileIndex);
+        if (tile == oldestEntry->second.tiles.end())
+            return false;
+        cachedWaveformImagePixels -= static_cast<std::size_t> (tile->second.image.getWidth())
+                                   * static_cast<std::size_t> (tile->second.image.getHeight());
+        oldestEntry->second.tiles.erase (tile);
+        return true;
     }
 
     void rebuildAudioClipIndices()
@@ -6087,6 +6314,10 @@ private:
     ArrangementView& owner;
     std::unordered_map<int, AudioClipIndex> audioClipIndices;
     std::vector<int> visibleAudioClipIds;
+    std::unordered_map<const roll::AudioPlacement*, WaveformImageCacheEntry>
+        waveformImageCache;
+    std::uint64_t waveformImageCacheClock = 0;
+    std::size_t cachedWaveformImagePixels = 0;
     bool boostedWaveforms = false;
     roll::AutomationEnvelope automationEditEnvelope;
     juce::String automationPointValueText;

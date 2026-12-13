@@ -45,11 +45,16 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
     if (waveform.empty() || area.getWidth() < 1.0f || area.getHeight() < 4.0f)
         return;
 
-    const auto plot = area.reduced (0.0f, 3.0f);
+    const auto plot = area.reduced (0.0f, std::min (3.0f, area.getHeight() * 0.2f));
     const auto centre = plot.getCentreY();
-    const auto halfHeight = plot.getHeight() * 0.5f;
+    const auto halfHeight = std::max (1.0f, plot.getHeight() * 0.5f);
     const int columns = std::max (1, static_cast<int> (std::ceil (plot.getWidth())));
-    juce::RectangleList<float> peakBars, rmsBars, clipCaps;
+    std::vector<juce::Point<float>> peakTop, peakBottom, rmsTop, rmsBottom;
+    peakTop.reserve (static_cast<std::size_t> (columns));
+    peakBottom.reserve (static_cast<std::size_t> (columns));
+    rmsTop.reserve (static_cast<std::size_t> (columns));
+    rmsBottom.reserve (static_cast<std::size_t> (columns));
+    juce::RectangleList<float> clipCaps;
 
     for (int column = 0; column < columns; ++column)
     {
@@ -75,21 +80,29 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
         rms = totalSamples > 0
             ? static_cast<float> (std::sqrt (squaredEnergy / totalSamples)) : 0.0f;
 
-        const auto x = plot.getX() + static_cast<float> (column) * plot.getWidth() / columns;
+        const auto x = plot.getX() + (static_cast<float> (column) + 0.5f)
+                                     * plot.getWidth() / columns;
         const auto width = plot.getWidth() / static_cast<float> (columns);
-        const float top = centre - waveformDisplayAmplitude (
+        float top = centre - waveformDisplayAmplitude (
             maximum, boosted, amplitudeScale, perceptualWaveformScale) * halfHeight;
-        const float bottom = centre - waveformDisplayAmplitude (
+        float bottom = centre - waveformDisplayAmplitude (
             minimum, boosted, amplitudeScale, perceptualWaveformScale) * halfHeight;
-        peakBars.add (juce::Rectangle<float> (
-            x, std::min (top, bottom), width,
-            std::max (1.0f, std::abs (bottom - top))));
+        if (std::max (std::abs (minimum), std::abs (maximum)) > 1.0e-4f
+            && bottom - top < 2.2f)
+        {
+            const auto midpoint = (top + bottom) * 0.5f;
+            top = midpoint - 1.1f;
+            bottom = midpoint + 1.1f;
+        }
+        peakTop.emplace_back (x, top);
+        peakBottom.emplace_back (x, bottom);
 
-        const auto rmsAmplitude = std::abs (waveformDisplayAmplitude (
+        auto rmsAmplitude = std::abs (waveformDisplayAmplitude (
             rms, boosted, amplitudeScale, perceptualWaveformScale));
-        rmsBars.add (juce::Rectangle<float> (
-            x, centre - rmsAmplitude * halfHeight, width,
-            std::max (1.0f, rmsAmplitude * halfHeight * 2.0f)));
+        if (rms > 1.0e-4f)
+            rmsAmplitude = std::max (rmsAmplitude, 0.65f / halfHeight);
+        rmsTop.emplace_back (x, centre - rmsAmplitude * halfHeight);
+        rmsBottom.emplace_back (x, centre + rmsAmplitude * halfHeight);
 
         if (maximum * amplitudeScale >= 0.999f)
             clipCaps.add (juce::Rectangle<float> (x, plot.getY(), width, 1.5f));
@@ -98,10 +111,42 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
                 x, plot.getBottom() - 1.5f, width, 1.5f));
     }
 
-    g.setColour (colour.withAlpha (0.32f));
-    g.fillRectList (peakBars);
-    g.setColour (colour.brighter (0.28f).withAlpha (0.7f));
-    g.fillRectList (rmsBars);
+    const auto makeEnvelope = [] (const std::vector<juce::Point<float>>& top,
+                                  const std::vector<juce::Point<float>>& bottom)
+    {
+        juce::Path path;
+        if (top.empty() || bottom.empty())
+            return path;
+        path.startNewSubPath (top.front());
+        for (std::size_t index = 1; index < top.size(); ++index)
+            path.lineTo (top[index]);
+        for (auto index = bottom.size(); index-- > 0;)
+            path.lineTo (bottom[index]);
+        path.closeSubPath();
+        return path;
+    };
+    const auto peakEnvelope = makeEnvelope (peakTop, peakBottom);
+    const auto rmsEnvelope = makeEnvelope (rmsTop, rmsBottom);
+
+    g.setColour (colour.withAlpha (0.12f));
+    g.drawHorizontalLine (juce::roundToInt (centre), plot.getX(), plot.getRight());
+    g.setColour (colour.withAlpha (0.26f));
+    g.fillPath (peakEnvelope);
+    g.setColour (colour.brighter (0.45f).withAlpha (0.86f));
+    g.fillPath (rmsEnvelope);
+
+    juce::Path peakContour;
+    if (! peakTop.empty())
+    {
+        peakContour.startNewSubPath (peakTop.front());
+        for (std::size_t index = 1; index < peakTop.size(); ++index)
+            peakContour.lineTo (peakTop[index]);
+        peakContour.startNewSubPath (peakBottom.front());
+        for (std::size_t index = 1; index < peakBottom.size(); ++index)
+            peakContour.lineTo (peakBottom[index]);
+    }
+    g.setColour (colour.brighter (0.58f).withAlpha (0.42f));
+    g.strokePath (peakContour, juce::PathStrokeType (0.7f));
     g.setColour (juce::Colour (0xffff3b30));
     g.fillRectList (clipCaps);
 }
@@ -192,7 +237,9 @@ inline void drawWaveformEnvelope (juce::Graphics& g, juce::Rectangle<float> area
 
     const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth())));
     const auto center = area.getCentreY();
-    juce::RectangleList<float> bars;
+    std::vector<juce::Point<float>> topPoints, bottomPoints;
+    topPoints.reserve (static_cast<std::size_t> (columns));
+    bottomPoints.reserve (static_cast<std::size_t> (columns));
 
     const auto displayAmplitude = [] (float value)
     {
@@ -214,18 +261,42 @@ inline void drawWaveformEnvelope (juce::Graphics& g, juce::Rectangle<float> area
             maximum = std::max (maximum, waveform[bin].maximum);
         }
 
-        const float x = area.getX() + static_cast<float> (column)
-                      * area.getWidth() / static_cast<float> (columns);
-        const float width = area.getWidth() / static_cast<float> (columns);
-        const float top = center - displayAmplitude (maximum) * halfHeight;
-        const float bottom = center - displayAmplitude (minimum) * halfHeight;
-        bars.add (juce::Rectangle<float> (
-            x, std::min (top, bottom), width,
-            std::max (1.0f, std::abs (bottom - top))));
+        const float x = area.getX() + (static_cast<float> (column) + 0.5f)
+                                     * area.getWidth() / static_cast<float> (columns);
+        float top = center - displayAmplitude (maximum) * halfHeight;
+        float bottom = center - displayAmplitude (minimum) * halfHeight;
+        if (std::max (std::abs (minimum), std::abs (maximum)) > 1.0e-4f
+            && bottom - top < 2.0f)
+        {
+            const auto midpoint = (top + bottom) * 0.5f;
+            top = midpoint - 1.0f;
+            bottom = midpoint + 1.0f;
+        }
+        topPoints.emplace_back (x, top);
+        bottomPoints.emplace_back (x, bottom);
     }
 
-    g.setColour (colour.withAlpha (0.18f));
-    g.fillRectList (bars);
+    juce::Path envelope, contour;
+    envelope.startNewSubPath (topPoints.front());
+    contour.startNewSubPath (topPoints.front());
+    for (std::size_t index = 1; index < topPoints.size(); ++index)
+    {
+        envelope.lineTo (topPoints[index]);
+        contour.lineTo (topPoints[index]);
+    }
+    for (auto index = bottomPoints.size(); index-- > 0;)
+        envelope.lineTo (bottomPoints[index]);
+    envelope.closeSubPath();
+    contour.startNewSubPath (bottomPoints.front());
+    for (std::size_t index = 1; index < bottomPoints.size(); ++index)
+        contour.lineTo (bottomPoints[index]);
+
+    g.setColour (colour.withAlpha (0.12f));
+    g.drawHorizontalLine (juce::roundToInt (center), area.getX(), area.getRight());
+    g.setColour (colour.withAlpha (0.32f));
+    g.fillPath (envelope);
+    g.setColour (colour.brighter (0.5f).withAlpha (0.9f));
+    g.strokePath (contour, juce::PathStrokeType (0.9f));
 }
 
 inline void drawStandardWaveform (juce::Graphics& g, juce::Rectangle<float> area,
@@ -239,6 +310,9 @@ inline void drawStandardWaveform (juce::Graphics& g, juce::Rectangle<float> area
     const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth())));
     const float centre = area.getCentreY();
     const float playedWidth = std::clamp (playedProportion, 0.0f, 1.0f) * area.getWidth();
+    std::vector<juce::Point<float>> topPoints, bottomPoints;
+    topPoints.reserve (static_cast<std::size_t> (columns));
+    bottomPoints.reserve (static_cast<std::size_t> (columns));
     const auto displayAmplitude = [] (float value)
     {
         const auto clamped = std::clamp (value, -1.0f, 1.0f);
@@ -261,8 +335,8 @@ inline void drawStandardWaveform (juce::Graphics& g, juce::Rectangle<float> area
             maximum = std::max (maximum, waveform[bin].maximum);
         }
 
-        const float x = area.getX() + static_cast<float> (column) * area.getWidth() / columns;
-        const float width = area.getWidth() / columns + 0.25f;
+        const float x = area.getX() + (static_cast<float> (column) + 0.5f)
+                                     * area.getWidth() / columns;
         float top = centre - displayAmplitude (maximum) * halfHeight;
         float bottom = centre - displayAmplitude (minimum) * halfHeight;
         if (bottom - top < 0.75f)
@@ -270,8 +344,39 @@ inline void drawStandardWaveform (juce::Graphics& g, juce::Rectangle<float> area
             top = centre - 0.375f;
             bottom = centre + 0.375f;
         }
+        topPoints.emplace_back (x, top);
+        bottomPoints.emplace_back (x, bottom);
+    }
 
-        g.setColour (x < area.getX() + playedWidth ? playedColour : unplayedColour);
-        g.fillRect (x, top, width, bottom - top);
+    juce::Path envelope, contour;
+    envelope.startNewSubPath (topPoints.front());
+    contour.startNewSubPath (topPoints.front());
+    for (std::size_t index = 1; index < topPoints.size(); ++index)
+    {
+        envelope.lineTo (topPoints[index]);
+        contour.lineTo (topPoints[index]);
+    }
+    for (auto index = bottomPoints.size(); index-- > 0;)
+        envelope.lineTo (bottomPoints[index]);
+    envelope.closeSubPath();
+    contour.startNewSubPath (bottomPoints.front());
+    for (std::size_t index = 1; index < bottomPoints.size(); ++index)
+        contour.lineTo (bottomPoints[index]);
+
+    g.setColour (unplayedColour.withAlpha (0.28f));
+    g.fillPath (envelope);
+    g.setColour (unplayedColour.brighter (0.2f).withAlpha (0.56f));
+    g.strokePath (contour, juce::PathStrokeType (0.8f));
+
+    if (playedWidth > 0.0f)
+    {
+        g.saveState();
+        g.reduceClipRegion (juce::Rectangle<float> (
+            area.getX(), area.getY(), playedWidth, area.getHeight()).toNearestInt());
+        g.setColour (playedColour.withAlpha (0.42f));
+        g.fillPath (envelope);
+        g.setColour (playedColour.brighter (0.35f).withAlpha (0.92f));
+        g.strokePath (contour, juce::PathStrokeType (0.9f));
+        g.restoreState();
     }
 }
