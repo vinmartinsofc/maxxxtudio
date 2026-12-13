@@ -65,6 +65,13 @@ bool loadCreateFadesOnClipEdges()
         && xml->getBoolAttribute ("createFadesOnClipEdges", false);
 }
 
+bool loadBoostWaveforms()
+{
+    const auto xml = juce::XmlDocument::parse (userPreferencesFile());
+    return xml != nullptr && xml->hasTagName ("MAXXXTUDIO_PREFERENCES")
+        && xml->getBoolAttribute ("boostWaveforms", false);
+}
+
 double loadArrangementRatio()
 {
     const auto xml = juce::XmlDocument::parse (userPreferencesFile());
@@ -94,6 +101,14 @@ void saveCreateFadesOnClipEdges (bool enabled)
     xml->setAttribute ("createFadesOnClipEdges", enabled);
     if (! xml->writeTo (userPreferencesFile()))
         juce::Logger::writeToLog ("MainComponent: Could not save preferences.");
+}
+
+void saveBoostWaveforms (bool enabled)
+{
+    auto xml = loadUserPreferences();
+    xml->setAttribute ("boostWaveforms", enabled);
+    if (! xml->writeTo (userPreferencesFile()))
+        juce::Logger::writeToLog ("MainComponent: Could not save waveform display preference.");
 }
 
 void saveArrangementLayout (double ratio, int height)
@@ -1576,6 +1591,7 @@ MainComponent::MainComponent (
     };
 
     createFadesOnClipEdges = loadCreateFadesOnClipEdges();
+    boostWaveforms = loadBoostWaveforms();
     arrangementRatio = loadArrangementRatio();
     arrangementHeight = loadArrangementHeight();
     addAndMakeVisible (themeBackground);
@@ -1595,6 +1611,7 @@ MainComponent::MainComponent (
     addAndMakeVisible (audioBrowser);
     audioBrowser.setVisible (false);
     addAndMakeVisible (arrangement);
+    arrangement.setBoostedWaveforms (boostWaveforms);
     addAndMakeVisible (rightMonitorPanelToggle);
     rightMonitorPanelToggle.setMouseClickGrabsKeyboardFocus (false);
     rightMonitorPanelToggle.onClick = [this]
@@ -1613,10 +1630,11 @@ MainComponent::MainComponent (
     locatorAutomationPanel->onCollapseChanged = [this] { resized(); };
     arrangement.onAutomationModeChanged = [this] { resized(); };
     arrangement.setBpm (engine.graph().getBpm());
-    arrangement.setAudioDataProvider ([this] (const std::string& path) -> const AudioFileData*
+    arrangement.setAudioDataProvider ([this] (const std::string& path)
+        -> std::shared_ptr<const AudioFileData>
     {
         const auto asset = audioAssets.find (path);
-        return asset == audioAssets.end() ? nullptr : asset->second.get();
+        return asset == audioAssets.end() ? nullptr : asset->second;
     });
     addAndMakeVisible (editor);
     addAndMakeVisible (audioClipEditor);
@@ -4054,6 +4072,7 @@ void MainComponent::loadAudioFile (const juce::File& file, int trackId, double s
         }
 
         const auto path = file.getFullPathName().toStdString();
+        observeWaveformProgress (data);
         audioAssets[path] = data;
         const bool hasAudioClips = std::any_of (
             project.tracks.begin(), project.tracks.end(),
@@ -4332,6 +4351,7 @@ void MainComponent::consolidateAudioRange (double startBeat, double endBeat, int
             }
 
             const auto path = outputFile.getFullPathName().toStdString();
+            observeWaveformProgress (data);
             audioAssets[path] = data;
             if (replaced && project.addAudioClip (trackId, startBeat, endBeat - startBeat, path,
                                                   outputFile.getFileName().toStdString(), data->waveform,
@@ -4564,6 +4584,7 @@ void MainComponent::freezeTrack (int trackId)
             }
 
             const auto path = outputFile.getFullPathName().toStdString();
+            observeWaveformProgress (data);
             audioAssets[path] = data;
             auto frozenClip = std::make_unique<roll::AudioPlacement>();
             frozenClip->id = targetTrack->nextClipId();
@@ -5449,6 +5470,7 @@ void MainComponent::finishRecording (bool discard)
             }
 
             const auto path = audioFile.getFullPathName().toStdString();
+            observeWaveformProgress (data);
             audioAssets[path] = data;
             if (project.addAudioClip (trackId, startBeat, lengthBeats, path,
                                       audioFile.getFileName().toStdString(), data->waveform,
@@ -6040,12 +6062,13 @@ void MainComponent::showOptionsWindow()
     if (optionsWindow == nullptr)
     {
         optionsWindow = std::make_unique<OptionsWindow> (
-            engine.audioDeviceManager(), scanner, createFadesOnClipEdges,
+            engine.audioDeviceManager(), scanner, createFadesOnClipEdges, boostWaveforms,
             [this] (bool enabled)
             {
                 createFadesOnClipEdges = enabled;
                 saveCreateFadesOnClipEdges (enabled);
             },
+            [this] (bool enabled) { setBoostedWaveforms (enabled); },
             [this]
             {
                 return std::pair<float, float> {
@@ -6065,6 +6088,15 @@ void MainComponent::showOptionsWindow()
 
     optionsWindow->setVisible (true);
     optionsWindow->toFront (true);
+}
+
+void MainComponent::setBoostedWaveforms (bool enabled)
+{
+    if (boostWaveforms == enabled)
+        return;
+    boostWaveforms = enabled;
+    saveBoostWaveforms (enabled);
+    arrangement.setBoostedWaveforms (enabled);
 }
 
 void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)
@@ -6878,6 +6910,7 @@ void MainComponent::loadProjectAudio (const ProjectFileData& data)
                 return;
             }
 
+            observeWaveformProgress (data);
             audioAssets[path] = data;
             for (const auto& track : project.tracks)
             {
@@ -6909,6 +6942,23 @@ void MainComponent::loadProjectAudio (const ProjectFileData& data)
             advanceProjectLoadTask();
         }, true);
     }
+}
+
+void MainComponent::observeWaveformProgress (
+    const std::shared_ptr<const AudioFileData>& data)
+{
+    if (data == nullptr || data->waveformPyramid == nullptr)
+        return;
+
+    const juce::Component::SafePointer<MainComponent> safeThis (this);
+    data->waveformPyramid->setUpdateCallback ([safeThis]
+    {
+        juce::MessageManager::callAsync ([safeThis]
+        {
+            if (safeThis != nullptr)
+                safeThis->arrangement.refreshWaveformAppearance();
+        });
+    });
 }
 
 void MainComponent::setProjectStatus (const juce::String& message)

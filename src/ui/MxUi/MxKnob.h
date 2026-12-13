@@ -84,6 +84,7 @@ public:
     void setParameterAttachment (juce::AudioProcessorValueTreeState&,
                                  const juce::String& parameterId);
     void setValueTextOverride (std::function<juce::String()>);
+    void refreshValueDisplay();
     juce::Slider& getSlider() noexcept { return slider; }
     int getDiameter() const noexcept { return diameter; }
     int getPreferredHeight() const noexcept;

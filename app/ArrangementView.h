@@ -115,7 +115,9 @@ public:
     double snapBeat (double beat) const;
     void setAdaptiveGrid (bool enabled);
     void toggleTripletGrid();
-    void setAudioDataProvider (std::function<const AudioFileData* (const std::string&)> provider);
+    void setAudioDataProvider (
+        std::function<std::shared_ptr<const AudioFileData> (const std::string&)> provider);
+    void setBoostedWaveforms (bool enabled);
     void navigateLocator (bool forward);
     void addLocatorAtPlayhead();
     void deleteSelectedLocator();
@@ -197,7 +199,8 @@ private:
     struct ZoomSnapshot { double pixelsPerBeat = 0.0; int x = 0, y = 0; };
     std::vector<ZoomSnapshot> zoomHistory;
     bool restoringZoom = false;
-    std::function<const AudioFileData* (const std::string&)> audioDataProvider;
+    std::function<std::shared_ptr<const AudioFileData> (const std::string&)> audioDataProvider;
+    bool boostedWaveforms = false;
 
     std::unique_ptr<Lanes> lanes;
     std::unique_ptr<Ruler> ruler;

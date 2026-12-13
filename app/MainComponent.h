@@ -125,6 +125,7 @@ private:
     void confirmCreateNewProject();
     void createNewProject();
     void showOptionsWindow();
+    void setBoostedWaveforms (bool enabled);
     void showMixer();
     void chooseProjectFile (bool open, std::function<void (bool)> onSaveComplete = {});
     void chooseWavExportFile();
@@ -142,6 +143,7 @@ private:
     void restoreNextProjectPlugin();
     void loadProjectAudio (const ProjectFileData&);
     void setProjectStatus (const juce::String&);
+    void observeWaveformProgress (const std::shared_ptr<const AudioFileData>&);
     void refreshDeviceView();
     void applyMixers();
     void applyScale();
@@ -290,6 +292,7 @@ private:
     bool showingMixer = false;
     bool followArrangement = false;
     bool createFadesOnClipEdges = false;
+    bool boostWaveforms = false;
     bool audioClipEditorOpen = false;
     bool pianoRollVisible = true;
     bool rightMonitorPanelVisible = true;

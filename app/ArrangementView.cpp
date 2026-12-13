@@ -9,8 +9,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <numeric>
+#include <unordered_map>
 #include <utility>
 
 juce::Colour ArrangementView::colourFor (int trackId)
@@ -53,27 +56,405 @@ constexpr std::array<const char*, trackColours.size()> trackColourNames {
     "Blue", "Violet", "Magenta", "Red"
 };
 
-std::vector<roll::WaveformRange> makeAudioClipWaveform (
-    const roll::AudioPlacement& clip, const std::vector<roll::WaveformRange>& sourceWaveform,
-    double sourceDurationSeconds, double projectBpm, int columns)
+WaveformPeakRms mergeWaveformRanges (const WaveformPeakRms& left,
+                                     const WaveformPeakRms& right)
 {
-    if (sourceWaveform.empty() || sourceDurationSeconds <= 0.0 || columns <= 0)
-        return clip.waveform;
+    const auto sampleCount = left.sampleCount + right.sampleCount;
+    const double squaredEnergy = static_cast<double> (left.rms) * left.rms * left.sampleCount
+                               + static_cast<double> (right.rms) * right.rms * right.sampleCount;
+    return { std::min (left.minimum, right.minimum),
+             std::max (left.maximum, right.maximum),
+             sampleCount > 0
+                 ? static_cast<float> (std::sqrt (squaredEnergy / sampleCount)) : 0.0f,
+             sampleCount };
+}
 
-    std::vector<roll::WaveformRange> visible;
-    visible.reserve (static_cast<std::size_t> (columns));
-    for (int column = 0; column < columns; ++column)
+WaveformPeakRms queryRawWaveformRange (const juce::AudioBuffer<float>& samples,
+                                       int channel, std::size_t first, std::size_t last)
+{
+    const auto sampleCount = static_cast<std::size_t> (std::max (0, samples.getNumSamples()));
+    first = std::min (first, sampleCount);
+    last = std::clamp (last, first, sampleCount);
+    if (first == last && first < sampleCount)
+        ++last;
+    if (first >= last || channel < 0 || channel >= samples.getNumChannels())
+        return {};
+
+    float minimum = std::numeric_limits<float>::max();
+    float maximum = std::numeric_limits<float>::lowest();
+    double squaredEnergy = 0.0;
+    for (auto sample = first; sample < last; ++sample)
     {
-        const double beat = (static_cast<double> (column) + 0.5)
-                          / static_cast<double> (columns) * clip.lengthBeats;
-        const double sourceSeconds = roll::audioSourcePositionAtBeat (
-            clip, beat, projectBpm, sourceDurationSeconds);
-        const auto index = static_cast<std::size_t> (std::clamp (
-            sourceSeconds / sourceDurationSeconds * sourceWaveform.size(),
-            0.0, static_cast<double> (sourceWaveform.size() - 1)));
-        visible.push_back (sourceWaveform[index]);
+        const auto value = samples.getSample (channel, static_cast<int> (sample));
+        minimum = std::min (minimum, value);
+        maximum = std::max (maximum, value);
+        squaredEnergy += static_cast<double> (value) * value;
     }
-    return visible;
+    const auto count = static_cast<std::uint32_t> (last - first);
+    return { minimum, maximum,
+        static_cast<float> (std::sqrt (squaredEnergy / std::max (1u, count))), count };
+}
+
+WaveformPeakRms queryCachedWaveformRange (const WaveformCacheLevel& level, int channel,
+                                          std::size_t first, std::size_t last)
+{
+    if (channel < 0 || channel >= level.channelCount || level.blockSize <= 0)
+        return {};
+    const auto& entries = level.channels[static_cast<std::size_t> (channel)];
+    if (entries.empty())
+        return {};
+
+    const auto blockSize = static_cast<std::size_t> (level.blockSize);
+    const auto firstEntry = std::min (entries.size() - 1, first / blockSize);
+    const auto lastEntry = std::min (entries.size(), (last + blockSize - 1) / blockSize);
+    WaveformPeakRms result { std::numeric_limits<float>::max(),
+                             std::numeric_limits<float>::lowest(), 0.0f, 0 };
+    for (auto index = firstEntry; index < std::max (firstEntry + 1, lastEntry); ++index)
+        result = result.sampleCount == 0 ? entries[index]
+                                         : mergeWaveformRanges (result, entries[index]);
+    return result;
+}
+
+WaveformPeakRms queryWaveformInterval (const AudioFileData& data,
+                                       const WaveformCacheLevel* level, int channel,
+                                       double firstSeconds, double lastSeconds)
+{
+    if (data.samples == nullptr || data.sampleRate <= 0.0)
+        return {};
+
+    const double low = std::clamp (std::min (firstSeconds, lastSeconds),
+                                   0.0, data.durationSeconds);
+    const double high = std::clamp (std::max (firstSeconds, lastSeconds),
+                                    0.0, data.durationSeconds);
+    const auto sampleCount = static_cast<std::size_t> (data.samples->getNumSamples());
+    const auto first = std::min (sampleCount, static_cast<std::size_t> (
+        std::floor (low * data.sampleRate)));
+    auto last = std::min (sampleCount, static_cast<std::size_t> (
+        std::ceil (high * data.sampleRate)));
+    if (last <= first && first < sampleCount)
+        last = first + 1;
+
+    if (level != nullptr)
+        return queryCachedWaveformRange (*level, channel, first, last);
+    return queryRawWaveformRange (*data.samples, channel, first, last);
+}
+
+WaveformPeakRms queryCoarseWaveformRange (const AudioFileData& data,
+                                          double firstSeconds, double lastSeconds)
+{
+    if (data.samples == nullptr || data.waveform.empty())
+        return {};
+
+    const auto sampleCount = static_cast<std::size_t> (data.samples->getNumSamples());
+    if (sampleCount == 0)
+        return {};
+    const double low = std::clamp (std::min (firstSeconds, lastSeconds),
+                                   0.0, data.durationSeconds);
+    const double high = std::clamp (std::max (firstSeconds, lastSeconds),
+                                    0.0, data.durationSeconds);
+    const auto firstSample = std::min (sampleCount, static_cast<std::size_t> (
+        std::floor (low * data.sampleRate)));
+    auto lastSample = std::min (sampleCount, static_cast<std::size_t> (
+        std::ceil (high * data.sampleRate)));
+    if (lastSample <= firstSample && firstSample < sampleCount)
+        lastSample = firstSample + 1;
+
+    const auto binCount = data.waveform.size();
+    const auto firstBin = std::min (binCount - 1, firstSample * binCount / sampleCount);
+    auto lastBin = std::min (binCount, (lastSample * binCount + sampleCount - 1) / sampleCount);
+    if (lastBin <= firstBin)
+        lastBin = firstBin + 1;
+
+    const auto samplesPerBin = static_cast<std::uint32_t> (
+        (sampleCount + binCount - 1) / binCount);
+    WaveformPeakRms result {};
+    for (auto bin = firstBin; bin < lastBin; ++bin)
+    {
+        const auto bounds = data.waveform[bin];
+        const auto rms = bin < data.waveformRms.size()
+            ? data.waveformRms[bin]
+            : std::sqrt ((bounds.minimum * bounds.minimum
+                          + bounds.maximum * bounds.maximum) * 0.5f);
+        const WaveformPeakRms range {
+            bounds.minimum, bounds.maximum, rms, samplesPerBin
+        };
+        result = result.sampleCount == 0 ? range : mergeWaveformRanges (result, range);
+    }
+    return result;
+}
+
+struct WaveformSourceIntervals
+{
+    std::array<std::pair<double, double>, 2> values {};
+    std::size_t count = 0;
+
+    const std::pair<double, double>* begin() const noexcept { return values.data(); }
+    const std::pair<double, double>* end() const noexcept { return values.data() + count; }
+    std::size_t size() const noexcept { return count; }
+    const std::pair<double, double>& front() const noexcept { return values[0]; }
+};
+
+WaveformSourceIntervals waveformSourceIntervals (
+    const roll::AudioPlacement& clip, double firstBeat, double lastBeat,
+    double bpm, double sourceDuration)
+{
+    const auto unwrappedPositionAtBeat = [&] (double beat)
+    {
+        double position = 0.0;
+        if (clip.warpMarkers.size() >= 2)
+        {
+            const auto& markers = clip.warpMarkers;
+            if (beat < markers.front().beat)
+            {
+                const auto& first = markers[0];
+                const auto& second = markers[1];
+                position = first.sourceSeconds + (beat - first.beat)
+                    * (second.sourceSeconds - first.sourceSeconds)
+                    / (second.beat - first.beat);
+            }
+            else if (beat > markers.back().beat)
+            {
+                const auto& previous = markers[markers.size() - 2];
+                const auto& last = markers.back();
+                position = last.sourceSeconds + (beat - last.beat)
+                    * (last.sourceSeconds - previous.sourceSeconds)
+                    / (last.beat - previous.beat);
+            }
+            else
+                position = roll::audioSourceSecondsAtBeat (clip, beat);
+        }
+        else
+        {
+            const double playbackBpm = clip.warpEnabled ? clip.sourceBpm : bpm;
+            position = clip.sourceOffsetSeconds + beat * 60.0
+                     / std::max (playbackBpm, 20.0);
+        }
+
+        if (clip.reverse)
+            position = clip.sourceOffsetSeconds + clip.durationSeconds
+                     - (position - clip.sourceOffsetSeconds);
+        return position;
+    };
+
+    const double first = roll::audioSourcePositionAtBeat (
+        clip, firstBeat, bpm, sourceDuration);
+    const double last = roll::audioSourcePositionAtBeat (
+        clip, lastBeat, bpm, sourceDuration);
+    const double unwrappedFirst = unwrappedPositionAtBeat (firstBeat);
+    const double unwrappedLast = unwrappedPositionAtBeat (lastBeat);
+    double loopStart = std::max (0.0, clip.sourceLoopStartSeconds);
+    double loopEnd = clip.sourceLoopEndSeconds > loopStart
+        ? std::min (sourceDuration, clip.sourceLoopEndSeconds) : sourceDuration;
+    if (loopEnd <= loopStart)
+    {
+        loopStart = 0.0;
+        loopEnd = sourceDuration;
+    }
+    const double loopLength = loopEnd - loopStart;
+    if (loopLength <= 0.0)
+    {
+        WaveformSourceIntervals interval;
+        interval.values[0] = { first, last };
+        interval.count = 1;
+        return interval;
+    }
+
+    const double sourceSpan = std::abs (unwrappedLast - unwrappedFirst);
+    if (sourceSpan >= loopLength)
+    {
+        WaveformSourceIntervals interval;
+        interval.values[0] = { loopStart, loopEnd };
+        interval.count = 1;
+        return interval;
+    }
+
+    const double wrappedStart = first;
+
+    WaveformSourceIntervals intervals;
+    if (unwrappedLast >= unwrappedFirst)
+    {
+        const double wrappedEnd = wrappedStart + sourceSpan;
+        if (wrappedEnd <= loopEnd)
+        {
+            intervals.values[0] = { wrappedStart, wrappedEnd };
+            intervals.count = 1;
+        }
+        else
+        {
+            intervals.values[0] = { wrappedStart, loopEnd };
+            intervals.values[1] = { loopStart, loopStart + wrappedEnd - loopEnd };
+            intervals.count = 2;
+        }
+    }
+    else
+    {
+        const double wrappedEnd = wrappedStart - sourceSpan;
+        if (wrappedEnd >= loopStart)
+        {
+            intervals.values[0] = { wrappedEnd, wrappedStart };
+            intervals.count = 1;
+        }
+        else
+        {
+            intervals.values[0] = { loopStart, wrappedStart };
+            intervals.values[1] = { loopEnd - (loopStart - wrappedEnd), loopEnd };
+            intervals.count = 2;
+        }
+    }
+    return intervals;
+}
+
+const WaveformCacheLevel* waveformLevelForZoom (
+    const std::array<std::shared_ptr<const WaveformCacheLevel>,
+                     WaveformPyramid::levelCount>& levels,
+    double samplesPerPixel)
+{
+    const WaveformCacheLevel* chosen = nullptr;
+    for (int index = 0; index < WaveformPyramid::levelCount; ++index)
+    {
+        const auto* level = levels[static_cast<std::size_t> (index)].get();
+        if (level == nullptr)
+            continue;
+        if (level->blockSize <= samplesPerPixel
+            && (chosen == nullptr || level->blockSize > chosen->blockSize))
+            chosen = level;
+    }
+    return chosen;
+}
+
+void drawAudioClipWaveform (juce::Graphics& graphics, const roll::AudioPlacement& clip,
+                            const AudioFileData* data, double sourceDuration,
+                            double bpm,
+                            juce::Rectangle<float> area, juce::Colour colour,
+                            bool boosted, bool stereoSplit, float amplitudeScale)
+{
+    if (data == nullptr || data->samples == nullptr
+        || data->samples->getNumSamples() <= 0
+        || sourceDuration <= 0.0 || data->sampleRate <= 0.0
+        || area.isEmpty())
+    {
+        graphics.setColour (colour.withAlpha (0.55f));
+        graphics.drawHorizontalLine (juce::roundToInt (area.getCentreY()),
+                                     area.getX(), area.getRight());
+        return;
+    }
+
+    std::array<std::shared_ptr<const WaveformCacheLevel>,
+               WaveformPyramid::levelCount> waveformLevels;
+    bool hasWaveformLevel = false;
+    for (int index = 0; data->waveformPyramid != nullptr
+         && index < WaveformPyramid::levelCount; ++index)
+    {
+        waveformLevels[static_cast<std::size_t> (index)]
+            = data->waveformPyramid->getLevel (index);
+        hasWaveformLevel = hasWaveformLevel
+            || waveformLevels[static_cast<std::size_t> (index)] != nullptr;
+    }
+    if (! hasWaveformLevel && data->waveform.empty())
+    {
+        graphics.setColour (colour.withAlpha (0.55f));
+        graphics.drawHorizontalLine (juce::roundToInt (area.getCentreY()),
+                                     area.getX(), area.getRight());
+        return;
+    }
+
+    const bool splitStereo = stereoSplit && area.getHeight() >= 28
+                          && data->sourceChannelCount >= 2
+                          && data->samples->getNumChannels() >= 2;
+    const int laneCount = splitStereo ? 2 : 1;
+    const float laneHeight = area.getHeight() / static_cast<float> (laneCount);
+    const auto visibleArea = area.getIntersection (
+        graphics.getClipBounds().toFloat());
+    if (visibleArea.isEmpty())
+        return;
+    const int columns = std::max (1, static_cast<int> (std::ceil (area.getWidth())));
+    const int firstColumn = std::clamp (static_cast<int> (
+        std::floor (visibleArea.getX() - area.getX())), 0, columns);
+    const int lastColumn = std::clamp (static_cast<int> (
+        std::ceil (visibleArea.getRight() - area.getX())), firstColumn, columns);
+    if (lastColumn <= firstColumn)
+        return;
+
+    std::array<std::vector<WaveformPeakRms>, 2> lanes;
+    for (int lane = 0; lane < laneCount; ++lane)
+        lanes[static_cast<std::size_t> (lane)].reserve (
+            static_cast<std::size_t> (lastColumn - firstColumn));
+
+    double maximumSamplesPerPixel = 0.0;
+    for (int column = firstColumn; column < lastColumn; ++column)
+    {
+        const float columnX = area.getX() + static_cast<float> (column);
+        const float columnWidth = std::min (1.0f, area.getRight() - columnX);
+        const double beatStart = static_cast<double> (column) / area.getWidth()
+                               * clip.lengthBeats;
+        const double beatEnd = std::min (clip.lengthBeats,
+            static_cast<double> (column + columnWidth) / area.getWidth()
+                * clip.lengthBeats);
+        const auto intervals = waveformSourceIntervals (
+            clip, std::min (beatStart, clip.lengthBeats), beatEnd, bpm, sourceDuration);
+        const double samplesPerPixel = std::accumulate (
+            intervals.begin(), intervals.end(), 0.0,
+            [data, columnWidth] (double total, const auto& interval)
+            {
+                return total + std::abs (interval.second - interval.first)
+                             * data->sampleRate / std::max (0.01f, columnWidth);
+            });
+        maximumSamplesPerPixel = std::max (maximumSamplesPerPixel, samplesPerPixel);
+        const auto* level = waveformLevelForZoom (waveformLevels, samplesPerPixel);
+
+        for (int lane = 0; lane < laneCount; ++lane)
+        {
+            WaveformPeakRms combined {};
+            const int firstChannel = splitStereo ? lane : 0;
+            const int channelCount = splitStereo ? 1
+                : std::min (2, data->samples->getNumChannels());
+            for (const auto& interval : intervals)
+            {
+                for (int channel = firstChannel;
+                     channel < firstChannel + channelCount; ++channel)
+                {
+                    const auto range = ! hasWaveformLevel && samplesPerPixel > 256.0
+                        ? queryCoarseWaveformRange (
+                            *data, interval.first, interval.second)
+                        : queryWaveformInterval (
+                            *data, level, channel, interval.first, interval.second);
+                    combined = combined.sampleCount == 0
+                        ? range : mergeWaveformRanges (combined, range);
+                }
+            }
+            lanes[static_cast<std::size_t> (lane)].push_back (combined);
+        }
+    }
+
+    for (int lane = 0; lane < laneCount; ++lane)
+    {
+        auto laneArea = juce::Rectangle<float> (
+            area.getX() + static_cast<float> (firstColumn),
+            area.getY() + laneHeight * static_cast<float> (lane),
+            static_cast<float> (lastColumn - firstColumn), laneHeight);
+        drawPeakRmsWaveform (graphics, laneArea,
+            lanes[static_cast<std::size_t> (lane)], colour, boosted, amplitudeScale);
+    }
+
+    for (int lane = 0; lane < laneCount; ++lane)
+    {
+        if (maximumSamplesPerPixel > 1.0)
+        {
+            const auto laneY = area.getY() + laneHeight
+                             * (static_cast<float> (lane) + 0.5f);
+            graphics.setColour (juce::Colour (0xffaeb3bd).withAlpha (0.04f));
+            graphics.drawHorizontalLine (juce::roundToInt (laneY),
+                area.getX() + static_cast<float> (firstColumn),
+                area.getX() + static_cast<float> (lastColumn));
+        }
+    }
+    if (laneCount == 2)
+    {
+        graphics.setColour (juce::Colour (0xffaeb3bd).withAlpha (0.12f));
+        graphics.drawHorizontalLine (juce::roundToInt (laneHeight),
+            area.getX() + static_cast<float> (firstColumn),
+            area.getX() + static_cast<float> (lastColumn));
+    }
 }
 
 juce::String formatTimelineTime (double seconds)
@@ -211,6 +592,61 @@ class ArrangementView::Lanes : public juce::Component, public juce::DragAndDropT
                                public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
+    struct AudioClipRef
+    {
+        int clipId = 0;
+        double start = 0.0, end = 0.0;
+    };
+
+    struct AudioClipIndex
+    {
+        std::vector<AudioClipRef> clips;
+        std::vector<double> maxEndTree;
+        std::size_t treeBase = 1;
+
+        void buildTree()
+        {
+            treeBase = 1;
+            while (treeBase < clips.size())
+                treeBase *= 2;
+            maxEndTree.assign (treeBase * 2, -std::numeric_limits<double>::infinity());
+            for (std::size_t index = 0; index < clips.size(); ++index)
+                maxEndTree[treeBase + index] = clips[index].end;
+            for (std::size_t node = treeBase; node-- > 1;)
+                maxEndTree[node] = std::max (maxEndTree[node * 2],
+                                             maxEndTree[node * 2 + 1]);
+        }
+
+        void collectVisible (double startBeat, double endBeat,
+                             std::vector<int>& result) const
+        {
+            if (! clips.empty())
+                collectVisibleFromNode (1, 0, treeBase, startBeat, endBeat, result);
+        }
+
+    private:
+        void collectVisibleFromNode (std::size_t node, std::size_t first, std::size_t last,
+                                     double startBeat, double endBeat,
+                                     std::vector<int>& result) const
+        {
+            if (first >= clips.size() || maxEndTree[node] <= startBeat
+                || clips[first].start >= endBeat)
+                return;
+            if (last - first == 1)
+            {
+                if (clips[first].end > startBeat && clips[first].start < endBeat)
+                    result.push_back (clips[first].clipId);
+                return;
+            }
+
+            const auto middle = first + (last - first) / 2;
+            collectVisibleFromNode (node * 2, first, middle,
+                                    startBeat, endBeat, result);
+            collectVisibleFromNode (node * 2 + 1, middle, last,
+                                    startBeat, endBeat, result);
+        }
+    };
+
     enum class Mode { None, Move, Slip, Resize, ResizeLeft, TimeStretch, TimeStretchLeft,
                       AutomationEdit, FadeIn, FadeOut, FadeInCurve, FadeOutCurve,
                       RangeSelect, EmptyClickPending, ClipTimeSelectPending, ShiftPending,
@@ -242,8 +678,52 @@ public:
 
     Lanes (ProjectModel& p, ArrangementView& o) : project (p), owner (o)
     {
+        boostedWaveforms = owner.boostedWaveforms;
         setWantsKeyboardFocus (true);
+        rebuildAudioClipIndices();
         startTimerHz (30);
+    }
+
+    void setBoostedWaveforms (bool enabled)
+    {
+        if (boostedWaveforms == enabled)
+            return;
+        boostedWaveforms = enabled;
+        repaint();
+    }
+
+    void drawWaveform (juce::Graphics& graphics, const roll::AudioPlacement& clip,
+                       juce::Rectangle<float> area, juce::Colour colour,
+                       const std::shared_ptr<const AudioFileData>& data,
+                       double sourceDuration, double bpm)
+    {
+        if (area.isEmpty())
+            return;
+
+        const float amplitudeScale = static_cast<float> (
+            std::pow (10.0, clip.gainDb / 20.0));
+        drawAudioClipWaveform (graphics, clip, data.get(), sourceDuration, bpm,
+                               area, colour, boostedWaveforms, true, amplitudeScale);
+    }
+
+    void rebuildAudioClipIndices()
+    {
+        audioClipIndices.clear();
+        for (const auto& track : project.tracks)
+        {
+            if (track == nullptr || track->type != roll::TrackType::Audio)
+                continue;
+
+            AudioClipIndex index;
+            index.clips.reserve (track->audioClips.size());
+            for (const auto& clip : track->audioClips)
+                if (clip != nullptr)
+                    index.clips.push_back ({ clip->id, clip->start, clip->end() });
+            std::sort (index.clips.begin(), index.clips.end(),
+                [] (const auto& left, const auto& right) { return left.start < right.start; });
+            index.buildTree();
+            audioClipIndices.emplace (track->id, std::move (index));
+        }
     }
 
     void timerCallback() override
@@ -427,9 +907,19 @@ public:
     void setPlayhead (double beats)
     {
         const int oldX = static_cast<int> (owner.playhead * owner.pixelsPerBeat);
+        const int newX = static_cast<int> (beats * owner.pixelsPerBeat);
         owner.playhead = beats;
-        repaint (oldX - 2, 0, 5, getHeight());
-        repaint (static_cast<int> (beats * owner.pixelsPerBeat) - 2, 0, 5, getHeight());
+        if (oldX != newX)
+        {
+            if (std::abs (newX - oldX) <= 5)
+                repaint (std::min (oldX, newX) - 2, 0,
+                         std::abs (newX - oldX) + 5, getHeight());
+            else
+            {
+                repaint (oldX - 2, 0, 5, getHeight());
+                repaint (newX - 2, 0, 5, getHeight());
+            }
+        }
     }
 
     void clearSelection()
@@ -548,19 +1038,27 @@ public:
                 if (r.toNearestInt().intersects (cb))
                 {
                     const bool selected = selectedFrozenTrackId == t.id;
-                    g.setColour (theme::work().interpolatedWith (
-                        clipColour, selected ? 0.3f : 0.2f));
+                    const auto clipFill = theme::work().interpolatedWith (
+                        clipColour, selected ? 0.3f : 0.2f);
+                    g.setColour (clipFill);
                     g.fillRoundedRectangle (r, 4.0f);
                     g.setColour (selected ? theme::ThemeColors::text_primary : clipColour.withAlpha (0.72f));
                     g.drawRoundedRectangle (r, 4.0f, selected ? 1.6f : 0.8f);
                     if (r.getWidth() > 10.0f)
                     {
                         const auto waveformArea = r.reduced (3.0f, 4.0f);
-                        g.setColour (clipColour.brighter (0.25f));
-                        drawWaveformEnvelope (g, waveformArea, clip.waveform,
-                                              clipColour.brighter (0.25f),
-                                              std::min (12.0f, r.getHeight() * 0.28f));
-                        g.setColour (theme::text());
+                        const auto audioData = owner.audioDataProvider
+                            ? owner.audioDataProvider (clip.filePath) : nullptr;
+                        const double sourceDuration = audioData != nullptr
+                            && audioData->durationSeconds > 0.0
+                            ? audioData->durationSeconds
+                            : std::max (clip.sourceLoopEndSeconds,
+                                        clip.sourceOffsetSeconds + clip.durationSeconds);
+                        g.setColour (theme::workAlternate().interpolatedWith (clipColour, 0.06f));
+                        g.fillRect (waveformArea);
+                        drawWaveform (g, clip, waveformArea, clipColour.brighter (0.42f),
+                            audioData, sourceDuration, owner.bpm);
+                        g.setColour (waveformClipHeaderTextColour (clipFill));
                         g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
                         g.drawText (clip.name, r.toNearestInt().reduced (5, 1),
                                     juce::Justification::centredLeft, true);
@@ -569,8 +1067,18 @@ public:
             }
             else if (t.type == roll::TrackType::Audio)
             {
-                for (const auto& clip : t.audioClips)
+                visibleAudioClipIds.clear();
+                const auto clipIndex = audioClipIndices.find (t.id);
+                if (clipIndex != audioClipIndices.end())
+                    clipIndex->second.collectVisible (cb.getX() / ppb,
+                                                      cb.getRight() / ppb,
+                                                      visibleAudioClipIds);
+                for (const int visibleClipId : visibleAudioClipIds)
                 {
+                    const auto* clipPtr = t.findAudioClip (visibleClipId);
+                    if (clipPtr == nullptr)
+                        continue;
+                    const auto* clip = clipPtr;
                     const auto clipColour = clip->colour != 0
                         ? juce::Colour (static_cast<juce::uint32> (clip->colour)) : base;
                     const int rowTop = owner.rowTop (static_cast<int> (i));
@@ -582,12 +1090,13 @@ public:
                     if (! r.toNearestInt().intersects (cb)) continue;
 
                     const bool selected = isClipSelected (t.id, clip->id, true);
-                    g.setColour (theme::work().interpolatedWith (
-                        clipColour, selected ? 0.32f : 0.22f));
+                    const auto clipFill = theme::work().interpolatedWith (
+                        clipColour, selected ? 0.32f : 0.22f);
+                    g.setColour (clipFill);
                     g.fillRoundedRectangle (r, 4.0f);
                     if (t.collapsed)
                     {
-                        g.setColour (theme::text());
+                        g.setColour (waveformClipHeaderTextColour (clipFill));
                         g.drawText (juce::String::fromUTF8 (clip->name.c_str()), r.toNearestInt().reduced (5),
                                     juce::Justification::centredLeft, true);
                         if (! clip->enabled)
@@ -608,32 +1117,23 @@ public:
                     g.reduceClipRegion (clipShape);
                     g.setColour (clipColour.darker (0.12f));
                     g.fillRect (r.withHeight (14.0f));
-                    g.setColour (theme::text());
+                    g.setColour (waveformClipHeaderTextColour (
+                        clipColour.darker (0.12f)));
                     g.setFont (theme::fontOptions (12.5f));
                     g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (5).withHeight (14),
                                 juce::Justification::centredLeft, true);
-
                     const auto waveformArea = r.withY (r.getY() + 15.0f).withHeight (r.getHeight() - 15.0f);
-                    g.setColour (theme::workAlternate());
+                    g.setColour (theme::workAlternate().interpolatedWith (clipColour, 0.06f));
                     g.fillRect (waveformArea);
-                    const float halfHeight = std::min (14.0f, waveformArea.getHeight() * 0.3f);
-                    g.setColour (theme::textTertiary().withAlpha (0.65f));
-                    g.drawHorizontalLine (static_cast<int> (waveformArea.getCentreY()),
-                                          waveformArea.getX(), waveformArea.getRight());
-                    const auto* audioData = owner.audioDataProvider
+                    const auto audioData = owner.audioDataProvider
                         ? owner.audioDataProvider (clip->filePath) : nullptr;
-                    const auto& sourceWaveform = audioData != nullptr && ! audioData->waveform.empty()
-                        ? audioData->waveform : clip->waveform;
                     const double sourceDuration = audioData != nullptr
                         && audioData->durationSeconds > 0.0
                         ? audioData->durationSeconds
                         : std::max (clip->sourceLoopEndSeconds,
                                     clip->sourceOffsetSeconds + clip->durationSeconds);
-                    const auto visibleWaveform = makeAudioClipWaveform (
-                        *clip, sourceWaveform, sourceDuration, owner.bpm,
-                        std::max (1, juce::roundToInt (waveformArea.getWidth())));
-                    drawWaveformEnvelope (g, waveformArea, visibleWaveform,
-                                          clipColour.brighter (0.25f), halfHeight);
+                    drawWaveform (g, *clip, waveformArea, clipColour.brighter (0.42f),
+                        audioData, sourceDuration, owner.bpm);
                     if (clip->sourceOffsetSeconds > 1.0e-6)
                     {
                         g.setColour (theme::accent());
@@ -773,12 +1273,13 @@ public:
                 if (! r.toNearestInt().intersects (cb)) continue;
 
                 const bool sel = isClipSelected (t.id, p->id, false);
-                g.setColour (theme::work().interpolatedWith (
-                    clipColour, sel ? 0.32f : 0.22f));
+                const auto clipFill = theme::work().interpolatedWith (
+                    clipColour, sel ? 0.32f : 0.22f);
+                g.setColour (clipFill);
                 g.fillRoundedRectangle (r, 4.0f);
                 if (t.collapsed)
                 {
-                    g.setColour (theme::text());
+                    g.setColour (waveformClipHeaderTextColour (clipFill));
                     const auto name = p->name.empty() ? juce::String ("Clip")
                                                        : juce::String::fromUTF8 (p->name.c_str());
                     g.drawText (name, r.toNearestInt().reduced (5), juce::Justification::centredLeft, true);
@@ -801,7 +1302,8 @@ public:
                 g.reduceClipRegion (clipShape);
                 g.setColour (clipColour.darker (0.12f));
                 g.fillRect (r.withHeight (14.0f));
-                g.setColour (theme::text());
+                g.setColour (waveformClipHeaderTextColour (
+                    clipColour.darker (0.12f)));
                 g.setFont (theme::fontOptions (12.5f));
                 g.drawText (p->name.empty() ? juce::String ("Clip") : juce::String (p->name), r.toNearestInt().withTrimmedLeft (5).withHeight (14),
                             juce::Justification::centredLeft, true);
@@ -5583,6 +6085,9 @@ private:
 
     ProjectModel& project;
     ArrangementView& owner;
+    std::unordered_map<int, AudioClipIndex> audioClipIndices;
+    std::vector<int> visibleAudioClipIds;
+    bool boostedWaveforms = false;
     roll::AutomationEnvelope automationEditEnvelope;
     juce::String automationPointValueText;
     int automationEditTrackId = -1, automationPointIndex = -1, automationEditRow = -1;
@@ -8454,12 +8959,26 @@ void ArrangementView::setPlayhead (double beats)
 {
     const int oldX = static_cast<int> (playhead * pixelsPerBeat);
     lanes->setPlayhead (beats);
-    ruler->repaint (oldX - 6, 0, 14, rulerHeight);
-    ruler->repaint (static_cast<int> (beats * pixelsPerBeat) - 6, 0, 14, rulerHeight);
+    const int newX = static_cast<int> (beats * pixelsPerBeat);
+    if (oldX != newX)
+    {
+        if (std::abs (newX - oldX) <= 5)
+        {
+            ruler->repaint (std::min (oldX, newX) - 6,
+                            0, std::abs (newX - oldX) + 14, rulerHeight);
+            timeRuler->repaint (std::min (oldX, newX) - 2,
+                                0, std::abs (newX - oldX) + 5, timeRulerHeight);
+        }
+        else
+        {
+            ruler->repaint (oldX - 6, 0, 14, rulerHeight);
+            ruler->repaint (newX - 6, 0, 14, rulerHeight);
+            timeRuler->repaint (oldX - 2, 0, 5, timeRulerHeight);
+            timeRuler->repaint (newX - 2, 0, 5, timeRulerHeight);
+        }
+    }
     timeReadout.setText (formatTimelineTime (playhead * 60.0 / bpm),
                          juce::dontSendNotification);
-    timeRuler->repaint (oldX - 2, 0, 5, timeRulerHeight);
-    timeRuler->repaint (static_cast<int> (beats * pixelsPerBeat) - 2, 0, 5, timeRulerHeight);
     overview->repaint();
     updateAutomationStatus();
 }
@@ -8548,10 +9067,17 @@ void ArrangementView::refreshWaveformAppearance()
 }
 
 void ArrangementView::setAudioDataProvider (
-    std::function<const AudioFileData* (const std::string&)> provider)
+    std::function<std::shared_ptr<const AudioFileData> (const std::string&)> provider)
 {
     audioDataProvider = std::move (provider);
     refreshWaveformAppearance();
+}
+
+void ArrangementView::setBoostedWaveforms (bool enabled)
+{
+    boostedWaveforms = enabled;
+    if (lanes != nullptr)
+        lanes->setBoostedWaveforms (enabled);
 }
 
 void ArrangementView::refreshMidiMappingInfo()
@@ -8670,6 +9196,9 @@ void ArrangementView::navigateLocator (bool forward)
 
 void ArrangementView::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    if (lanes != nullptr)
+        lanes->rebuildAudioClipIndices();
+
     if (project.selectedTrackId != lastSelectedTrackId)
     {
         lastSelectedTrackId = project.selectedTrackId;

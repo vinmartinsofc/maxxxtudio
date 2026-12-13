@@ -388,6 +388,11 @@ void MxKnob::setValueTextOverride (std::function<juce::String()> overrideText)
     refreshValue();
 }
 
+void MxKnob::refreshValueDisplay()
+{
+    refreshValue();
+}
+
 void MxKnob::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     setSkin (MxSkin::current (diameter, diameter, getDesktopScaleFactor()));

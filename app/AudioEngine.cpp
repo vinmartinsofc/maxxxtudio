@@ -17,7 +17,128 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <tuple>
+
+std::shared_ptr<const WaveformCacheLevel> WaveformPyramid::getLevel (int index) const noexcept
+{
+    if (index < 0 || index >= levelCount)
+        return {};
+    return std::atomic_load_explicit (&levels[static_cast<std::size_t> (index)],
+                                      std::memory_order_acquire);
+}
+
+int WaveformPyramid::getRevision() const noexcept
+{
+    return revision.load (std::memory_order_acquire);
+}
+
+void WaveformPyramid::publishLevel (int index, std::shared_ptr<const WaveformCacheLevel> level)
+{
+    if (index < 0 || index >= levelCount || level == nullptr)
+        return;
+
+    std::atomic_store_explicit (&levels[static_cast<std::size_t> (index)],
+                                std::move (level), std::memory_order_release);
+    revision.fetch_add (1, std::memory_order_release);
+    std::function<void()> callback;
+    {
+        const std::lock_guard<std::mutex> lock (callbackMutex);
+        callback = updateCallback;
+    }
+    if (callback)
+        callback();
+}
+
+void WaveformPyramid::setUpdateCallback (std::function<void()> callback)
+{
+    const std::lock_guard<std::mutex> lock (callbackMutex);
+    updateCallback = std::move (callback);
+}
+
+std::array<int, WaveformPyramid::levelCount> waveformBlockSizesForDuration (
+    double durationSeconds) noexcept
+{
+    const int baseBlockSize = std::isfinite (durationSeconds) && durationSeconds > 3600.0
+        ? 256 : 64;
+    return { baseBlockSize, baseBlockSize * 4, baseBlockSize * 16, baseBlockSize * 64 };
+}
+
+WaveformCacheLevel buildWaveformLevel (const juce::AudioBuffer<float>& samples, int blockSize)
+{
+    WaveformCacheLevel level;
+    level.blockSize = std::max (1, blockSize);
+    level.channelCount = std::clamp (samples.getNumChannels(), 0, 2);
+    const auto sampleCount = static_cast<std::size_t> (std::max (0, samples.getNumSamples()));
+    const auto binCount = (sampleCount + static_cast<std::size_t> (level.blockSize) - 1)
+                        / static_cast<std::size_t> (level.blockSize);
+
+    for (int channel = 0; channel < level.channelCount; ++channel)
+    {
+        auto& ranges = level.channels[static_cast<std::size_t> (channel)];
+        ranges.reserve (binCount);
+        for (std::size_t start = 0; start < sampleCount;
+             start += static_cast<std::size_t> (level.blockSize))
+        {
+            const auto end = std::min (sampleCount,
+                start + static_cast<std::size_t> (level.blockSize));
+            float minimum = std::numeric_limits<float>::max();
+            float maximum = std::numeric_limits<float>::lowest();
+            double squaredEnergy = 0.0;
+            for (auto sample = start; sample < end; ++sample)
+            {
+                const float value = samples.getSample (channel, static_cast<int> (sample));
+                minimum = std::min (minimum, value);
+                maximum = std::max (maximum, value);
+                squaredEnergy += static_cast<double> (value) * value;
+            }
+            const auto count = static_cast<std::uint32_t> (end - start);
+            ranges.push_back ({ minimum, maximum,
+                static_cast<float> (std::sqrt (squaredEnergy / std::max (1u, count))),
+                count });
+        }
+    }
+    return level;
+}
+
+WaveformCacheLevel reduceWaveformLevel (const WaveformCacheLevel& source, int targetBlockSize)
+{
+    WaveformCacheLevel result;
+    result.blockSize = std::max (source.blockSize, targetBlockSize);
+    result.channelCount = std::clamp (source.channelCount, 0, 2);
+    const int groupSize = std::max (1, result.blockSize / std::max (1, source.blockSize));
+
+    for (int channel = 0; channel < result.channelCount; ++channel)
+    {
+        const auto& input = source.channels[static_cast<std::size_t> (channel)];
+        auto& output = result.channels[static_cast<std::size_t> (channel)];
+        output.reserve ((input.size() + static_cast<std::size_t> (groupSize) - 1)
+                        / static_cast<std::size_t> (groupSize));
+        for (std::size_t first = 0; first < input.size();
+             first += static_cast<std::size_t> (groupSize))
+        {
+            const auto last = std::min (input.size(),
+                first + static_cast<std::size_t> (groupSize));
+            float minimum = std::numeric_limits<float>::max();
+            float maximum = std::numeric_limits<float>::lowest();
+            std::uint32_t count = 0;
+            double squaredEnergy = 0.0;
+            for (auto index = first; index < last; ++index)
+            {
+                const auto& entry = input[index];
+                minimum = std::min (minimum, entry.minimum);
+                maximum = std::max (maximum, entry.maximum);
+                count += entry.sampleCount;
+                squaredEnergy += static_cast<double> (entry.rms) * entry.rms
+                               * entry.sampleCount;
+            }
+            output.push_back ({ minimum, maximum,
+                static_cast<float> (std::sqrt (squaredEnergy / std::max (1u, count))),
+                count });
+        }
+    }
+    return result;
+}
 
 namespace
 {
@@ -511,6 +632,181 @@ public:
     }
 };
 
+juce::File waveformCacheFileFor (const juce::File& audioFile)
+{
+    const auto cacheDirectory = juce::File::getSpecialLocation (
+        juce::File::userApplicationDataDirectory)
+        .getChildFile ("MaXXXtudio").getChildFile ("WaveformCache");
+    const auto path = audioFile.getFullPathName().toStdString();
+    std::uint64_t pathHash = 14695981039346656037ull;
+    for (const auto character : path)
+    {
+        pathHash ^= static_cast<unsigned char> (character);
+        pathHash *= 1099511628211ull;
+    }
+    return cacheDirectory.getChildFile (juce::String::toHexString (
+        static_cast<juce::int64> (pathHash)) + ".mxfwc");
+}
+
+bool readWaveformCache (const juce::File& audioFile, AudioFileData& data)
+{
+    const auto cacheFile = waveformCacheFileFor (audioFile);
+    juce::FileInputStream input (cacheFile);
+    if (! input.openedOk())
+        return false;
+
+    constexpr int cacheMagic = 0x4d585746;
+    constexpr int cacheVersion = 1;
+    const auto expectedBlocks = waveformBlockSizesForDuration (data.durationSeconds);
+    const auto expectedSamples = data.samples != nullptr ? data.samples->getNumSamples() : 0;
+    const auto expectedChannels = data.samples != nullptr ? data.samples->getNumChannels() : 0;
+    if (input.readInt() != cacheMagic || input.readInt() != cacheVersion
+        || input.readString() != audioFile.getFullPathName()
+        || input.readInt64() != audioFile.getSize()
+        || input.readInt64() != audioFile.getLastModificationTime().toMilliseconds()
+        || std::abs (input.readDouble() - data.sampleRate) > 1.0e-6
+        || input.readInt64() != expectedSamples
+        || input.readInt() != data.sourceChannelCount
+        || input.readInt() != expectedChannels)
+        return false;
+
+    std::array<std::shared_ptr<const WaveformCacheLevel>, WaveformPyramid::levelCount> loaded;
+    for (int levelIndex = 0; levelIndex < WaveformPyramid::levelCount; ++levelIndex)
+    {
+        auto level = std::make_shared<WaveformCacheLevel>();
+        level->blockSize = input.readInt();
+        level->channelCount = input.readInt();
+        if (level->blockSize != expectedBlocks[static_cast<std::size_t> (levelIndex)]
+            || level->channelCount != expectedChannels)
+            return false;
+
+        for (int channel = 0; channel < level->channelCount; ++channel)
+        {
+            const auto entryCount = input.readInt64();
+            const auto expectedEntryCount = (static_cast<std::int64_t> (expectedSamples)
+                + level->blockSize - 1) / level->blockSize;
+            if (entryCount != expectedEntryCount || entryCount < 0
+                || entryCount > std::numeric_limits<int>::max())
+                return false;
+
+            auto& entries = level->channels[static_cast<std::size_t> (channel)];
+            entries.reserve (static_cast<std::size_t> (entryCount));
+            for (std::int64_t index = 0; index < entryCount; ++index)
+            {
+                WaveformPeakRms entry {
+                    input.readFloat(), input.readFloat(), input.readFloat(),
+                    static_cast<std::uint32_t> (input.readInt())
+                };
+                if (! std::isfinite (entry.minimum) || ! std::isfinite (entry.maximum)
+                    || ! std::isfinite (entry.rms) || entry.minimum > entry.maximum
+                    || entry.rms < 0.0f || entry.sampleCount == 0
+                    || entry.sampleCount > static_cast<std::uint32_t> (level->blockSize))
+                    return false;
+                entries.push_back (entry);
+            }
+        }
+        loaded[static_cast<std::size_t> (levelIndex)] = std::move (level);
+    }
+
+    if (input.getStatus().failed())
+        return false;
+    for (int levelIndex = 0; levelIndex < WaveformPyramid::levelCount; ++levelIndex)
+        data.waveformPyramid->publishLevel (
+            levelIndex, std::move (loaded[static_cast<std::size_t> (levelIndex)]));
+    return true;
+}
+
+void writeWaveformCache (const juce::File& audioFile, const AudioFileData& data)
+{
+    const auto cacheFile = waveformCacheFileFor (audioFile);
+    const auto directoryResult = cacheFile.getParentDirectory().createDirectory();
+    if (directoryResult.failed())
+    {
+        juce::Logger::writeToLog ("Waveform cache: " + directoryResult.getErrorMessage());
+        return;
+    }
+
+    const auto temporaryFile = cacheFile.getSiblingFile (
+        cacheFile.getFileName() + "." + juce::Uuid().toString() + ".tmp");
+    juce::FileOutputStream output (temporaryFile);
+    if (! output.openedOk())
+    {
+        juce::Logger::writeToLog ("Waveform cache: could not create " + temporaryFile.getFullPathName());
+        return;
+    }
+
+    constexpr int cacheMagic = 0x4d585746;
+    constexpr int cacheVersion = 1;
+    output.writeInt (cacheMagic);
+    output.writeInt (cacheVersion);
+    output.writeString (audioFile.getFullPathName());
+    output.writeInt64 (audioFile.getSize());
+    output.writeInt64 (audioFile.getLastModificationTime().toMilliseconds());
+    output.writeDouble (data.sampleRate);
+    output.writeInt64 (data.samples->getNumSamples());
+    output.writeInt (data.sourceChannelCount);
+    output.writeInt (data.samples->getNumChannels());
+    for (int levelIndex = 0; levelIndex < WaveformPyramid::levelCount; ++levelIndex)
+    {
+        const auto level = data.waveformPyramid->getLevel (levelIndex);
+        if (level == nullptr)
+        {
+            temporaryFile.deleteFile();
+            return;
+        }
+
+        output.writeInt (level->blockSize);
+        output.writeInt (level->channelCount);
+        for (int channel = 0; channel < level->channelCount; ++channel)
+        {
+            const auto& entries = level->channels[static_cast<std::size_t> (channel)];
+            output.writeInt64 (static_cast<std::int64_t> (entries.size()));
+            for (const auto& entry : entries)
+            {
+                output.writeFloat (entry.minimum);
+                output.writeFloat (entry.maximum);
+                output.writeFloat (entry.rms);
+                output.writeInt (static_cast<int> (entry.sampleCount));
+            }
+        }
+    }
+    output.flush();
+    if (output.getStatus().failed())
+    {
+        juce::Logger::writeToLog ("Waveform cache: failed writing " + temporaryFile.getFullPathName());
+        temporaryFile.deleteFile();
+        return;
+    }
+
+    if (cacheFile.existsAsFile() && ! cacheFile.deleteFile())
+    {
+        juce::Logger::writeToLog ("Waveform cache: could not replace " + cacheFile.getFullPathName());
+        temporaryFile.deleteFile();
+        return;
+    }
+    if (! temporaryFile.moveFileTo (cacheFile))
+    {
+        juce::Logger::writeToLog ("Waveform cache: could not move temporary cache into place.");
+        temporaryFile.deleteFile();
+    }
+}
+
+void buildAndStoreWaveformCache (const juce::File& audioFile, AudioFileData& data)
+{
+    const auto blockSizes = waveformBlockSizesForDuration (data.durationSeconds);
+    std::shared_ptr<const WaveformCacheLevel> previous;
+    for (int levelIndex = 0; levelIndex < WaveformPyramid::levelCount; ++levelIndex)
+    {
+        auto level = std::make_shared<WaveformCacheLevel> (
+            levelIndex == 0
+                ? buildWaveformLevel (*data.samples, blockSizes[0])
+                : reduceWaveformLevel (*previous, blockSizes[static_cast<std::size_t> (levelIndex)]));
+        data.waveformPyramid->publishLevel (levelIndex, level);
+        previous = std::move (level);
+    }
+    writeWaveformCache (audioFile, data);
+}
+
 void decodeAudioFile (juce::AudioFormatManager& formats, const juce::File& file,
                       bool includeReferenceAnalysis, bool includeWaveformAnalysis,
                       std::function<void (const juce::String&, std::shared_ptr<const AudioFileData>)> callback)
@@ -545,9 +841,13 @@ void decodeAudioFile (juce::AudioFormatManager& formats, const juce::File& file,
 
     auto data = std::make_shared<AudioFileData>();
     data->file = file;
+    data->sourceFileSize = static_cast<std::uint64_t> (file.getSize());
+    data->sourceFileModifiedMilliseconds = file.getLastModificationTime().toMilliseconds();
+    data->sourceChannelCount = static_cast<int> (reader->numChannels);
     data->sampleRate = reader->sampleRate;
     data->durationSeconds = static_cast<double> (numSamples) / reader->sampleRate;
     data->samples = std::make_shared<juce::AudioBuffer<float>> (numChannels, numSamples);
+    data->waveformPyramid = std::make_shared<WaveformPyramid>();
     if (! reader->read (data->samples.get(), 0, numSamples, 0, true, true))
     {
         juce::MessageManager::callAsync ([callback = std::move (callback)] { callback ("Failed to decode the audio file.", {}); });
@@ -590,10 +890,13 @@ void decodeAudioFile (juce::AudioFormatManager& formats, const juce::File& file,
             std::sqrt (squaredEnergy / std::max (1, sampleCount)));
     }
 
+    const bool waveformCacheLoaded = readWaveformCache (file, *data);
     juce::MessageManager::callAsync ([callback = std::move (callback), data]
     {
         callback ({}, data);
     });
+    if (! waveformCacheLoaded)
+        buildAndStoreWaveformCache (file, *data);
 }
 
 bool connectAudioChannels (juce::AudioProcessorGraph& graph,

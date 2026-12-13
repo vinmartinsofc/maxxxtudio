@@ -204,6 +204,7 @@ public:
     static constexpr int bandCount = 8;
     static constexpr int analyzerBufferSize = 8192;
     static constexpr int analyzerRingBufferSize = analyzerBufferSize * 2;
+    static constexpr int analyzerHopSize = 1536;
 
     EqMasterProcessor();
     const juce::String getName() const override { return "EQ Master"; }
@@ -232,22 +233,46 @@ public:
     {
         return analyzerTotalSamples.load (std::memory_order_acquire);
     }
+    std::uint64_t analyzerResetGeneration() const noexcept
+    {
+        return analyzerResetCount.load (std::memory_order_acquire);
+    }
+    float analyzerSampleRateHz() const noexcept
+    {
+        return analyzerSampleRate.load (std::memory_order_acquire);
+    }
+    bool waitForAnalyzerWorkerSignal (int timeoutMilliseconds)
+    {
+        return analyzerDataAvailable.wait (timeoutMilliseconds);
+    }
+    void wakeAnalyzerWorker() { analyzerDataAvailable.signal(); }
     void resetAnalyzer();
     juce::String getPresetName() const { return presetName; }
     void setPresetName (const juce::String& name) { presetName = name; }
 
 private:
     struct BiquadState { double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0; };
+    struct CachedBiquad { double b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
 
     double sampleRate = 44100.0;
     std::array<std::array<std::array<BiquadState, 2>, 4>, bandCount> states {};
     std::array<int, bandCount> lastFilterTypes {};
     std::array<int, bandCount> lastFilterSlopes {};
+    std::array<std::array<CachedBiquad, 4>, bandCount> cachedCoefficients {};
+    std::array<int, bandCount> cachedStageCounts {};
+    std::array<float, bandCount> lastNormalizedFrequencies {};
+    std::array<float, bandCount> lastNormalizedGains {};
+    std::array<float, bandCount> lastNormalizedQualities {};
+    std::array<bool, bandCount> cachedCoefficientsValid {};
     std::array<std::array<float, bandCount * 6 + 3>, 2> abState {};
     int activeAB = 0;
+    std::atomic<float> analyzerSampleRate { 44100.0f };
     std::array<std::atomic<float>, analyzerRingBufferSize> analyzerPre {}, analyzerPost {};
     std::atomic<int> analyzerWritePosition { 0 };
     std::atomic<std::uint64_t> analyzerTotalSamples { 0 };
+    std::atomic<std::uint64_t> analyzerResetCount { 0 };
+    std::atomic<std::uint64_t> nextAnalyzerNotification { analyzerBufferSize };
+    juce::WaitableEvent analyzerDataAvailable;
     juce::String presetName;
 };
 

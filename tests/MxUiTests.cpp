@@ -477,6 +477,27 @@ TEST_CASE ("MxKnob bipolar arcs start at centre and grow in either direction", "
     CHECK (negative.getCurrentPosition().getDistanceFrom (expectedNegativeEnd) < 0.01f);
 }
 
+TEST_CASE ("MxKnob refreshes its value text after silent parameter updates", "[mx-ui]")
+{
+    mx::MxKnob knob ("eq_frequency", "FREQ", mx::KnobSize::S);
+    juce::String parameterText = "60 Hz";
+    knob.setValueTextOverride ([&parameterText] { return parameterText; });
+
+    juce::Label* valueField = nullptr;
+    for (int index = 0; index < knob.getNumChildComponents(); ++index)
+        if (auto* label = dynamic_cast<juce::Label*> (knob.getChildComponent (index));
+            label != nullptr && label->getName() == "eq_frequency_value")
+            valueField = label;
+
+    REQUIRE (valueField != nullptr);
+    CHECK (valueField->getText() == "60 Hz");
+    parameterText = "90.2 Hz";
+    knob.getSlider().setValue (0.75, juce::dontSendNotification);
+    CHECK (valueField->getText() == "60 Hz");
+    knob.refreshValueDisplay();
+    CHECK (valueField->getText() == "90.2 Hz");
+}
+
 TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-ui]")
 {
     const auto originalVariant = mx::MxTheme::activePluginVariant;

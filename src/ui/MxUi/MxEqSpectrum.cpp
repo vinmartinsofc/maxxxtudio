@@ -13,9 +13,10 @@ constexpr float minimumFrequency = 20.0f;
 constexpr float maximumFrequency = 20000.0f;
 constexpr float minimumDb = -90.0f;
 constexpr float maximumDbRange = 0.0f;
-constexpr float peakHoldSeconds = 1.5f;
+constexpr float peakHoldSeconds = 1.0f;
+constexpr float attackTimeSeconds = 0.25f;
+constexpr float peakReleaseDbPerSecond = 6.0f;
 constexpr float verticalPlotInset = 8.0f;
-constexpr float frequencyPlotLeftInset = 32.0f;
 
 float yForDb (float db, float height)
 {
@@ -56,7 +57,7 @@ void MxEqSpectrum::setSkin (MxSkin newSkin)
     repaint();
 }
 
-void MxEqSpectrum::setDisplayMode (DisplayMode newMode)
+void MxEqSpectrum::setDisplayMode (DisplayMode newMode, bool updateAnalyzerImage)
 {
     if (displayMode == newMode)
         return;
@@ -77,25 +78,63 @@ void MxEqSpectrum::setDisplayMode (DisplayMode newMode)
             : displayMode == DisplayMode::post ? postDb[index] : preDb[index];
         maximumDb = std::max (maximumDb, level);
     }
-    rebuildPaths();
+    rebuildGrid();
+    if (updateAnalyzerImage)
+    {
+        rebuildPaths();
+        renderAnalyzerImage();
+    }
     repaint();
+}
+
+void MxEqSpectrum::setDeviceScaleFactor (float scale)
+{
+    scale = juce::jmax (1.0f, scale);
+    if (deviceScaleFactor == scale)
+        return;
+    deviceScaleFactor = scale;
+    rebuildGrid();
+}
+
+void MxEqSpectrum::setAnalyzerImage (std::shared_ptr<const juce::Image> image)
+{
+    analyzerImage = std::move (image);
 }
 
 void MxEqSpectrum::setAnalyzerData (const float* preBins, const float* postBins,
                                    int binCount, float sampleRate,
                                    float elapsedSeconds)
 {
+    addAnalyzerData (preBins, postBins, binCount, sampleRate, elapsedSeconds);
+    publishAnalyzerData();
+}
+
+bool MxEqSpectrum::addAnalyzerData (const float* preBins, const float* postBins,
+                                   int binCount, float sampleRate,
+                                   float elapsedSeconds)
+{
     if (preBins == nullptr || postBins == nullptr || binCount < 2
         || sampleRate <= 0.0f || getWidth() < 2)
-        return;
+        return false;
 
-    columnCount = juce::jlimit (2, maximumColumns,
-                                (getWidth() + 1) / 2 + 1);
-    updateBand (preBins, preDb, prePeakDb, prePeakHold, binCount,
-                sampleRate, elapsedSeconds);
-    updateBand (postBins, postDb, postPeakDb, postPeakHold, binCount,
-                sampleRate, elapsedSeconds);
-    hasAnalyzerFrame = true;
+    const int nextColumnCount = juce::jlimit (2, maximumColumns,
+                                              (getWidth() + 1) / 2 + 1);
+    const bool columnCountChanged = columnCount != nextColumnCount;
+    columnCount = nextColumnCount;
+    const bool preChanged = updateBand (
+        preBins, preDb, prePeakDb, prePeakHold, binCount, sampleRate, elapsedSeconds);
+    const bool postChanged = updateBand (
+        postBins, postDb, postPeakDb, postPeakHold, binCount, sampleRate, elapsedSeconds);
+    const bool changed = columnCountChanged || preChanged || postChanged;
+    analyzerDataNeedsPublish = analyzerDataNeedsPublish || changed;
+    return changed;
+}
+
+bool MxEqSpectrum::publishAnalyzerData()
+{
+    if (! analyzerDataNeedsPublish)
+        return false;
+
     maximumDb = minimumDb;
     for (int column = 0; column < columnCount; ++column)
     {
@@ -110,7 +149,10 @@ void MxEqSpectrum::setAnalyzerData (const float* preBins, const float* postBins,
         combinedPeakDb[index] = peak;
     }
     rebuildPaths();
+    renderAnalyzerImage();
     repaint();
+    analyzerDataNeedsPublish = false;
+    return true;
 }
 
 void MxEqSpectrum::resetPeakHold()
@@ -120,6 +162,7 @@ void MxEqSpectrum::resetPeakHold()
     prePeakHold.fill (0.0f);
     postPeakHold.fill (0.0f);
     rebuildPaths();
+    renderAnalyzerImage();
     repaint();
 }
 
@@ -133,107 +176,12 @@ void MxEqSpectrum::setGraphSize (int width, int height)
 
 void MxEqSpectrum::drawInto (juce::Graphics& graphics, juce::Rectangle<float> target)
 {
-    if (target.isEmpty() || ! gridCache.isValid() || getWidth() <= 0 || getHeight() <= 0)
+    if (target.isEmpty() || ! gridCache.isValid())
         return;
 
     graphics.drawImage (gridCache, target);
-    juce::Graphics::ScopedSaveState saveState (graphics);
-    graphics.reduceClipRegion (target.toNearestInt());
-    graphics.addTransform (juce::AffineTransform::translation (target.getX(), target.getY()));
-
-    const auto preIsVisible = displayMode != DisplayMode::post;
-    const auto postIsVisible = displayMode != DisplayMode::pre;
-    const auto preColour = displayMode == DisplayMode::preAndPost
-        ? skin.textSecondary.withAlpha (0.72f) : skin.lavaAmberToken;
-    const auto postColour = skin.lavaAmberToken;
-    const auto analyzerOpacity = juce::jlimit (0.0f, 1.0f,
-                                               (maximumDb + 85.0f) / 10.0f);
-
-    if (preIsVisible && analyzerOpacity > 0.0f)
-    {
-        juce::ColourGradient fill (
-            preColour.withMultipliedAlpha (
-                (displayMode == DisplayMode::preAndPost ? 0.18f : 0.35f) * analyzerOpacity),
-            getWidth() * 0.5f, 0.0f,
-            preColour.withMultipliedAlpha (0.02f * analyzerOpacity), getWidth() * 0.5f,
-            static_cast<float> (getHeight()), false);
-        graphics.setGradientFill (fill);
-        graphics.fillPath (preFill);
-        graphics.setColour (preColour.withMultipliedAlpha (0.85f * analyzerOpacity));
-        graphics.strokePath (preCurve, juce::PathStrokeType (1.5f));
-    }
-    if (postIsVisible && analyzerOpacity > 0.0f)
-    {
-        juce::ColourGradient fill (
-            postColour.withMultipliedAlpha (0.35f * analyzerOpacity),
-            getWidth() * 0.5f, 0.0f,
-            postColour.withMultipliedAlpha (0.02f * analyzerOpacity),
-            getWidth() * 0.5f,
-            static_cast<float> (getHeight()), false);
-        graphics.setGradientFill (fill);
-        graphics.fillPath (postFill);
-        graphics.setColour (postColour.withMultipliedAlpha (0.90f * analyzerOpacity));
-        graphics.strokePath (postCurve, juce::PathStrokeType (1.5f));
-    }
-    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
-    {
-        graphics.setColour (skin.lavaCoreToken.withAlpha (0.72f * analyzerOpacity));
-        graphics.strokePath (peakCurve, juce::PathStrokeType (1.0f));
-    }
-
-    graphics.setColour (skin.textSecondary.withAlpha (0.86f));
-    graphics.setFont (juce::Font (juce::FontOptions (11.0f)));
-    const auto caption = displayMode == DisplayMode::preAndPost ? "PRE + POST"
-        : displayMode == DisplayMode::post ? "POST" : "PRE";
-    graphics.drawText (caption, juce::Rectangle<int> (36, 4, 100, 15),
-                       juce::Justification::centredLeft);
-
-    struct LegendEntry
-    {
-        const char* label;
-        juce::Colour colour;
-        int width;
-        bool dashed;
-    };
-    std::array<LegendEntry, 3> entries {{
-        { "PRE", preColour, 38, false },
-        { "POST", postColour, 42, false },
-        { "PEAK", skin.lavaCoreToken.withAlpha (0.75f), 44, true }
-    }};
-    std::array<LegendEntry, 3> activeEntries {};
-    int activeEntryCount = 0;
-    if (preIsVisible)
-        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[0];
-    if (postIsVisible)
-        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[1];
-    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
-        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[2];
-
-    auto legendX = getWidth() - 8;
-    for (int index = activeEntryCount - 1; index >= 0; --index)
-        legendX -= activeEntries[static_cast<std::size_t> (index)].width;
-    legendX -= juce::jmax (0, activeEntryCount - 1) * 4;
-    auto itemX = legendX;
-    graphics.setFont (juce::Font (juce::FontOptions (10.0f)));
-    for (int index = 0; index < activeEntryCount; ++index)
-    {
-        const auto& entry = activeEntries[static_cast<std::size_t> (index)];
-        graphics.setColour (entry.colour);
-        if (entry.dashed)
-        {
-            for (int x = itemX; x < itemX + 10; x += 5)
-                graphics.drawLine (static_cast<float> (x), 13.0f,
-                                   static_cast<float> (juce::jmin (x + 3, itemX + 10)),
-                                   13.0f, 1.0f);
-        }
-        else
-            graphics.drawLine (static_cast<float> (itemX), 13.0f,
-                               static_cast<float> (itemX + 10), 13.0f, 1.5f);
-        graphics.setColour (skin.textSecondary.withAlpha (0.85f));
-        graphics.drawText (entry.label, itemX + 14, 7, entry.width - 14, 12,
-                           juce::Justification::centredLeft);
-        itemX += entry.width + 4;
-    }
+    if (analyzerImage != nullptr && analyzerImage->isValid())
+        graphics.drawImage (*analyzerImage, target);
 }
 
 void MxEqSpectrum::paint (juce::Graphics& graphics)
@@ -244,7 +192,6 @@ void MxEqSpectrum::paint (juce::Graphics& graphics)
 void MxEqSpectrum::resized()
 {
     rebuildGrid();
-    rebuildPaths();
 }
 
 void MxEqSpectrum::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -260,8 +207,13 @@ void MxEqSpectrum::rebuildGrid()
         return;
     }
 
-    gridCache = juce::Image (juce::Image::ARGB, getWidth(), getHeight(), true);
+    const auto pixelWidth = juce::jmax (
+        1, juce::roundToInt (getWidth() * deviceScaleFactor));
+    const auto pixelHeight = juce::jmax (
+        1, juce::roundToInt (getHeight() * deviceScaleFactor));
+    gridCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
     juce::Graphics graphics (gridCache);
+    graphics.addTransform (juce::AffineTransform::scale (deviceScaleFactor));
     graphics.setColour (skin.textSecondary.withAlpha (0.04f));
     graphics.fillAll();
 
@@ -317,6 +269,12 @@ void MxEqSpectrum::rebuildGrid()
             juce::Justification::centredLeft);
     }
 
+    graphics.setColour (skin.textSecondary.withAlpha (0.86f));
+    graphics.setFont (juce::Font (juce::FontOptions (11.0f)));
+    const auto caption = displayMode == DisplayMode::preAndPost ? "PRE + POST"
+        : displayMode == DisplayMode::post ? "POST" : "PRE";
+    graphics.drawText (caption, juce::Rectangle<int> (36, 4, 100, 15),
+                       juce::Justification::centredLeft);
 }
 
 void MxEqSpectrum::rebuildPaths()
@@ -327,7 +285,118 @@ void MxEqSpectrum::rebuildPaths()
     buildCurve (combinedPeakDb, peakCurve, ignoredFill, true);
 }
 
-void MxEqSpectrum::updateBand (const float* bins,
+void MxEqSpectrum::renderAnalyzerImage()
+{
+    if (getWidth() <= 0 || getHeight() <= 0)
+    {
+        analyzerImage.reset();
+        return;
+    }
+
+    const auto pixelWidth = juce::jmax (
+        1, juce::roundToInt (getWidth() * deviceScaleFactor));
+    const auto pixelHeight = juce::jmax (
+        1, juce::roundToInt (getHeight() * deviceScaleFactor));
+    auto image = std::make_shared<juce::Image> (
+        juce::Image::ARGB, pixelWidth, pixelHeight, true);
+    juce::Graphics graphics (*image);
+    graphics.addTransform (juce::AffineTransform::scale (deviceScaleFactor));
+
+    const auto preIsVisible = displayMode != DisplayMode::post;
+    const auto postIsVisible = displayMode != DisplayMode::pre;
+    const auto preColour = displayMode == DisplayMode::preAndPost
+        ? skin.textSecondary.withAlpha (0.72f) : skin.lavaAmberToken;
+    const auto postColour = skin.lavaAmberToken;
+    // Fade across a wide level range so the spectrum can disappear smoothly
+    // without abruptly blinking near a single threshold.
+    const auto analyzerOpacity = juce::jlimit (0.0f, 1.0f,
+                                               (maximumDb - minimumDb) / 18.0f);
+
+    if (preIsVisible && analyzerOpacity > 0.0f)
+    {
+        juce::ColourGradient fill (
+            preColour.withMultipliedAlpha (
+                (displayMode == DisplayMode::preAndPost ? 0.15f : 0.35f) * analyzerOpacity),
+            getWidth() * 0.5f, 0.0f,
+            preColour.withMultipliedAlpha (0.02f * analyzerOpacity), getWidth() * 0.5f,
+            static_cast<float> (getHeight()), false);
+        graphics.setGradientFill (fill);
+        graphics.fillPath (preFill);
+        const auto preStrokeAlpha = displayMode == DisplayMode::preAndPost
+            ? 0.35f : 0.85f;
+        graphics.setColour (preColour.withMultipliedAlpha (
+            preStrokeAlpha * analyzerOpacity));
+        graphics.strokePath (preCurve, juce::PathStrokeType (1.5f));
+    }
+    if (postIsVisible && analyzerOpacity > 0.0f)
+    {
+        juce::ColourGradient fill (
+            postColour.withMultipliedAlpha (0.35f * analyzerOpacity),
+            getWidth() * 0.5f, 0.0f,
+            postColour.withMultipliedAlpha (0.02f * analyzerOpacity),
+            getWidth() * 0.5f,
+            static_cast<float> (getHeight()), false);
+        graphics.setGradientFill (fill);
+        graphics.fillPath (postFill);
+        graphics.setColour (postColour.withMultipliedAlpha (0.90f * analyzerOpacity));
+        graphics.strokePath (postCurve, juce::PathStrokeType (1.5f));
+    }
+    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
+    {
+        graphics.setColour (skin.lavaCoreToken.withAlpha (0.72f * analyzerOpacity));
+        graphics.strokePath (peakCurve, juce::PathStrokeType (1.0f));
+    }
+
+    struct LegendEntry
+    {
+        const char* label;
+        juce::Colour colour;
+        int width;
+        bool dashed;
+    };
+    const std::array<LegendEntry, 3> entries {{
+        { "PRE", preColour, 38, false },
+        { "POST", postColour, 42, false },
+        { "PEAK", skin.lavaCoreToken.withAlpha (0.75f), 44, true }
+    }};
+    std::array<LegendEntry, 3> activeEntries {};
+    int activeEntryCount = 0;
+    if (preIsVisible)
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[0];
+    if (postIsVisible)
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[1];
+    if (analyzerOpacity > 0.0f && ! peakCurve.isEmpty())
+        activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[2];
+    auto legendX = getWidth() - 8;
+    for (int index = activeEntryCount - 1; index >= 0; --index)
+        legendX -= activeEntries[static_cast<std::size_t> (index)].width;
+    legendX -= juce::jmax (0, activeEntryCount - 1) * 4;
+    auto itemX = legendX;
+    graphics.setFont (juce::Font (juce::FontOptions (10.0f)));
+    for (int index = 0; index < activeEntryCount; ++index)
+    {
+        const auto& entry = activeEntries[static_cast<std::size_t> (index)];
+        graphics.setColour (entry.colour);
+        if (entry.dashed)
+        {
+            for (int x = itemX; x < itemX + 10; x += 5)
+                graphics.drawLine (static_cast<float> (x), 13.0f,
+                                   static_cast<float> (juce::jmin (x + 3, itemX + 10)),
+                                   13.0f, 1.0f);
+        }
+        else
+            graphics.drawLine (static_cast<float> (itemX), 13.0f,
+                               static_cast<float> (itemX + 10), 13.0f, 1.5f);
+        graphics.setColour (skin.textSecondary.withAlpha (0.85f));
+        graphics.drawText (entry.label, itemX + 14, 7, entry.width - 14, 12,
+                           juce::Justification::centredLeft);
+        itemX += entry.width + 4;
+    }
+
+    analyzerImage = std::move (image);
+}
+
+bool MxEqSpectrum::updateBand (const float* bins,
                                std::array<float, maximumColumns>& smoothed,
                                std::array<float, maximumColumns>& peak,
                                std::array<float, maximumColumns>& hold,
@@ -335,7 +404,8 @@ void MxEqSpectrum::updateBand (const float* bins,
 {
     const int nyquistBin = binCount - 1;
     const float frequencyScale = static_cast<float> (nyquistBin * 2) / sampleRate;
-    const float releaseDb = 15.0f * juce::jmax (0.0f, elapsedSeconds);
+    const float releaseDb = 10.0f * juce::jmax (0.0f, elapsedSeconds);
+    bool changed = false;
     for (int column = 0; column < columnCount; ++column)
     {
         const auto proportion = static_cast<float> (column)
@@ -365,10 +435,14 @@ void MxEqSpectrum::updateBand (const float* bins,
         targetDb = juce::jlimit (minimumDb, maximumDbRange, targetDb);
 
         const auto index = static_cast<std::size_t> (column);
-        if (! hasAnalyzerFrame)
-            smoothed[index] = targetDb;
-        else if (targetDb >= smoothed[index])
-            smoothed[index] += (targetDb - smoothed[index]) * 0.85f;
+        const auto previousSmoothed = smoothed[index];
+        const auto previousPeak = peak[index];
+        if (targetDb >= smoothed[index])
+        {
+            const auto attackAlpha = 1.0f - std::exp (
+                -juce::jmax (0.0f, elapsedSeconds) / attackTimeSeconds);
+            smoothed[index] += (targetDb - smoothed[index]) * attackAlpha;
+        }
         else
             smoothed[index] = juce::jmax (targetDb, smoothed[index] - releaseDb);
 
@@ -381,8 +455,11 @@ void MxEqSpectrum::updateBand (const float* bins,
             hold[index] = juce::jmax (0.0f, hold[index] - elapsedSeconds);
         else
             peak[index] = juce::jmax (smoothed[index],
-                                      peak[index] - 10.0f * elapsedSeconds);
+                                      peak[index] - peakReleaseDbPerSecond * elapsedSeconds);
+        changed = changed || previousSmoothed != smoothed[index]
+                           || previousPeak != peak[index];
     }
+    return changed;
 }
 
 void MxEqSpectrum::buildCurve (const std::array<float, maximumColumns>& values,

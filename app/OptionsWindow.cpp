@@ -300,9 +300,12 @@ class AppearancePreferencesPage final : public juce::Component
 {
 public:
     explicit AppearancePreferencesPage (
+        bool boostWaveforms,
+        std::function<void (bool)> onBoostWaveformsChanged,
         std::function<void (theme::ThemeColors::Variant)> onThemeChanged,
         std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
-        : themeChanged (std::move (onThemeChanged)),
+        : boostWaveformsChanged (std::move (onBoostWaveformsChanged)),
+          themeChanged (std::move (onThemeChanged)),
           pluginThemeChanged (std::move (onPluginThemeChanged))
     {
         title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
@@ -382,6 +385,16 @@ public:
         pluginThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (pluginThemeLabel);
 
+        boostWaveformsToggle.setButtonText ("Boost quiet waveforms");
+        boostWaveformsToggle.setTooltip (
+            "Apply a gentle display curve to make quiet audio clips easier to see.");
+        boostWaveformsToggle.setToggleState (boostWaveforms, juce::dontSendNotification);
+        boostWaveformsToggle.onClick = [this]
+        {
+            if (boostWaveformsChanged)
+                boostWaveformsChanged (boostWaveformsToggle.getToggleState());
+        };
+        addAndMakeVisible (boostWaveformsToggle);
     }
 
     void resized() override
@@ -395,13 +408,17 @@ public:
         area.removeFromTop (12);
         pluginThemeLabel.setBounds (area.removeFromTop (18));
         pluginThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
+        area.removeFromTop (16);
+        boostWaveformsToggle.setBounds (area.removeFromTop (30));
     }
 
 private:
+    std::function<void (bool)> boostWaveformsChanged;
     std::function<void (theme::ThemeColors::Variant)> themeChanged;
     std::function<void (mx::MxTheme::PluginVariant)> pluginThemeChanged;
     juce::Label title, description, colorThemeLabel, pluginThemeLabel;
     juce::ComboBox appThemeVariants, pluginThemeVariants;
+    juce::ToggleButton boostWaveformsToggle;
 };
 
 class OptionsTabs final : public juce::TabbedComponent
@@ -417,7 +434,9 @@ public:
 OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               PluginScanner& scanner,
                               bool createEdgeFades,
+                              bool boostWaveforms,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
+                              std::function<void (bool)> onBoostWaveformsChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
                               std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
                               std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
@@ -431,7 +450,9 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
     tabs->addTab (theme::ui ("Appearance"), theme::panel(),
-                  new AppearancePreferencesPage (std::move (onThemeVariantChanged),
+                  new AppearancePreferencesPage (boostWaveforms,
+                                                 std::move (onBoostWaveformsChanged),
+                                                 std::move (onThemeVariantChanged),
                                                  std::move (onPluginThemeChanged)), true);
     tabs->setColour (juce::TabbedComponent::outlineColourId,
                      theme::ThemeColors::transparent);

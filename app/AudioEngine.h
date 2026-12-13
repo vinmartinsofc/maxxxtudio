@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <utility>
@@ -206,10 +208,50 @@ struct WaveformColumn
     float flatness = 0.0f;
 };
 
+struct WaveformPeakRms
+{
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    float rms = 0.0f;
+    std::uint32_t sampleCount = 0;
+};
+
+struct WaveformCacheLevel
+{
+    int blockSize = 0;
+    int channelCount = 0;
+    std::array<std::vector<WaveformPeakRms>, 2> channels;
+};
+
+class WaveformPyramid final
+{
+public:
+    static constexpr int levelCount = 4;
+
+    std::shared_ptr<const WaveformCacheLevel> getLevel (int index) const noexcept;
+    int getRevision() const noexcept;
+    void publishLevel (int index, std::shared_ptr<const WaveformCacheLevel> level);
+    void setUpdateCallback (std::function<void()> callback);
+
+private:
+    std::array<std::shared_ptr<const WaveformCacheLevel>, levelCount> levels;
+    std::atomic<int> revision { 0 };
+    std::mutex callbackMutex;
+    std::function<void()> updateCallback;
+};
+
+std::array<int, WaveformPyramid::levelCount> waveformBlockSizesForDuration (
+    double durationSeconds) noexcept;
+WaveformCacheLevel buildWaveformLevel (const juce::AudioBuffer<float>& samples,
+                                       int blockSize);
+WaveformCacheLevel reduceWaveformLevel (const WaveformCacheLevel& source,
+                                        int targetBlockSize);
+
 struct AudioFileData
 {
     juce::File file;
     std::shared_ptr<juce::AudioBuffer<float>> samples;
+    std::shared_ptr<WaveformPyramid> waveformPyramid;
     std::vector<roll::WaveformRange> waveform;
     std::vector<float> waveformRms;
     std::vector<WaveformColumn> waveformColumns;
@@ -219,6 +261,9 @@ struct AudioFileData
     std::vector<double> transientSeconds;
     double sampleRate = 0.0;
     double durationSeconds = 0.0;
+    int sourceChannelCount = 0;
+    std::uint64_t sourceFileSize = 0;
+    std::int64_t sourceFileModifiedMilliseconds = 0;
     double estimatedBpm = 0.0;
     juce::String estimatedKey;
 };

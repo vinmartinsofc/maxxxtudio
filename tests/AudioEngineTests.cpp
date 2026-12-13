@@ -38,6 +38,62 @@
 #include <cstdlib>
 #include <fstream>
 
+TEST_CASE ("Waveform pyramid preserves per-channel peak and RMS at every resolution",
+           "[waveform]")
+{
+    juce::AudioBuffer<float> samples (2, 1024);
+    for (int index = 0; index < samples.getNumSamples(); ++index)
+    {
+        samples.setSample (0, index, 0.5f * std::sin (
+            2.0f * juce::MathConstants<float>::pi * static_cast<float> (index) / 16.0f));
+        samples.setSample (1, index, -0.25f);
+    }
+
+    const auto base = buildWaveformLevel (samples, 64);
+    REQUIRE (base.channelCount == 2);
+    REQUIRE (base.channels[0].size() == 16);
+    CHECK (std::abs (base.channels[0][0].minimum + 0.5f) < 1.0e-5f);
+    CHECK (std::abs (base.channels[0][0].maximum - 0.5f) < 1.0e-5f);
+    CHECK (std::abs (base.channels[0][0].rms - 0.353553f) < 1.0e-5f);
+    CHECK (std::abs (base.channels[1][0].minimum + 0.25f) < 1.0e-5f);
+    CHECK (std::abs (base.channels[1][0].maximum + 0.25f) < 1.0e-5f);
+    CHECK (std::abs (base.channels[1][0].rms - 0.25f) < 1.0e-5f);
+
+    const auto coarse = reduceWaveformLevel (base, 256);
+    REQUIRE (coarse.channels[0].size() == 4);
+    CHECK (coarse.channels[0][0].sampleCount == 256);
+    CHECK (std::abs (coarse.channels[0][0].rms - 0.353553f) < 1.0e-5f);
+    CHECK (coarse.channels[1][0].sampleCount == 256);
+    CHECK (std::abs (coarse.channels[1][0].rms - 0.25f) < 1.0e-5f);
+
+    const auto regularFileBlocks = waveformBlockSizesForDuration (3600.0);
+    const auto longFileBlocks = waveformBlockSizesForDuration (3600.1);
+    CHECK (regularFileBlocks[0] == 64);
+    CHECK (longFileBlocks[0] == 256);
+    CHECK (longFileBlocks[3] == 16384);
+}
+
+TEST_CASE ("Waveform display scaling makes quiet audio legible and applies clip gain",
+           "[waveform]")
+{
+    constexpr float quietPeak = 0.0630957f;
+    const auto perceptualPeak = waveformDisplayAmplitude (quietPeak, false);
+    CHECK (perceptualPeak > quietPeak * 2.0f);
+    CHECK (waveformDisplayAmplitude (-quietPeak, false) == -perceptualPeak);
+    CHECK (waveformDisplayAmplitude (quietPeak, false, 1.0f, false) == quietPeak);
+    CHECK (waveformDisplayAmplitude (1.0f, false) == 1.0f);
+    CHECK (waveformDisplayAmplitude (quietPeak, true)
+           > perceptualPeak);
+    CHECK (std::abs (waveformDisplayAmplitude (0.5f, false, 2.0f) - 1.0f) < 1.0e-6f);
+    CHECK (waveformDisplayAmplitude (1.0f, false, 4.0f) == 1.0f);
+
+    const juce::Colour darkInk (0xff0e1116);
+    CHECK (waveformClipHeaderTextColour (juce::Colour (0xff85b5ff).darker (0.15f))
+           == darkInk);
+    CHECK (waveformClipHeaderTextColour (juce::Colours::black) == theme::text());
+    CHECK (waveformClipHeaderTextColour (juce::Colours::white) == darkInk);
+}
+
 TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[theme]")
 {
     juce::PropertiesFile::Options options;
@@ -1321,6 +1377,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     const auto analyzerCombo = std::find_if (comboBoxes.begin(), comboBoxes.end(),
         [] (auto* combo) { return combo->getComboBox().getName() == "eq_analyzer_mode"; });
     REQUIRE (analyzerCombo != comboBoxes.end());
+    CHECK (getParameter ("analyzer_mode")->getValue() == 1.0f);
 #if MAXXXTUDIO_EQ_STAGE4_UI
     CHECK ((*analyzerCombo)->getComboBox().getNumItems() == 3);
 #else
@@ -1377,11 +1434,28 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
         return std::sqrt (sum / samples.size());
     };
     REQUIRE (analyzerRms (postAnalyzer) > analyzerRms (preAnalyzer) * 3.0);
+    const auto analyzerResetGeneration = processor.analyzerResetGeneration();
     processor.resetAnalyzer();
+    CHECK (processor.analyzerResetGeneration() == analyzerResetGeneration + 1);
     CHECK (processor.analyzerSamplesWritten() == 0);
     REQUIRE (processor.copyAnalyzerSnapshot (true, postAnalyzer.data(),
                 static_cast<int> (postAnalyzer.size())) == EqMasterProcessor::analyzerBufferSize);
     REQUIRE (analyzerRms (postAnalyzer) == 0.0);
+    gain->setValue (gain->getValueForText ("0 dB"));
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+    {
+        const float value = 0.1f * std::sin (juce::MathConstants<float>::twoPi
+                                             * 1000.0f * static_cast<float> (sample) / 48000.0f);
+        buffer.setSample (0, sample, value);
+        buffer.setSample (1, sample, value);
+    }
+    processor.processBlock (buffer, midi);
+    double flatRms = 0.0;
+    for (int sample = 2048; sample < buffer.getNumSamples(); ++sample)
+        flatRms += std::pow (buffer.getSample (0, sample), 2.0);
+    flatRms = std::sqrt (flatRms / 2048.0);
+    CHECK (std::abs (flatRms - 0.1 / std::sqrt (2.0)) < 0.002);
+    gain->setValue (gain->getValueForText ("18 dB"));
 #if MAXXXTUDIO_EQ_STAGE4_UI
     std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> preBins {}, postBins {};
     postBins[200] = 0.5f;
@@ -1391,6 +1465,18 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
         static_cast<int> (preBins.size()), 48000.0f, 4096.0f / 48000.0f);
     spectrum.setDisplayMode (mx::MxEqSpectrum::DisplayMode::preAndPost);
     CHECK (spectrum.getMaximumDb() > -90.0f);
+    mx::MxEqSpectrum batchedSpectrum;
+    batchedSpectrum.setGraphSize (320, 130);
+    batchedSpectrum.setDisplayMode (mx::MxEqSpectrum::DisplayMode::preAndPost);
+    CHECK (batchedSpectrum.addAnalyzerData (preBins.data(), postBins.data(),
+        static_cast<int> (preBins.size()), 48000.0f, 4096.0f / 48000.0f));
+    postBins[200] = 0.8f;
+    CHECK (batchedSpectrum.addAnalyzerData (preBins.data(), postBins.data(),
+        static_cast<int> (preBins.size()), 48000.0f, 4096.0f / 48000.0f));
+    CHECK (batchedSpectrum.getMaximumDb() <= -89.0f);
+    CHECK (batchedSpectrum.publishAnalyzerData());
+    CHECK (batchedSpectrum.getMaximumDb() > -90.0f);
+    CHECK_FALSE (batchedSpectrum.publishAnalyzerData());
     juce::Image spectrumImage (juce::Image::ARGB, 320, 130, true);
     juce::Graphics spectrumGraphics (spectrumImage);
     spectrum.paint (spectrumGraphics);
@@ -1442,6 +1528,70 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     REQUIRE (states[0].state.getSize() > 0);
     REQUIRE (states[1].state.getSize() > 0);
     REQUIRE (states[2].state.getSize() > 0);
+}
+
+TEST_CASE ("EQ analyzer FIFO handles variable blocks, silence, and sample-rate restarts")
+{
+    EqMasterProcessor processor;
+    juce::MidiBuffer midi;
+    processor.prepareToPlay (44100.0, 64);
+
+    const auto processTone = [&] (int sampleCount, float frequency, double rate,
+                                  bool addTransient = false)
+    {
+        juce::AudioBuffer<float> buffer (2, sampleCount);
+        for (int sample = 0; sample < sampleCount; ++sample)
+        {
+            auto value = 0.2f * std::sin (juce::MathConstants<float>::twoPi
+                * frequency * static_cast<float> (sample) / static_cast<float> (rate));
+            if (addTransient && sample == sampleCount / 2)
+                value += 0.75f;
+            buffer.setSample (0, sample, value);
+            buffer.setSample (1, sample, value);
+        }
+        processor.processBlock (buffer, midi);
+    };
+
+    int totalSamples = 0;
+    constexpr std::array<int, 9> blockSizes { 64, 127, 256, 511, 1024, 31, 2048, 1536, 4096 };
+    for (const auto blockSize : blockSizes)
+    {
+        processTone (blockSize, 82.4f, 44100.0, true);
+        totalSamples += blockSize;
+    }
+    CHECK (processor.analyzerSamplesWritten() == static_cast<std::uint64_t> (totalSamples));
+
+    std::array<float, EqMasterProcessor::analyzerBufferSize> snapshot {};
+    REQUIRE (processor.copyAnalyzerSnapshot (false, snapshot.data(),
+                static_cast<int> (snapshot.size())) == EqMasterProcessor::analyzerBufferSize);
+    const auto rms = [] (const auto& samples)
+    {
+        double energy = 0.0;
+        for (const auto sample : samples)
+            energy += static_cast<double> (sample) * sample;
+        return std::sqrt (energy / static_cast<double> (samples.size()));
+    };
+    CHECK (rms (snapshot) > 0.1);
+
+    for (int block = 0; block < 8; ++block)
+    {
+        juce::AudioBuffer<float> silence (2, 1024);
+        silence.clear();
+        processor.processBlock (silence, midi);
+    }
+    REQUIRE (processor.copyAnalyzerSnapshot (false, snapshot.data(),
+                static_cast<int> (snapshot.size())) == EqMasterProcessor::analyzerBufferSize);
+    CHECK (rms (snapshot) == 0.0);
+
+    const auto resetGeneration = processor.analyzerResetGeneration();
+    processor.prepareToPlay (48000.0, 256);
+    CHECK (processor.analyzerSamplesWritten() == 0);
+    CHECK (processor.analyzerResetGeneration() == resetGeneration);
+    for (int block = 0; block < 16; ++block)
+        processTone (512, 8000.0f, 48000.0);
+    REQUIRE (processor.copyAnalyzerSnapshot (false, snapshot.data(),
+                static_cast<int> (snapshot.size())) == EqMasterProcessor::analyzerBufferSize);
+    CHECK (rms (snapshot) > 0.1);
 }
 
 TEST_CASE ("EQ Master factory presets load from categories and include output gain")

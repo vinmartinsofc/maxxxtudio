@@ -569,6 +569,18 @@ if(ROLL_BUILD_TESTS)
         DEPENDS plugin_preview_renderer
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         VERBATIM)
+    add_custom_target(generate_waveform_before_previews
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--waveform-before"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(generate_waveform_after_previews
+        COMMAND $<TARGET_FILE:plugin_preview_renderer>
+                "${PROJECT_SOURCE_DIR}/docs/previews" "--waveform-after"
+        DEPENDS plugin_preview_renderer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        VERBATIM)
 
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp

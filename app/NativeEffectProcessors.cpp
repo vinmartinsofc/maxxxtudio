@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -2070,18 +2071,624 @@ std::vector<mx::MxFactoryPreset> loadEqMasterFactoryPresets (
     return result;
 }
 
+class EqAnalyzerWorker final : public juce::Thread
+{
+public:
+    using DisplayMode = mx::MxEqSpectrum::DisplayMode;
+
+    explicit EqAnalyzerWorker (EqMasterProcessor& processor)
+        : juce::Thread ("EQ analyzer"), equalizer (processor), fft (13)
+    {
+        preDb.fill (minimumDb);
+        postDb.fill (minimumDb);
+        prePeakDb.fill (minimumDb);
+        postPeakDb.fill (minimumDb);
+        prePeakHold.fill (0.0f);
+        postPeakHold.fill (0.0f);
+        for (int index = 0; index < EqMasterProcessor::analyzerBufferSize; ++index)
+            hannWindow[static_cast<std::size_t> (index)] = 0.5f - 0.5f * std::cos (
+                juce::MathConstants<float>::twoPi * static_cast<float> (index)
+                / static_cast<float> (EqMasterProcessor::analyzerBufferSize - 1));
+    }
+
+    ~EqAnalyzerWorker() override
+    {
+        stopWorker();
+    }
+
+    void startWorker()
+    {
+        if (! isThreadRunning())
+            startThread (juce::Thread::Priority::low);
+        equalizer.wakeAnalyzerWorker();
+    }
+
+    void stopWorker()
+    {
+        if (! isThreadRunning())
+            return;
+        signalThreadShouldExit();
+        equalizer.wakeAnalyzerWorker();
+        stopThread (1000);
+    }
+
+    void setConfiguration (int width, int height, float scale, const mx::MxSkin& skin,
+                           DisplayMode mode)
+    {
+        const auto nextScale = juce::jmax (1.0f, scale);
+        const juce::ScopedLock lock (configurationLock);
+        const bool same = configuration.width == width && configuration.height == height
+            && configuration.scale == nextScale && configuration.mode == mode
+            && configuration.skin.lavaAmberToken == skin.lavaAmberToken
+            && configuration.skin.lavaCoreToken == skin.lavaCoreToken
+            && configuration.skin.textSecondary == skin.textSecondary;
+        if (same)
+            return;
+        configuration.width = width;
+        configuration.height = height;
+        configuration.scale = nextScale;
+        configuration.skin = skin;
+        configuration.mode = mode;
+        ++configuration.version;
+        equalizer.wakeAnalyzerWorker();
+    }
+
+    std::shared_ptr<const juce::Image> latestImage() const
+    {
+        return publishedImage.load (std::memory_order_acquire);
+    }
+
+    std::uint64_t imageVersion() const noexcept
+    {
+        return publishedVersion.load (std::memory_order_acquire);
+    }
+
+    float peakMagnitude() const noexcept
+    {
+        return latestPeakMagnitude.load (std::memory_order_acquire);
+    }
+
+private:
+    struct Configuration
+    {
+        int width = 0;
+        int height = 0;
+        float scale = 1.0f;
+        mx::MxSkin skin;
+        DisplayMode mode = DisplayMode::pre;
+        std::uint64_t version = 0;
+    };
+
+    static constexpr int maximumColumns = 512;
+    static constexpr float minimumDb = -90.0f;
+    static constexpr float maximumDb = 0.0f;
+    static constexpr float minimumFrequency = 20.0f;
+    static constexpr float maximumFrequency = 20000.0f;
+    static constexpr float peakHoldSeconds = 1.0f;
+    static constexpr float attackTimeSeconds = 0.25f;
+    static constexpr float releaseDbPerSecond = 10.0f;
+    static constexpr float peakReleaseDbPerSecond = 6.0f;
+    static constexpr float silenceThreshold = 1.0e-4f;
+    static constexpr float silenceResetSeconds = 2.5f;
+    static constexpr float silenceDecayMultiplier = 6.0f;
+    static constexpr float pausedDecayMultiplier = 4.0f;
+    static constexpr float pausedSpectrumClearSeconds = 3.0f;
+
+    void run() override
+    {
+        std::uint64_t lastObservedSamples = 0;
+        std::uint64_t lastResetGeneration = 0;
+        std::uint64_t lastFrameEnd = 0;
+        std::uint64_t renderedConfigurationVersion = 0;
+        float mappedSampleRate = 0.0f;
+        float continuousSilenceSeconds = 0.0f;
+        int mappedWidth = 0;
+        auto lastAudioFrameAt = std::chrono::steady_clock::now();
+        auto lastDecayAt = lastAudioFrameAt;
+
+        while (! threadShouldExit())
+        {
+            equalizer.waitForAnalyzerWorkerSignal (33);
+            if (threadShouldExit())
+                break;
+
+            Configuration current;
+            {
+                const juce::ScopedLock lock (configurationLock);
+                current = configuration;
+            }
+
+            const auto samplesWritten = equalizer.analyzerSamplesWritten();
+            bool dataChanged = false;
+            const auto resetGeneration = equalizer.analyzerResetGeneration();
+            if (resetGeneration != lastResetGeneration)
+            {
+                prePeakDb = preDb;
+                postPeakDb = postDb;
+                prePeakHold.fill (0.0f);
+                postPeakHold.fill (0.0f);
+                lastResetGeneration = resetGeneration;
+                dataChanged = true;
+            }
+            if (samplesWritten < lastObservedSamples)
+            {
+                lastFrameEnd = 0;
+                continuousSilenceSeconds = 0.0f;
+            }
+            lastObservedSamples = samplesWritten;
+
+            const auto sampleRate = equalizer.analyzerSampleRateHz();
+            const auto hop = static_cast<std::uint64_t> (EqMasterProcessor::analyzerHopSize);
+            const auto firstFrameEnd = static_cast<std::uint64_t> (
+                EqMasterProcessor::analyzerBufferSize);
+            const auto frameEnd = samplesWritten < firstFrameEnd ? 0
+                : firstFrameEnd + ((samplesWritten - firstFrameEnd) / hop) * hop;
+
+            bool processedAudioFrame = false;
+            if (frameEnd != 0 && frameEnd > lastFrameEnd)
+            {
+                const int preCount = equalizer.copyAnalyzerSnapshotAt (
+                    false, preSamples.data(), static_cast<int> (preSamples.size()), frameEnd);
+                const int postCount = equalizer.copyAnalyzerSnapshotAt (
+                    true, postSamples.data(), static_cast<int> (postSamples.size()), frameEnd);
+                if (preCount == EqMasterProcessor::analyzerBufferSize
+                    && postCount == EqMasterProcessor::analyzerBufferSize)
+                {
+                    if (mappedWidth != current.width || mappedSampleRate != sampleRate)
+                    {
+                        updateFrequencyMapping (current.width, sampleRate);
+                        mappedWidth = current.width;
+                        mappedSampleRate = sampleRate;
+                    }
+
+                    transform (preSamples, preMagnitudes);
+                    transform (postSamples, postMagnitudes);
+                    auto peakMagnitude = 0.0f;
+                    for (std::size_t bin = 0; bin < preMagnitudes.size(); ++bin)
+                        peakMagnitude = std::max (
+                            peakMagnitude, std::max (preMagnitudes[bin], postMagnitudes[bin]));
+                    latestPeakMagnitude.store (peakMagnitude, std::memory_order_release);
+                    const auto elapsedSamples = lastFrameEnd == 0 ? hop : frameEnd - lastFrameEnd;
+                    const auto elapsedSeconds = static_cast<float> (elapsedSamples) / sampleRate;
+                    if (peakMagnitude <= silenceThreshold)
+                        continuousSilenceSeconds += elapsedSeconds;
+                    else
+                        continuousSilenceSeconds = 0.0f;
+                    const auto spectrumElapsedSeconds = peakMagnitude <= silenceThreshold
+                        ? elapsedSeconds * silenceDecayMultiplier : elapsedSeconds;
+                    const bool preChanged = updateBand (
+                        preMagnitudes, preDb, prePeakDb, prePeakHold,
+                        spectrumElapsedSeconds);
+                    const bool postChanged = updateBand (
+                        postMagnitudes, postDb, postPeakDb, postPeakHold,
+                        spectrumElapsedSeconds);
+                    dataChanged = dataChanged || preChanged || postChanged;
+                    if (continuousSilenceSeconds >= silenceResetSeconds)
+                    {
+                        const auto hasResidualSpectrum = std::any_of (
+                            preDb.begin(), preDb.begin() + columnCount,
+                            [] (float value) { return value > minimumDb; })
+                            || std::any_of (postDb.begin(), postDb.begin() + columnCount,
+                                [] (float value) { return value > minimumDb; })
+                            || std::any_of (prePeakDb.begin(), prePeakDb.begin() + columnCount,
+                                [] (float value) { return value > minimumDb; })
+                            || std::any_of (postPeakDb.begin(), postPeakDb.begin() + columnCount,
+                                [] (float value) { return value > minimumDb; });
+                        if (hasResidualSpectrum)
+                        {
+                            preDb.fill (minimumDb);
+                            postDb.fill (minimumDb);
+                            prePeakDb.fill (minimumDb);
+                            postPeakDb.fill (minimumDb);
+                            prePeakHold.fill (0.0f);
+                            postPeakHold.fill (0.0f);
+                            dataChanged = true;
+                        }
+                    }
+                    lastFrameEnd = frameEnd;
+                    hasAnalyzerFrame = true;
+                    processedAudioFrame = true;
+                    lastAudioFrameAt = std::chrono::steady_clock::now();
+                    lastDecayAt = lastAudioFrameAt;
+                }
+            }
+
+            // Some hosts stop calling the processor while transport is paused.
+            // Continue releasing the display from wall-clock time so the last
+            // spectrum frame cannot remain frozen on screen.
+            const auto now = std::chrono::steady_clock::now();
+            if (! processedAudioFrame && hasAnalyzerFrame
+                && now - lastAudioFrameAt >= std::chrono::milliseconds (60))
+            {
+                const auto elapsedSeconds = std::clamp (
+                    std::chrono::duration<float> (now - lastDecayAt).count(), 0.0f, 0.1f);
+                lastDecayAt = now;
+                preMagnitudes.fill (0.0f);
+                postMagnitudes.fill (0.0f);
+                const auto pausedDecaySeconds = elapsedSeconds * pausedDecayMultiplier;
+                const bool preChanged = updateBand (
+                    preMagnitudes, preDb, prePeakDb, prePeakHold, pausedDecaySeconds);
+                const bool postChanged = updateBand (
+                    postMagnitudes, postDb, postPeakDb, postPeakHold, pausedDecaySeconds);
+                dataChanged = dataChanged || preChanged || postChanged;
+                continuousSilenceSeconds += elapsedSeconds;
+                latestPeakMagnitude.store (0.0f, std::memory_order_release);
+
+                const auto pausedForSeconds =
+                    std::chrono::duration<float> (now - lastAudioFrameAt).count();
+                if (continuousSilenceSeconds >= silenceResetSeconds
+                    || pausedForSeconds >= pausedSpectrumClearSeconds)
+                {
+                    const auto hasResidualSpectrum = std::any_of (
+                        preDb.begin(), preDb.begin() + columnCount,
+                        [] (float value) { return value > minimumDb; })
+                        || std::any_of (postDb.begin(), postDb.begin() + columnCount,
+                            [] (float value) { return value > minimumDb; })
+                        || std::any_of (prePeakDb.begin(), prePeakDb.begin() + columnCount,
+                            [] (float value) { return value > minimumDb; })
+                        || std::any_of (postPeakDb.begin(), postPeakDb.begin() + columnCount,
+                            [] (float value) { return value > minimumDb; });
+                    if (hasResidualSpectrum)
+                    {
+                        preDb.fill (minimumDb);
+                        postDb.fill (minimumDb);
+                        prePeakDb.fill (minimumDb);
+                        postPeakDb.fill (minimumDb);
+                        prePeakHold.fill (0.0f);
+                        postPeakHold.fill (0.0f);
+                        dataChanged = true;
+                    }
+                }
+            }
+
+            const bool configurationChanged =
+                current.version != renderedConfigurationVersion;
+            if ((dataChanged || configurationChanged) && current.width > 1
+                && current.height > 1)
+            {
+                if (mappedWidth != current.width || mappedSampleRate != sampleRate)
+                {
+                    updateFrequencyMapping (current.width, sampleRate);
+                    mappedWidth = current.width;
+                    mappedSampleRate = sampleRate;
+                }
+                renderImage (current);
+                renderedConfigurationVersion = current.version;
+            }
+        }
+    }
+
+    void updateFrequencyMapping (int width, float sampleRate)
+    {
+        columnCount = juce::jlimit (2, maximumColumns, (width + 1) / 2 + 1);
+        const int nyquistBin = EqMasterProcessor::analyzerBufferSize / 2;
+        for (int column = 0; column < columnCount; ++column)
+        {
+            const auto proportion = static_cast<float> (column)
+                                 / static_cast<float> (columnCount - 1);
+            const auto frequency = minimumFrequency
+                * std::pow (maximumFrequency / minimumFrequency, proportion);
+            const auto scale = static_cast<float> (nyquistBin * 2) / sampleRate;
+            const auto lower = frequency * std::pow (2.0f, -1.0f / 12.0f);
+            const auto upper = frequency * std::pow (2.0f, 1.0f / 12.0f);
+            firstBins[static_cast<std::size_t> (column)] = juce::jlimit (
+                1, nyquistBin, static_cast<int> (std::floor (lower * scale)));
+            lastBins[static_cast<std::size_t> (column)] = juce::jlimit (
+                firstBins[static_cast<std::size_t> (column)], nyquistBin,
+                static_cast<int> (std::ceil (upper * scale)));
+            columnFrequencies[static_cast<std::size_t> (column)] = frequency;
+        }
+    }
+
+    void transform (const std::array<float, EqMasterProcessor::analyzerBufferSize>& samples,
+                    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1>& magnitudes)
+    {
+        fftData.fill (0.0f);
+        for (int index = 0; index < EqMasterProcessor::analyzerBufferSize; ++index)
+            fftData[static_cast<std::size_t> (index)] =
+                samples[static_cast<std::size_t> (index)]
+                * hannWindow[static_cast<std::size_t> (index)];
+        fft.performFrequencyOnlyForwardTransform (fftData.data());
+        for (int bin = 0; bin <= EqMasterProcessor::analyzerBufferSize / 2; ++bin)
+            magnitudes[static_cast<std::size_t> (bin)] =
+                fftData[static_cast<std::size_t> (bin)]
+                / static_cast<float> (EqMasterProcessor::analyzerBufferSize / 2);
+    }
+
+    bool updateBand (
+        const std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1>& bins,
+        std::array<float, maximumColumns>& smoothed,
+        std::array<float, maximumColumns>& peak,
+        std::array<float, maximumColumns>& hold, float elapsedSeconds)
+    {
+        bool changed = false;
+        for (int column = 0; column < columnCount; ++column)
+        {
+            const auto index = static_cast<std::size_t> (column);
+            double power = 0.0;
+            int count = 0;
+            for (int bin = firstBins[index]; bin <= lastBins[index]; ++bin)
+            {
+                const auto magnitude = bins[static_cast<std::size_t> (bin)];
+                power += static_cast<double> (magnitude) * magnitude;
+                ++count;
+            }
+            const auto magnitude = count > 0
+                ? std::sqrt (power / static_cast<double> (count)) : 0.0;
+            auto targetDb = magnitude > 0.0
+                ? 20.0f * std::log10 (static_cast<float> (magnitude))
+                    + 4.5f * std::log2 (columnFrequencies[index] / 1000.0f)
+                : minimumDb;
+            targetDb = juce::jlimit (minimumDb, maximumDb, targetDb);
+            const auto oldSmoothed = smoothed[index];
+            const auto oldPeak = peak[index];
+            if (targetDb >= smoothed[index])
+            {
+                const auto attackAlpha = 1.0f - std::exp (
+                    -juce::jmax (0.0f, elapsedSeconds) / attackTimeSeconds);
+                smoothed[index] += (targetDb - smoothed[index]) * attackAlpha;
+            }
+            else
+                smoothed[index] = juce::jmax (
+                    targetDb, smoothed[index] - releaseDbPerSecond
+                                          * juce::jmax (0.0f, elapsedSeconds));
+
+            if (smoothed[index] >= peak[index])
+            {
+                peak[index] = smoothed[index];
+                hold[index] = peakHoldSeconds;
+            }
+            else if (hold[index] > 0.0f)
+                hold[index] = juce::jmax (0.0f, hold[index] - elapsedSeconds);
+            else
+                peak[index] = juce::jmax (
+                    smoothed[index], peak[index] - peakReleaseDbPerSecond * elapsedSeconds);
+            changed = changed || oldSmoothed != smoothed[index] || oldPeak != peak[index];
+        }
+        return changed;
+    }
+
+    static float yForDb (float db, int height)
+    {
+        const auto normalized = juce::jlimit (0.0f, 1.0f, (db - minimumDb)
+                                                            / (maximumDb - minimumDb));
+        return 8.0f + juce::jmax (0.0f, static_cast<float> (height) - 16.0f)
+                    * (1.0f - normalized);
+    }
+
+    juce::Path buildCurve (const std::array<float, maximumColumns>& values,
+                           const Configuration& config, int columns, bool dashed = false) const
+    {
+        juce::Path curve;
+        if (columns < 2)
+            return curve;
+        const auto plotLeft = juce::jmin (
+            mx::MxEqSpectrum::frequencyPlotLeftInset,
+            static_cast<float> (config.width - 1));
+        const auto plotWidth = static_cast<float> (config.width - 1) - plotLeft;
+        const auto pointFor = [&] (int column)
+        {
+            const auto x = plotLeft + static_cast<float> (column) * plotWidth
+                                     / static_cast<float> (columns - 1);
+            const auto y = yForDb (values[static_cast<std::size_t> (column)], config.height);
+            return juce::Point<float> (x, y);
+        };
+        if (dashed)
+        {
+            for (int column = 0; column < columns; column += 2)
+            {
+                curve.startNewSubPath (pointFor (column));
+                curve.lineTo (pointFor (juce::jmin (column + 1, columns - 1)));
+            }
+            return curve;
+        }
+        curve.startNewSubPath (pointFor (0));
+        for (int column = 1; column < columns - 1; ++column)
+        {
+            const auto current = pointFor (column);
+            const auto next = pointFor (column + 1);
+            curve.quadraticTo (current, (current + next) * 0.5f);
+        }
+        curve.lineTo (pointFor (columns - 1));
+        return curve;
+    }
+
+    void renderImage (const Configuration& config)
+    {
+        std::array<float, maximumColumns> combinedPeak {};
+        float maximumLevel = minimumDb;
+        for (int column = 0; column < columnCount; ++column)
+        {
+            const auto index = static_cast<std::size_t> (column);
+            const auto level = config.mode == DisplayMode::preAndPost
+                ? std::max (preDb[index], postDb[index])
+                : config.mode == DisplayMode::post ? postDb[index] : preDb[index];
+            maximumLevel = std::max (maximumLevel, level);
+            combinedPeak[index] = config.mode == DisplayMode::preAndPost
+                ? std::max (prePeakDb[index], postPeakDb[index])
+                : config.mode == DisplayMode::post ? postPeakDb[index] : prePeakDb[index];
+        }
+
+        auto prePath = buildCurve (preDb, config, columnCount);
+        auto postPath = buildCurve (postDb, config, columnCount);
+        const auto plotLeft = juce::jmin (
+            mx::MxEqSpectrum::frequencyPlotLeftInset,
+            static_cast<float> (config.width - 1));
+        auto preFill = prePath;
+        auto postFill = postPath;
+        preFill.lineTo (static_cast<float> (config.width), static_cast<float> (config.height));
+        preFill.lineTo (plotLeft, static_cast<float> (config.height));
+        preFill.closeSubPath();
+        postFill.lineTo (static_cast<float> (config.width), static_cast<float> (config.height));
+        postFill.lineTo (plotLeft, static_cast<float> (config.height));
+        postFill.closeSubPath();
+        auto peakPath = buildCurve (combinedPeak, config, columnCount, true);
+
+        const auto pixelWidth = juce::jmax (1, juce::roundToInt (config.width * config.scale));
+        const auto pixelHeight = juce::jmax (1, juce::roundToInt (config.height * config.scale));
+        auto& next = buffers[static_cast<std::size_t> (nextBuffer)];
+        const auto published = publishedImage.load (std::memory_order_acquire);
+        if (next == nullptr || next.use_count() > 1
+            || (published != nullptr && next.get() == published.get()))
+            next = std::make_shared<juce::Image> (
+                juce::Image::ARGB, pixelWidth, pixelHeight, true);
+        else if (next->getWidth() != pixelWidth || next->getHeight() != pixelHeight)
+            next = std::make_shared<juce::Image> (
+                juce::Image::ARGB, pixelWidth, pixelHeight, true);
+        // The image buffers are reused. Drawing transparent pixels with
+        // fillAll() can leave the previous frame in place, so clear the image
+        // storage before compositing the next spectrum frame.
+        next->clear (next->getBounds(), juce::Colours::transparentBlack);
+        juce::Graphics graphics (*next);
+        graphics.addTransform (juce::AffineTransform::scale (config.scale));
+
+        // Fade over a wide range so the spectrum disappears smoothly in silence.
+        const auto opacity = juce::jlimit (0.0f, 1.0f,
+                                           (maximumLevel - minimumDb) / 18.0f);
+        const auto preIsVisible = config.mode != DisplayMode::post;
+        const auto postIsVisible = config.mode != DisplayMode::pre;
+        const auto preColour = config.mode == DisplayMode::preAndPost
+            ? config.skin.textSecondary.withAlpha (0.72f) : config.skin.lavaAmberToken;
+        const auto postColour = config.skin.lavaAmberToken;
+        if (preIsVisible && opacity > 0.0f)
+        {
+            graphics.setGradientFill (juce::ColourGradient (
+                preColour.withMultipliedAlpha (
+                    (config.mode == DisplayMode::preAndPost ? 0.15f : 0.35f) * opacity),
+                config.width * 0.5f, 0.0f,
+                preColour.withMultipliedAlpha (0.02f * opacity), config.width * 0.5f,
+                static_cast<float> (config.height), false));
+            graphics.fillPath (preFill);
+            const auto preStrokeAlpha = config.mode == DisplayMode::preAndPost
+                ? 0.35f : 0.85f;
+            graphics.setColour (preColour.withMultipliedAlpha (
+                preStrokeAlpha * opacity));
+            graphics.strokePath (prePath, juce::PathStrokeType (1.5f));
+        }
+        if (postIsVisible && opacity > 0.0f)
+        {
+            graphics.setGradientFill (juce::ColourGradient (
+                postColour.withMultipliedAlpha (0.35f * opacity),
+                config.width * 0.5f, 0.0f,
+                postColour.withMultipliedAlpha (0.02f * opacity),
+                config.width * 0.5f, static_cast<float> (config.height), false));
+            graphics.fillPath (postFill);
+            graphics.setColour (postColour.withMultipliedAlpha (0.90f * opacity));
+            graphics.strokePath (postPath, juce::PathStrokeType (1.5f));
+        }
+        if (opacity > 0.0f)
+        {
+            graphics.setColour (config.skin.lavaCoreToken.withAlpha (0.72f * opacity));
+            graphics.strokePath (peakPath, juce::PathStrokeType (1.0f));
+        }
+
+        struct LegendEntry
+        {
+            const char* label;
+            juce::Colour colour;
+            int width;
+            bool dashed;
+        };
+        const std::array<LegendEntry, 3> entries {{
+            { "PRE", preColour, 38, false },
+            { "POST", postColour, 42, false },
+            { "PEAK", config.skin.lavaCoreToken.withAlpha (0.75f), 44, true }
+        }};
+        std::array<LegendEntry, 3> activeEntries {};
+        int activeEntryCount = 0;
+        if (preIsVisible)
+            activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[0];
+        if (postIsVisible)
+            activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[1];
+        if (opacity > 0.0f && ! peakPath.isEmpty())
+            activeEntries[static_cast<std::size_t> (activeEntryCount++)] = entries[2];
+        auto legendX = config.width - 8;
+        for (int index = activeEntryCount - 1; index >= 0; --index)
+            legendX -= activeEntries[static_cast<std::size_t> (index)].width;
+        legendX -= juce::jmax (0, activeEntryCount - 1) * 4;
+        auto itemX = legendX;
+        graphics.setFont (juce::Font (juce::FontOptions (10.0f)));
+        for (int index = 0; index < activeEntryCount; ++index)
+        {
+            const auto& entry = activeEntries[static_cast<std::size_t> (index)];
+            graphics.setColour (entry.colour);
+            if (entry.dashed)
+            {
+                for (int x = itemX; x < itemX + 10; x += 5)
+                    graphics.drawLine (static_cast<float> (x), 13.0f,
+                                       static_cast<float> (juce::jmin (x + 3, itemX + 10)),
+                                       13.0f, 1.0f);
+            }
+            else
+                graphics.drawLine (static_cast<float> (itemX), 13.0f,
+                                   static_cast<float> (itemX + 10), 13.0f, 1.5f);
+            graphics.setColour (config.skin.textSecondary.withAlpha (0.85f));
+            graphics.drawText (entry.label, itemX + 14, 7, entry.width - 14, 12,
+                               juce::Justification::centredLeft);
+            itemX += entry.width + 4;
+        }
+
+        std::shared_ptr<const juce::Image> immutableImage = next;
+        publishedImage.store (std::move (immutableImage), std::memory_order_release);
+        publishedVersion.fetch_add (1, std::memory_order_release);
+        nextBuffer = 1 - nextBuffer;
+    }
+
+    EqMasterProcessor& equalizer;
+    juce::dsp::FFT fft;
+    juce::CriticalSection configurationLock;
+    Configuration configuration;
+    std::atomic<std::shared_ptr<const juce::Image>> publishedImage;
+    std::atomic<std::uint64_t> publishedVersion { 0 };
+    std::atomic<float> latestPeakMagnitude { 0.0f };
+    std::array<std::shared_ptr<juce::Image>, 2> buffers {};
+    int nextBuffer = 0;
+    std::array<float, EqMasterProcessor::analyzerBufferSize * 2> fftData {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize> preSamples {}, postSamples {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize> hannWindow {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> preMagnitudes {};
+    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> postMagnitudes {};
+    std::array<float, maximumColumns> preDb {}, postDb {}, prePeakDb {}, postPeakDb {};
+    std::array<float, maximumColumns> prePeakHold {}, postPeakHold {};
+    std::array<float, maximumColumns> columnFrequencies {};
+    std::array<int, maximumColumns> firstBins {}, lastBins {};
+    int columnCount = 0;
+    bool hasAnalyzerFrame = false;
+};
+
 class EqMasterEditor final : public juce::AudioProcessorEditor,
-                             private juce::Timer
+                             private juce::Timer,
+                             private juce::AudioProcessorParameter::Listener
 {
 public:
     explicit EqMasterEditor (EqMasterProcessor& processor)
-        : juce::AudioProcessorEditor (processor), equalizer (processor), fft (13),
+        : juce::AudioProcessorEditor (processor), equalizer (processor),
+          analyzerWorker (processor),
           shell ({}, {}, mx::MxSizeClass::M)
     {
         setResizable (false, false);
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
         setSize (size.x, size.y);
         selectedBands[0] = true;
+        static constexpr std::array<const char*, 6> bandParameterSuffixes {
+            "enabled", "frequency", "gain", "quality", "type", "slope"
+        };
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+            for (int offset = 0; offset < 6; ++offset)
+                bandParameters[static_cast<std::size_t> (band)]
+                              [static_cast<std::size_t> (offset)] = parameterWithId (
+                    processor, "band" + juce::String (band + 1) + "_"
+                        + bandParameterSuffixes[static_cast<std::size_t> (offset)]);
+        outputGainParameter = parameterWithId (processor, "output_gain");
+        modeParameter = parameterWithId (processor, "mode");
+        analyzerModeParameter = parameterWithId (processor, "analyzer_mode");
+        for (auto& band : bandParameters)
+            for (auto* parameter : band)
+                if (parameter != nullptr)
+                    parameter->addListener (this);
+        for (auto* parameter : { outputGainParameter, modeParameter, analyzerModeParameter })
+            if (parameter != nullptr)
+                parameter->addListener (this);
 
         shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
@@ -2100,6 +2707,7 @@ public:
         const auto initialGraph = display.getContentBounds();
         spectrum.setGraphSize (juce::roundToInt (initialGraph.getWidth()),
                                juce::roundToInt (initialGraph.getHeight()));
+        spectrum.setDeviceScaleFactor (display.getDesktopScaleFactor());
 #endif
         display.onMouseDown = [this] (const juce::MouseEvent& event)
         {
@@ -2137,6 +2745,7 @@ public:
                 }
                 refreshSelectedBand();
                 refreshBandPads();
+                parameterStateDirty.store (true, std::memory_order_release);
                 display.repaint();
             };
             body.addAndMakeVisible (*button);
@@ -2178,12 +2787,13 @@ public:
         channelMode.addItem ("Side", 3);
         channelMode.getComboBox().onChange = [this]
         {
-            auto* parameter = parameterWithId (equalizer, "mode");
-            if (parameter != nullptr)
+            if (modeParameter != nullptr)
             {
-                parameter->beginChangeGesture();
-                parameter->setValue (static_cast<float> (channelMode.getSelectedId() - 1) * 0.5f);
-                parameter->endChangeGesture();
+                modeParameter->beginChangeGesture();
+                modeParameter->setValue (
+                    static_cast<float> (channelMode.getSelectedId() - 1) * 0.5f);
+                modeParameter->endChangeGesture();
+                parameterStateDirty.store (true, std::memory_order_release);
             }
         };
         body.addAndMakeVisible (channelMode);
@@ -2199,18 +2809,21 @@ public:
         {
             analyzerDisplayMode = std::clamp (analyzerMode.getSelectedId() - 1, 0, 2);
             if (analyzerDisplayMode != 2)
-                if (auto* parameter = parameterWithId (equalizer, "analyzer_mode"))
+                if (analyzerModeParameter != nullptr)
                 {
-                    parameter->beginChangeGesture();
-                    parameter->setValue (static_cast<float> (analyzerDisplayMode));
-                    parameter->endChangeGesture();
+                    analyzerModeParameter->beginChangeGesture();
+                    analyzerModeParameter->setValue (static_cast<float> (analyzerDisplayMode));
+                    analyzerModeParameter->endChangeGesture();
                 }
 #if MAXXXTUDIO_EQ_STAGE4_UI
             spectrum.setDisplayMode (analyzerDisplayMode == 2
                 ? mx::MxEqSpectrum::DisplayMode::preAndPost
                 : analyzerDisplayMode == 1 ? mx::MxEqSpectrum::DisplayMode::post
-                                           : mx::MxEqSpectrum::DisplayMode::pre);
+                                           : mx::MxEqSpectrum::DisplayMode::pre, false);
 #endif
+            parameterStateDirty.store (true, std::memory_order_release);
+            configureAnalyzerWorker();
+            display.repaint (display.getLocalBounds());
         };
         body.addAndMakeVisible (analyzerMode);
 
@@ -2220,13 +2833,7 @@ public:
         resetAnalyzerButton.onClick = [this]
         {
             equalizer.resetAnalyzer();
-            nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
-            lastObservedSampleCount = 0;
-            analyzerPeakMagnitudes.fill (0.0f);
-#if MAXXXTUDIO_EQ_STAGE4_UI
-            spectrum.resetPeakHold();
-#endif
-            display.repaint();
+            display.repaint (display.getLocalBounds());
         };
         body.addAndMakeVisible (resetAnalyzerButton);
 
@@ -2252,6 +2859,7 @@ public:
         presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
         presetController->onPresetLoaded = [this]
         {
+            parameterStateDirty.store (true, std::memory_order_release);
             selectedBand = 0;
             selectedBands.fill (false);
             selectedBands[0] = true;
@@ -2297,25 +2905,29 @@ public:
         outputGainControl->getSlider().setRange (0.0, 1.0, 0.001);
         outputGainControl->setValueTextOverride ([this]
         {
-            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
-                return parameter->getText (parameter->getValue(), 24);
+            if (outputGainParameter != nullptr)
+                return outputGainParameter->getText (outputGainParameter->getValue(), 24);
             return juce::String();
         });
         outputGainControl->getSlider().onValueChange = [this]
         {
-            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
-                parameter->setValueNotifyingHost (static_cast<float> (
-                    outputGainControl->getSlider().getValue()));
+            if (outputGainParameter != nullptr)
+            {
+                pendingOutputGainValue = static_cast<float> (
+                    outputGainControl->getSlider().getValue());
+                pendingOutputGainUpdate = true;
+            }
         };
         outputGainControl->getSlider().onDragStart = [this]
         {
-            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
-                parameter->beginChangeGesture();
+            if (outputGainParameter != nullptr)
+                outputGainParameter->beginChangeGesture();
         };
         outputGainControl->getSlider().onDragEnd = [this]
         {
-            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
-                parameter->endChangeGesture();
+            applyPendingParameterUpdates();
+            if (outputGainParameter != nullptr)
+                outputGainParameter->endChangeGesture();
         };
         body.addAndMakeVisible (*outputGainControl);
         refreshOutputGain();
@@ -2341,10 +2953,8 @@ public:
             {
                 const auto value = static_cast<float> (
                     controls[index]->getSlider().getValue());
-                if (index == 0)
-                    setSelectedFrequenciesFromKnob (value);
-                else if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
-                    parameter->setValue (value);
+                pendingKnobValues[index] = value;
+                pendingKnobUpdates[index] = true;
 
                 if (refreshValue)
                     refreshValue();
@@ -2364,6 +2974,7 @@ public:
         };
         controls.front()->getSlider().onDragEnd = [this]
         {
+            applyPendingParameterUpdates();
             const bool hasSelection = hasEnabledSelection();
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
                 if (isBandEnabled (band)
@@ -2381,6 +2992,7 @@ public:
             };
             controls[index]->getSlider().onDragEnd = [this, index]
             {
+                applyPendingParameterUpdates();
                 if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
                     parameter->endChangeGesture();
             };
@@ -2388,24 +3000,71 @@ public:
 
         body.onResize = [this] { layoutControls(); };
         layoutControls();
-        if (auto* analyzer = parameterWithId (equalizer, "analyzer_mode"))
+        if (analyzerModeParameter != nullptr)
         {
-            analyzerDisplayMode = static_cast<int> (std::round (analyzer->getValue()));
+            analyzerDisplayMode = static_cast<int> (
+                std::round (analyzerModeParameter->getValue()));
             analyzerMode.setSelectedId (analyzerDisplayMode + 1,
                                         juce::dontSendNotification);
         }
 #if MAXXXTUDIO_EQ_STAGE4_UI
-        spectrum.setDisplayMode (analyzerDisplayMode == 1
-            ? mx::MxEqSpectrum::DisplayMode::post
-            : mx::MxEqSpectrum::DisplayMode::pre);
+        spectrum.setDisplayMode (analyzerDisplayMode == 2
+            ? mx::MxEqSpectrum::DisplayMode::preAndPost
+            : analyzerDisplayMode == 1 ? mx::MxEqSpectrum::DisplayMode::post
+                                       : mx::MxEqSpectrum::DisplayMode::pre, false);
         spectrum.setSkin (display.getSkin());
 #endif
         refreshSelectedBand();
         refreshBandPads();
-        startTimerHz (30);
+        configureAnalyzerWorker();
+        refreshResponseGraphCache (display.getContentBounds());
     }
 
-    ~EqMasterEditor() override { stopTimer(); }
+    ~EqMasterEditor() override
+    {
+        stopTimer();
+        analyzerWorker.stopWorker();
+        for (auto& band : bandParameters)
+            for (auto* parameter : band)
+                if (parameter != nullptr)
+                    parameter->removeListener (this);
+        for (auto* parameter : { outputGainParameter, modeParameter, analyzerModeParameter })
+            if (parameter != nullptr)
+                parameter->removeListener (this);
+    }
+
+    void parameterValueChanged (int, float) override
+    {
+        parameterStateDirty.store (true, std::memory_order_release);
+    }
+
+    void parameterGestureChanged (int, bool) override {}
+
+    void visibilityChanged() override
+    {
+        updateAnalyzerVisibility();
+    }
+
+    void parentHierarchyChanged() override
+    {
+        updateAnalyzerVisibility();
+    }
+
+    void updateAnalyzerVisibility()
+    {
+        if (canRunAnalyzer())
+        {
+            configureAnalyzerWorker();
+            analyzerWorker.startWorker();
+            if (! isTimerRunning())
+                startTimerHz (30);
+        }
+        else
+        {
+            stopTimer();
+            analyzerWorker.stopWorker();
+        }
+    }
 
     void resized() override
     {
@@ -2414,14 +3073,208 @@ public:
         const auto graph = display.getContentBounds();
         spectrum.setGraphSize (juce::roundToInt (graph.getWidth()),
                                juce::roundToInt (graph.getHeight()));
+        spectrum.setDeviceScaleFactor (display.getDesktopScaleFactor());
 #endif
+        configureAnalyzerWorker();
+        responseGraphCacheValid = false;
+        refreshResponseGraphCache (display.getContentBounds());
     }
 
 #if defined(MAXXXTUDIO_PREVIEW_RENDERER)
     float refreshForPreview()
     {
+        configureAnalyzerWorker();
+        const auto startedAt = juce::Time::getMillisecondCounter();
+        while (analyzerWorker.imageVersion() == 0
+               && juce::Time::getMillisecondCounter() - startedAt < 500)
+            juce::Thread::sleep (2);
         timerCallback();
-        return *std::max_element (analyzerMagnitudes.begin(), analyzerMagnitudes.end());
+        return analyzerWorker.peakMagnitude();
+    }
+
+    bool validateAnalyzerLifecycleForPreview()
+    {
+        configureAnalyzerWorker();
+        analyzerWorker.startWorker();
+        const auto fail = [] (const juce::String& stage)
+        {
+            juce::Logger::writeToLog ("EQ analyzer lifecycle check failed: " + stage);
+            return false;
+        };
+
+        const auto waitForImageAfter = [this] (std::uint64_t previousVersion)
+        {
+            const auto start = juce::Time::getMillisecondCounter();
+            while (analyzerWorker.imageVersion() <= previousVersion
+                   && juce::Time::getMillisecondCounter() - start < 1000)
+                juce::Thread::sleep (1);
+            return analyzerWorker.imageVersion() > previousVersion;
+        };
+        const auto waitUntilSettled = [this]
+        {
+            auto version = analyzerWorker.imageVersion();
+            auto steadySince = juce::Time::getMillisecondCounter();
+            const auto start = steadySince;
+            while (juce::Time::getMillisecondCounter() - start < 2000)
+            {
+                juce::Thread::sleep (5);
+                const auto nextVersion = analyzerWorker.imageVersion();
+                const auto now = juce::Time::getMillisecondCounter();
+                if (nextVersion != version)
+                {
+                    version = nextVersion;
+                    steadySince = now;
+                }
+                else if (now - steadySince >= 100)
+                    return true;
+            }
+            return false;
+        };
+        const auto feedBlock = [this] (int sampleCount, float frequency,
+                                       bool silence, bool transient)
+        {
+            juce::AudioBuffer<float> buffer (2, sampleCount);
+            for (int sample = 0; sample < sampleCount; ++sample)
+            {
+                auto value = silence ? 0.0f : 0.2f * std::sin (
+                    juce::MathConstants<float>::twoPi * frequency
+                    * static_cast<float> (sample) / 48000.0f);
+                if (transient && sample == sampleCount / 2)
+                    value += 0.9f;
+                buffer.setSample (0, sample, value);
+                buffer.setSample (1, sample, value);
+            }
+            juce::MidiBuffer midi;
+            equalizer.processBlock (buffer, midi);
+        };
+
+        equalizer.prepareToPlay (48000.0, 64);
+        auto version = analyzerWorker.imageVersion();
+        constexpr std::array<int, 9> variableBlocks {
+            64, 127, 256, 511, 1024, 31, 2048, 1536, 4096
+        };
+        for (const auto blockSize : variableBlocks)
+            feedBlock (blockSize, 82.4f, false, false);
+        if (! waitForImageAfter (version) || ! waitUntilSettled()
+            || analyzerWorker.peakMagnitude() <= 0.0f)
+            return fail ("variable-block bass");
+
+        version = analyzerWorker.imageVersion();
+        juce::Thread::sleep (160);
+        if (analyzerWorker.imageVersion() != version)
+            return fail ("stop hold");
+        juce::Thread::sleep (160);
+        if (analyzerWorker.imageVersion() != version)
+            return fail ("pause hold");
+
+        equalizer.prepareToPlay (48000.0, 512);
+        juce::Thread::sleep (60);
+        if (analyzerWorker.imageVersion() != version)
+            return fail ("stream reset hold");
+
+        for (int block = 0; block < 16; ++block)
+            feedBlock (512, 8000.0f, false, false);
+        if (! waitForImageAfter (version) || ! waitUntilSettled()
+            || analyzerWorker.peakMagnitude() <= 0.0f)
+            return fail ("high-frequency resume");
+        version = analyzerWorker.imageVersion();
+
+        equalizer.prepareToPlay (48000.0, 512);
+        for (int block = 0; block < 16; ++block)
+            feedBlock (512, 1000.0f, false, block == 0);
+        if (! waitForImageAfter (version) || ! waitUntilSettled()
+            || analyzerWorker.peakMagnitude() <= 0.0f)
+            return fail ("transient");
+        version = analyzerWorker.imageVersion();
+
+        for (int block = 0; block < 16; ++block)
+            feedBlock (512, 1000.0f, true, false);
+        if (! waitForImageAfter (version) || ! waitUntilSettled())
+            return fail ("silence decay");
+        version = analyzerWorker.imageVersion();
+
+        equalizer.prepareToPlay (48000.0, 8192);
+        feedBlock (8192, 440.0f, false, false);
+        if (! waitForImageAfter (version) || ! waitUntilSettled()
+            || analyzerWorker.peakMagnitude() <= 0.0f)
+            return fail ("final playback resume");
+        return true;
+    }
+
+    std::array<double, 3> benchmarkForPreview (int iterations)
+    {
+        equalizer.prepareToPlay (48000.0, EqMasterProcessor::analyzerBufferSize);
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            bandParameter (band, 0)->setValue (1.0f);
+            bandParameter (band, 1)->setValue (0.12f + 0.1f * band);
+            bandParameter (band, 2)->setValue (0.54f + 0.01f * (band % 3));
+            bandParameter (band, 3)->setValue (0.42f + 0.02f * (band % 4));
+        }
+        selectedBands.fill (true);
+        refreshResponseGraphCache (display.getContentBounds());
+        refreshSelectedBand();
+
+        juce::AudioBuffer<float> buffer (2, EqMasterProcessor::analyzerBufferSize);
+        juce::MidiBuffer midi;
+        const auto fillSignal = [&buffer]
+        {
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+                    buffer.setSample (channel, sample, 0.2f * std::sin (
+                        juce::MathConstants<float>::twoPi * 440.0f * sample / 48000.0f));
+        };
+        for (int warmup = 0; warmup < 10; ++warmup)
+        {
+            fillSignal();
+            equalizer.processBlock (buffer, midi);
+            timerCallback();
+        }
+
+        const auto count = juce::jmax (1, iterations);
+        double timerMicroseconds = 0.0;
+        for (int iteration = 0; iteration < count; ++iteration)
+        {
+            fillSignal();
+            equalizer.processBlock (buffer, midi);
+            const auto start = std::chrono::steady_clock::now();
+            timerCallback();
+            timerMicroseconds += std::chrono::duration<double, std::micro> (
+                std::chrono::steady_clock::now() - start).count();
+        }
+
+        juce::AudioBuffer<float> audioBlock (2, 512);
+        const auto fillAudioBlock = [&audioBlock]
+        {
+            for (int channel = 0; channel < audioBlock.getNumChannels(); ++channel)
+                for (int sample = 0; sample < audioBlock.getNumSamples(); ++sample)
+                    audioBlock.setSample (channel, sample, 0.2f * std::sin (
+                        juce::MathConstants<float>::twoPi * 440.0f * sample / 48000.0f));
+        };
+        const int audioIterations = count * 8;
+        double processBlockMicroseconds = 0.0;
+        for (int iteration = 0; iteration < audioIterations; ++iteration)
+        {
+            fillAudioBlock();
+            const auto start = std::chrono::steady_clock::now();
+            equalizer.processBlock (audioBlock, midi);
+            processBlockMicroseconds += std::chrono::duration<double, std::micro> (
+                std::chrono::steady_clock::now() - start).count();
+        }
+
+        juce::Image image (juce::Image::ARGB,
+            juce::jmax (1, display.getWidth()), juce::jmax (1, display.getHeight()), true);
+        juce::Graphics graphics (image);
+        double paintMicroseconds = 0.0;
+        for (int iteration = 0; iteration < count; ++iteration)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            display.paint (graphics);
+            paintMicroseconds += std::chrono::duration<double, std::micro> (
+                std::chrono::steady_clock::now() - start).count();
+        }
+        return { timerMicroseconds / count, paintMicroseconds / count,
+                 processBlockMicroseconds / audioIterations };
     }
 #endif
 
@@ -2444,11 +3297,10 @@ public:
                 continue;
             const auto frequency = parameterPhysicalValue (band, 1);
             const auto typeIndex = std::clamp (static_cast<int> (std::round (
-                parameterWithId (equalizer, "band" + juce::String (band + 1)
-                                 + "_type")->getValue() * 4.0f)), 0, 4);
+                bandParameter (band, 4)->getValue() * 4.0f)), 0, 4);
             const auto gain = typeIndex <= 2 ? parameterPhysicalValue (band, 2) : 0.0;
             const auto x = graphXForFrequency (graph, frequency);
-            const auto y = graphYForGain (graph, gain);
+            const auto y = graphYForNode (graph, gain);
             const float distance = point.getDistanceFrom (juce::Point<float> (x, y));
             if (distance < nearestDistance)
             {
@@ -2478,6 +3330,7 @@ public:
         }
 
         selectedBand = nearestBand;
+        parameterStateDirty.store (true, std::memory_order_release);
         int selectedCount = 0;
         for (const bool selected : selectedBands)
             if (selected)
@@ -2522,6 +3375,7 @@ public:
 
     void handleGraphMouseUp (const juce::MouseEvent&)
     {
+        applyPendingParameterUpdates();
         if (draggingNode)
         {
             for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
@@ -2543,12 +3397,184 @@ public:
     }
 
 private:
+    struct ResponseGraphCacheKey
+    {
+        std::array<float, EqMasterProcessor::bandCount * 6 + 1> parameters {};
+        int selectedBand = -1, width = 0, height = 0;
+        float x = 0.0f, y = 0.0f, scale = 1.0f;
+        double sampleRate = 0.0;
+        bool operator== (const ResponseGraphCacheKey&) const = default;
+    };
+
+    bool refreshResponseGraphCache (juce::Rectangle<float> graph)
+    {
+        if (graph.isEmpty())
+            return false;
+
+        ResponseGraphCacheKey key;
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+            for (int offset = 0; offset < 6; ++offset)
+                key.parameters[static_cast<std::size_t> (band * 6 + offset)]
+                    = bandParameter (band, offset)->getValue();
+        key.parameters.back() = outputGainParameter->getValue();
+        key.selectedBand = selectedBand;
+        key.width = juce::roundToInt (graph.getWidth());
+        key.height = juce::roundToInt (graph.getHeight());
+        key.x = graph.getX();
+        key.y = graph.getY();
+        key.scale = display.getDesktopScaleFactor();
+        key.sampleRate = equalizer.getSampleRate();
+        if (responseGraphCacheValid && responseGraphCacheKey == key)
+            return false;
+
+        using Coefficients = juce::dsp::IIR::Coefficients<double>;
+        std::array<std::array<Coefficients::Ptr, 4>,
+                   EqMasterProcessor::bandCount> coefficients {};
+        std::array<int, EqMasterProcessor::bandCount> stageCounts {};
+        std::array<bool, EqMasterProcessor::bandCount> enabledBands {};
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            const auto offset = static_cast<std::size_t> (band * 6);
+            enabledBands[static_cast<std::size_t> (band)]
+                = key.parameters[offset] >= 0.5f;
+            if (! enabledBands[static_cast<std::size_t> (band)])
+                continue;
+
+            const double centre = 20.0 * std::pow (1000.0, key.parameters[offset + 1]);
+            const double gain = key.parameters[offset + 2] * 36.0 - 18.0;
+            const double quality = 0.1 * std::pow (100.0, key.parameters[offset + 3]);
+            const int typeIndex = std::clamp (static_cast<int> (std::round (
+                key.parameters[offset + 4] * 4.0f)), 0, 4);
+            const int slopeIndex = std::clamp (static_cast<int> (std::round (
+                key.parameters[offset + 5] * 2.0f)), 0, 2);
+            if (typeIndex <= 2 && std::abs (gain) < 0.001)
+                continue;
+            const auto bandCoefficients = makeBandCoefficients (
+                typeIndex, slopeIndex, centre, gain, quality, key.sampleRate,
+                stageCounts[static_cast<std::size_t> (band)]);
+            for (int stage = 0; stage < stageCounts[static_cast<std::size_t> (band)]; ++stage)
+            {
+                const auto& c = bandCoefficients[static_cast<std::size_t> (stage)];
+                coefficients[static_cast<std::size_t> (band)]
+                            [static_cast<std::size_t> (stage)] = new Coefficients (
+                    c.b0, c.b1, c.b2, 1.0, c.a1, c.a2);
+            }
+        }
+
+        responsePath.clear();
+        selectedBandResponsePath.clear();
+        const auto plot = frequencyPlotBounds (graph);
+        const int pointCount = juce::jlimit (
+            2, 2048, juce::roundToInt (plot.getWidth() * 0.5f) + 1);
+        std::vector<double> frequencies (static_cast<std::size_t> (pointCount));
+        std::vector<double> magnitudes (static_cast<std::size_t> (pointCount));
+        std::vector<double> totalGains (static_cast<std::size_t> (pointCount),
+                                        key.parameters.back() * 48.0 - 24.0);
+        std::vector<double> selectedGains (static_cast<std::size_t> (pointCount), 0.0);
+        for (int point = 0; point < pointCount; ++point)
+        {
+            frequencies[static_cast<std::size_t> (point)] = 20.0 * std::pow (
+                1000.0, static_cast<double> (point) / (pointCount - 1));
+        }
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+        {
+            if (! enabledBands[static_cast<std::size_t> (band)])
+                continue;
+            for (int stage = 0; stage < stageCounts[static_cast<std::size_t> (band)]; ++stage)
+            {
+                coefficients[static_cast<std::size_t> (band)]
+                            [static_cast<std::size_t> (stage)]
+                    ->getMagnitudeForFrequencyArray (
+                        frequencies.data(), magnitudes.data(), frequencies.size(),
+                        key.sampleRate);
+                for (int point = 0; point < pointCount; ++point)
+                {
+                    const auto gainDb = juce::Decibels::gainToDecibels (
+                        magnitudes[static_cast<std::size_t> (point)], -120.0);
+                    totalGains[static_cast<std::size_t> (point)] += gainDb;
+                    if (band == key.selectedBand)
+                        selectedGains[static_cast<std::size_t> (point)] += gainDb;
+                }
+            }
+        }
+
+        for (int point = 0; point < pointCount; ++point)
+        {
+            const float x = plot.getX() + plot.getWidth()
+                * static_cast<float> (point) / static_cast<float> (pointCount - 1);
+            const float y = graphYForGain (
+                graph, juce::jlimit (-12.0, 12.0, totalGains[static_cast<std::size_t> (point)]));
+            const float selectedY = graphYForGain (
+                graph, juce::jlimit (-12.0, 12.0,
+                    selectedGains[static_cast<std::size_t> (point)]));
+            if (point == 0)
+            {
+                responsePath.startNewSubPath (x, y);
+                selectedBandResponsePath.startNewSubPath (x, selectedY);
+            }
+            else
+            {
+                responsePath.lineTo (x, y);
+                selectedBandResponsePath.lineTo (x, selectedY);
+            }
+        }
+
+        renderResponseCurveImage (graph);
+        responseGraphCacheKey = key;
+        responseGraphCacheValid = true;
+        return true;
+    }
+
+    void renderResponseCurveImage (juce::Rectangle<float> graph)
+    {
+        const auto scale = juce::jmax (1.0f, display.getDesktopScaleFactor());
+        const auto pixelWidth = juce::jmax (1, juce::roundToInt (graph.getWidth() * scale));
+        const auto pixelHeight = juce::jmax (1, juce::roundToInt (graph.getHeight() * scale));
+        auto image = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
+        juce::Graphics graphics (image);
+        graphics.addTransform (juce::AffineTransform::scale (scale));
+
+#if MAXXXTUDIO_EQ_STAGE4_UI
+        auto selectedFill = selectedBandResponsePath;
+        const auto unityY = graphYForGain (graph, 0.0);
+        const auto plot = frequencyPlotBounds (graph);
+        selectedFill.lineTo (plot.getRight(), unityY);
+        selectedFill.lineTo (plot.getX(), unityY);
+        selectedFill.closeSubPath();
+        graphics.setColour (bandColour (selectedBand).withAlpha (0.18f));
+        auto localFill = selectedFill;
+        localFill.applyTransform (
+            juce::AffineTransform::translation (-graph.getX(), -graph.getY()));
+        graphics.fillPath (localFill);
+
+        auto localResponse = responsePath;
+        localResponse.applyTransform (
+            juce::AffineTransform::translation (-graph.getX(), -graph.getY()));
+        const auto champagne = display.getSkin().lavaCoreToken;
+        graphics.setColour (champagne.withAlpha (0.20f));
+        graphics.strokePath (localResponse, juce::PathStrokeType (5.0f));
+        graphics.setColour (champagne.withAlpha (0.94f));
+        graphics.strokePath (localResponse, juce::PathStrokeType (2.0f));
+#else
+        auto localResponse = responsePath;
+        localResponse.applyTransform (
+            juce::AffineTransform::translation (-graph.getX(), -graph.getY()));
+        graphics.setColour (theme::accent());
+        graphics.strokePath (localResponse, juce::PathStrokeType (2.0f));
+#endif
+        responseCurveImage = std::move (image);
+    }
+
     void refreshOutputGain()
     {
-        if (outputGainControl != nullptr)
-            if (auto* parameter = parameterWithId (equalizer, "output_gain"))
+        if (outputGainControl != nullptr && outputGainParameter != nullptr)
+        {
+            const auto value = static_cast<double> (outputGainParameter->getValue());
+            if (std::abs (outputGainControl->getSlider().getValue() - value) > 1.0e-6)
                 outputGainControl->getSlider().setValue (
-                    parameter->getValue(), juce::dontSendNotification);
+                    value, juce::dontSendNotification);
+            outputGainControl->refreshValueDisplay();
+        }
     }
 
     void selectCategoryForCurrentPreset()
@@ -2681,11 +3707,10 @@ private:
             }
             const auto frequency = parameterPhysicalValue (band, 1);
             const auto typeIndex = std::clamp (static_cast<int> (std::round (
-                parameterWithId (equalizer, "band" + juce::String (band + 1)
-                                 + "_type")->getValue() * 4.0f)), 0, 4);
+                bandParameter (band, 4)->getValue() * 4.0f)), 0, 4);
             const auto gain = typeIndex <= 2 ? parameterPhysicalValue (band, 2) : 0.0;
             const juce::Point<float> point (
-                graphXForFrequency (graph, frequency), graphYForGain (graph, gain));
+                graphXForFrequency (graph, frequency), graphYForNode (graph, gain));
             selectedBands[static_cast<std::size_t> (band)] = rectangle.contains (point);
         }
         int firstSelected = -1;
@@ -2698,6 +3723,7 @@ private:
         if (firstSelected >= 0)
         {
             selectedBand = firstSelected;
+            parameterStateDirty.store (true, std::memory_order_release);
             refreshSelectedBand();
         }
     }
@@ -2723,9 +3749,7 @@ private:
 
     double parameterPhysicalValue (int band, int offset) const
     {
-        const auto id = "band" + juce::String (band + 1) + "_"
-                      + (offset == 1 ? "frequency" : offset == 2 ? "gain" : "quality");
-        if (auto* parameter = parameterWithId (equalizer, id))
+        if (auto* parameter = bandParameter (band, offset))
         {
             const auto value = parameter->getValue();
             if (offset == 1)
@@ -2739,7 +3763,16 @@ private:
 
     void refreshSelectedBand()
     {
-        const int filterType = currentFilterType();
+        std::array<float, 5> parameterValues {};
+        for (int index = 0; index < static_cast<int> (parameterValues.size()); ++index)
+            parameterValues[static_cast<std::size_t> (index)]
+                = selectedParameter (index + 1)->getValue();
+        if (selectedDisplayStateValid && lastDisplayedBand == selectedBand
+            && lastDisplayedSelectedParameters == parameterValues)
+            return;
+
+        const int filterType = std::clamp (static_cast<int> (
+            std::round (parameterValues[3] * 4.0f)), 0, 4);
 #if MAXXXTUDIO_EQ_STAGE4_UI
         const auto selectedColour = bandColour (selectedBand);
         for (auto& control : controls)
@@ -2753,12 +3786,7 @@ private:
                     true, parameter->getDefaultValue());
                 controls[index]->getSlider().setValue (
                     parameter->getValue(), juce::dontSendNotification);
-                controls[index]->setValueTextOverride ([this, index]
-                {
-                    if (auto* selected = selectedParameter (static_cast<int> (index) + 1))
-                        return selected->getText (selected->getValue(), 24);
-                    return juce::String();
-                });
+                controls[index]->refreshValueDisplay();
             }
             controls[index]->setVisible (index != 1 || filterType <= 2);
         }
@@ -2774,23 +3802,30 @@ private:
             accent.setSelected (band == selectedBand);
         }
 #endif
+        lastDisplayedBand = selectedBand;
+        lastDisplayedSelectedParameters = parameterValues;
+        selectedDisplayStateValid = true;
     }
 
     void refreshBandPads()
     {
+        std::array<bool, EqMasterProcessor::bandCount> enabledStates {};
+        for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+            enabledStates[static_cast<std::size_t> (band)] = isBandEnabled (band);
+        if (bandPadStateValid && enabledStates == lastDisplayedBandEnabledStates)
+            return;
+
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         {
             const auto number = juce::String (band + 1);
             auto& button = *bandButtons[static_cast<std::size_t> (band)];
-            const auto text = isBandEnabled (band) ? number : number + " OFF";
+            const auto text = enabledStates[static_cast<std::size_t> (band)]
+                ? number : number + " OFF";
             if (button.getButtonText() != text)
                 button.setButtonText (text);
-#if MAXXXTUDIO_EQ_STAGE4_UI
-            auto& accent = *bandButtonAccents[static_cast<std::size_t> (band)];
-            accent.setAccentColour (bandColour (band));
-            accent.setSelected (band == selectedBand);
-#endif
         }
+        lastDisplayedBandEnabledStates = enabledStates;
+        bandPadStateValid = true;
     }
 
     void setSelectedFrequenciesFromKnob (float normalizedFrequency)
@@ -2832,6 +3867,7 @@ private:
             parameter->beginChangeGesture();
             parameter->setValue (value);
             parameter->endChangeGesture();
+            parameterStateDirty.store (true, std::memory_order_release);
             refreshSelectedBand();
             display.repaint();
         }
@@ -2854,17 +3890,18 @@ private:
             }
         if (selectedBand == band)
             refreshSelectedBand();
+        parameterStateDirty.store (true, std::memory_order_release);
         refreshBandPads();
         display.repaint();
     }
 
     juce::AudioProcessorParameter* bandParameter (int band, int offset) const
     {
-        static constexpr std::array<const char*, 6> suffixes {
-            "enabled", "frequency", "gain", "quality", "type", "slope"
-        };
-        return parameterWithId (equalizer,
-            "band" + juce::String (band + 1) + "_" + suffixes[static_cast<std::size_t> (offset)]);
+        if (! juce::isPositiveAndBelow (band, EqMasterProcessor::bandCount)
+            || ! juce::isPositiveAndBelow (offset, 6))
+            return nullptr;
+        return bandParameters[static_cast<std::size_t> (band)]
+                             [static_cast<std::size_t> (offset)];
     }
 
     juce::Rectangle<float> responseGraphBounds() const
@@ -2874,9 +3911,22 @@ private:
 
     static float graphXForFrequency (juce::Rectangle<float> graph, double frequency)
     {
+        const auto plot = frequencyPlotBounds (graph);
         const double normalized = std::log (std::clamp (frequency, 20.0, 20000.0) / 20.0)
                                 / std::log (1000.0);
-        return graph.getX() + static_cast<float> (normalized) * graph.getWidth();
+        return plot.getX() + static_cast<float> (normalized) * plot.getWidth();
+    }
+
+    static juce::Rectangle<float> frequencyPlotBounds (
+        juce::Rectangle<float> graph)
+    {
+        const auto leftInset = juce::jmin (
+            mx::MxEqSpectrum::frequencyPlotLeftInset,
+            juce::jmax (0.0f, graph.getWidth() - 1.0f));
+        const auto plotLeft = graph.getX() + leftInset;
+        const auto plotRight = graph.getRight() - 1.0f;
+        return { plotLeft, graph.getY(),
+                 juce::jmax (0.0f, plotRight - plotLeft), graph.getHeight() };
     }
 
     static float graphYForGain (juce::Rectangle<float> graph, double gain)
@@ -2884,11 +3934,21 @@ private:
         return graph.getCentreY() - static_cast<float> (gain / 12.0) * graph.getHeight() * 0.5f;
     }
 
+    static float graphYForNode (juce::Rectangle<float> graph, double gain)
+    {
+        constexpr float nodeClearance = 10.0f;
+        return juce::jlimit (graph.getY() + nodeClearance,
+                             graph.getBottom() - nodeClearance,
+                             graphYForGain (graph, gain));
+    }
+
     void updateSelectedNode (juce::Point<float> point, juce::Rectangle<float> graph)
     {
-        const float x = juce::jlimit (graph.getX(), graph.getRight(), point.x);
+        const auto plot = frequencyPlotBounds (graph);
+        const float x = juce::jlimit (plot.getX(), plot.getRight(), point.x);
         const float y = juce::jlimit (graph.getY(), graph.getBottom(), point.y);
-        const float normalizedFrequency = (x - graph.getX()) / graph.getWidth();
+        const float normalizedFrequency = (x - plot.getX())
+            / juce::jmax (1.0f, plot.getWidth());
         const float frequency = 20.0f * std::pow (1000.0f, normalizedFrequency);
         if (auto* parameter = selectedParameter (1))
             parameter->setValue (static_cast<float> (
@@ -2907,7 +3967,8 @@ private:
 
     void updateSelectedNodes (juce::Point<float> point, juce::Rectangle<float> graph)
     {
-        const float deltaX = (point.x - dragStart.x) / graph.getWidth();
+        const auto plot = frequencyPlotBounds (graph);
+        const float deltaX = (point.x - dragStart.x) / juce::jmax (1.0f, plot.getWidth());
         const float deltaY = (point.y - dragStart.y) / (graph.getHeight() * 0.5f);
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         {
@@ -2920,30 +3981,76 @@ private:
             const double frequency = juce::jlimit (
                 20.0, 20000.0,
                 initialFrequency * std::pow (1000.0, deltaX));
-            if (auto* frequencyParameter = bandParameter (band, 1))
-                frequencyParameter->setValue (static_cast<float> (
-                    std::log (frequency / 20.0) / std::log (1000.0)));
+            pendingNodeFrequencyValues[static_cast<std::size_t> (band)] =
+                static_cast<float> (std::log (frequency / 20.0) / std::log (1000.0));
 
             if (currentFilterType() <= 2)
             {
                 const float gain = juce::jlimit (
                     -12.0f, 12.0f,
                     dragStartGain[static_cast<std::size_t> (band)] - deltaY * 12.0f);
-                if (auto* gainParameter = bandParameter (band, 2))
-                    gainParameter->setValue ((gain + 18.0f) / 36.0f);
+                pendingNodeGainValues[static_cast<std::size_t> (band)] =
+                    (gain + 18.0f) / 36.0f;
+                pendingNodeGainUpdates[static_cast<std::size_t> (band)] = true;
             }
+            pendingNodeFrequencyUpdates[static_cast<std::size_t> (band)] = true;
         }
-        refreshSelectedBand();
-        display.repaint();
+        pendingNodeUpdate = true;
+    }
+
+    void applyPendingParameterUpdates()
+    {
+        bool changed = false;
+        if (pendingNodeUpdate)
+        {
+            for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
+            {
+                const auto index = static_cast<std::size_t> (band);
+                if (! isBandEnabled (band))
+                    continue;
+                if (pendingNodeFrequencyUpdates[index])
+                    if (auto* parameter = bandParameter (band, 1))
+                        parameter->setValue (pendingNodeFrequencyValues[index]);
+                if (pendingNodeGainUpdates[index])
+                    if (auto* parameter = bandParameter (band, 2))
+                        parameter->setValue (pendingNodeGainValues[index]);
+                pendingNodeFrequencyUpdates[index] = false;
+                pendingNodeGainUpdates[index] = false;
+            }
+            pendingNodeUpdate = false;
+            changed = true;
+        }
+
+        for (std::size_t index = 0; index < pendingKnobUpdates.size(); ++index)
+        {
+            if (! pendingKnobUpdates[index])
+                continue;
+            const auto value = pendingKnobValues[index];
+            if (index == 0)
+                setSelectedFrequenciesFromKnob (value);
+            else if (auto* parameter = selectedParameter (static_cast<int> (index) + 1))
+                parameter->setValue (value);
+            pendingKnobUpdates[index] = false;
+            changed = true;
+        }
+
+        if (pendingOutputGainUpdate && outputGainParameter != nullptr)
+        {
+            outputGainParameter->setValueNotifyingHost (pendingOutputGainValue);
+            pendingOutputGainUpdate = false;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            parameterStateDirty.store (true, std::memory_order_release);
+            refreshSelectedBand();
+        }
     }
 
     void drawResponseGraph (juce::Graphics& g, juce::Rectangle<float> graph)
     {
 #if MAXXXTUDIO_EQ_STAGE4_UI
-        if (spectrum.getWidth() != juce::roundToInt (graph.getWidth())
-            || spectrum.getHeight() != juce::roundToInt (graph.getHeight()))
-            spectrum.setGraphSize (juce::roundToInt (graph.getWidth()),
-                                  juce::roundToInt (graph.getHeight()));
         spectrum.drawInto (g, graph);
 #else
         constexpr std::array<double, 10> frequencies {
@@ -2982,90 +4089,20 @@ private:
         }
 #endif
 
-        juce::Path response;
-        juce::Path selectedBandResponse;
-        constexpr int points = 240;
-        for (int point = 0; point <= points; ++point)
-        {
-            const double frequency = 20.0 * std::pow (1000.0, static_cast<double> (point) / points);
-            double totalGain = parameterWithId (equalizer, "output_gain")->getValue()
-                             * 48.0 - 24.0;
-            double selectedGain = 0.0;
-            for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
-            {
-                auto* enabledParameter = parameterWithId (
-                    equalizer, "band" + juce::String (band + 1) + "_enabled");
-                if (enabledParameter == nullptr || enabledParameter->getValue() < 0.5f)
-                    continue;
-                const double centre = parameterPhysicalValue (band, 1);
-                const double gain = parameterPhysicalValue (band, 2);
-                const double quality = parameterPhysicalValue (band, 3);
-                const int typeIndex = std::clamp (static_cast<int> (std::round (
-                    parameterWithId (equalizer, "band" + juce::String (band + 1)
-                                     + "_type")->getValue() * 4.0f)), 0, 4);
-                const int slopeIndex = std::clamp (static_cast<int> (std::round (
-                    parameterWithId (equalizer, "band" + juce::String (band + 1)
-                                     + "_slope")->getValue() * 2.0f)), 0, 2);
-                if (typeIndex <= 2 && std::abs (gain) < 0.001)
-                    continue;
-                int stageCount = 0;
-                const auto stages = makeBandCoefficients (typeIndex, slopeIndex, centre, gain,
-                    quality, equalizer.getSampleRate(), stageCount);
-                double bandGain = 0.0;
-                for (int stage = 0; stage < stageCount; ++stage)
-                    bandGain += responseDb (stages[static_cast<std::size_t> (stage)],
-                                            frequency, equalizer.getSampleRate());
-                totalGain += bandGain;
-                if (band == selectedBand)
-                    selectedGain += bandGain;
-            }
-            const float x = graph.getX() + graph.getWidth()
-                          * static_cast<float> (point) / static_cast<float> (points);
-            const float y = graphYForGain (graph, juce::jlimit (-12.0, 12.0, totalGain));
-            const float selectedY = graphYForGain (
-                graph, juce::jlimit (-12.0, 12.0, selectedGain));
-            if (point == 0)
-            {
-                response.startNewSubPath (x, y);
-                selectedBandResponse.startNewSubPath (x, selectedY);
-            }
-            else
-            {
-                response.lineTo (x, y);
-                selectedBandResponse.lineTo (x, selectedY);
-            }
-        }
-#if MAXXXTUDIO_EQ_STAGE4_UI
-        auto selectedFill = selectedBandResponse;
-        const auto unityY = graphYForGain (graph, 0.0);
-        selectedFill.lineTo (graph.getRight(), unityY);
-        selectedFill.lineTo (graph.getX(), unityY);
-        selectedFill.closeSubPath();
-        g.setColour (bandColour (selectedBand).withAlpha (0.18f));
-        g.fillPath (selectedFill);
-
-        const auto champagne = display.getSkin().lavaCoreToken;
-        g.setColour (champagne.withAlpha (0.20f));
-        g.strokePath (response, juce::PathStrokeType (5.0f));
-        g.setColour (champagne.withAlpha (0.94f));
-#else
-        g.setColour (theme::accent());
-        drawAnalyzer (g, graph);
-#endif
-        g.strokePath (response, juce::PathStrokeType (2.0f));
+        if (responseCurveImage.isValid())
+            g.drawImage (responseCurveImage, graph);
 
         for (int band = 0; band < EqMasterProcessor::bandCount; ++band)
         {
             if (! isBandEnabled (band))
                 continue;
             const auto frequency = parameterPhysicalValue (band, 1);
-            const auto* filterType = parameterWithId (
-                equalizer, "band" + juce::String (band + 1) + "_type");
+            const auto* filterType = bandParameter (band, 4);
             const auto gain = filterType != nullptr
                 && static_cast<int> (std::round (filterType->getValue() * 4.0f)) <= 2
                 ? parameterPhysicalValue (band, 2) : 0.0;
             const auto centre = juce::Point<float> (
-                graphXForFrequency (graph, frequency), graphYForGain (graph, gain));
+                graphXForFrequency (graph, frequency), graphYForNode (graph, gain));
             const bool isSelected = selectedBands[static_cast<std::size_t> (band)];
             g.setColour (bandColour (band));
             g.fillEllipse (juce::Rectangle<float> (centre.x - (isSelected ? 6.0f : 4.0f),
@@ -3100,11 +4137,17 @@ private:
             const auto width = juce::jmin (
                 graph.getWidth() - 12.0f, static_cast<float> (text.length()) * 7.0f + 16.0f);
             const auto nodeX = graphXForFrequency (graph, parameterPhysicalValue (selectedBand, 1));
-            const auto nodeY = graphYForGain (graph, parameterPhysicalValue (selectedBand, 2));
+            const auto nodeY = graphYForNode (graph, parameterPhysicalValue (selectedBand, 2));
+            constexpr float tooltipHeight = 22.0f;
+            constexpr float tooltipGap = 8.0f;
+            const auto tooltipY = nodeY > graph.getCentreY()
+                ? nodeY - tooltipHeight - tooltipGap : nodeY + tooltipGap;
+            const auto tooltipTop = graph.getY() + 22.0f;
+            const auto tooltipBottom = graph.getBottom() - 20.0f - tooltipHeight;
             auto tooltip = juce::Rectangle<float> (
                 juce::jlimit (graph.getX(), graph.getRight() - width, nodeX + 10.0f),
-                juce::jlimit (graph.getY(), graph.getBottom() - 24.0f, nodeY - 30.0f),
-                width, 22.0f);
+                juce::jlimit (tooltipTop, tooltipBottom, tooltipY),
+                width, tooltipHeight);
             g.setColour (display.getSkin().panelBottom.withAlpha (0.96f));
             g.fillRoundedRectangle (tooltip, 4.0f);
             g.setColour (display.getSkin().lavaCoreToken.withAlpha (0.90f));
@@ -3123,183 +4166,83 @@ private:
         }
     }
 
-    void timerCallback() override
+    void configureAnalyzerWorker()
     {
-        refreshSelectedBand();
-        refreshBandPads();
-        refreshOutputGain();
-        if (auto* mode = parameterWithId (equalizer, "mode"))
-            channelMode.setSelectedId (
-                static_cast<int> (std::round (mode->getValue() * 2.0f)) + 1,
-                juce::dontSendNotification);
-        if (auto* analyzer = parameterWithId (equalizer, "analyzer_mode"))
-        {
-            if (analyzerDisplayMode != 2)
-            {
-                analyzerDisplayMode = static_cast<int> (std::round (analyzer->getValue()));
-                analyzerMode.setSelectedId (analyzerDisplayMode + 1,
-                                            juce::dontSendNotification);
-            }
-        }
 #if MAXXXTUDIO_EQ_STAGE4_UI
-        spectrum.setDisplayMode (analyzerDisplayMode == 2
+        const auto graph = display.getContentBounds();
+        const auto scale = display.getDesktopScaleFactor();
+        spectrum.setGraphSize (juce::roundToInt (graph.getWidth()),
+                               juce::roundToInt (graph.getHeight()));
+        spectrum.setDeviceScaleFactor (scale);
+        const auto mode = analyzerDisplayMode == 2
             ? mx::MxEqSpectrum::DisplayMode::preAndPost
             : analyzerDisplayMode == 1 ? mx::MxEqSpectrum::DisplayMode::post
-                                       : mx::MxEqSpectrum::DisplayMode::pre);
+                                       : mx::MxEqSpectrum::DisplayMode::pre;
+        spectrum.setDisplayMode (mode, false);
+        analyzerWorker.setConfiguration (
+            juce::roundToInt (graph.getWidth()), juce::roundToInt (graph.getHeight()),
+            scale, display.getSkin(), mode);
 #endif
-        bypass.setVisible (false);
-        ab.setVisible (false);
-        updateAnalyzer();
-        display.repaint();
     }
 
-    void updateAnalyzer()
+    void timerCallback() override
     {
-#if MAXXXTUDIO_EQ_STAGE4_UI
-        const auto samplesWritten = equalizer.analyzerSamplesWritten();
-        if (samplesWritten < lastObservedSampleCount)
-            nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
-        lastObservedSampleCount = samplesWritten;
-        if (samplesWritten < nextAnalyzerSampleCount)
+        if (! canRunAnalyzer())
+        {
+            stopTimer();
+            analyzerWorker.stopWorker();
             return;
-        const auto sampleRate = static_cast<float> (
-            std::max (equalizer.getSampleRate(), 1.0));
-        if (samplesWritten - nextAnalyzerSampleCount >= EqMasterProcessor::analyzerBufferSize)
-        {
-            const auto oldestAvailable = samplesWritten - EqMasterProcessor::analyzerBufferSize;
-            nextAnalyzerSampleCount = std::max (
-                static_cast<std::uint64_t> (EqMasterProcessor::analyzerBufferSize),
-                ((oldestAvailable + EqMasterProcessor::analyzerBufferSize / 2 - 1)
-                 / (EqMasterProcessor::analyzerBufferSize / 2))
-                    * (EqMasterProcessor::analyzerBufferSize / 2));
         }
 
-        int framesUpdated = 0;
-        while (nextAnalyzerSampleCount <= samplesWritten && framesUpdated < 3)
+        applyPendingParameterUpdates();
+        bool displayNeedsRepaint = false;
+        if (parameterStateDirty.exchange (false, std::memory_order_acq_rel))
         {
-            const int preCount = equalizer.copyAnalyzerSnapshotAt (
-                false, analyzerPreSamples.data(), static_cast<int> (analyzerPreSamples.size()),
-                nextAnalyzerSampleCount);
-            const int postCount = equalizer.copyAnalyzerSnapshotAt (
-                true, analyzerPostSamples.data(), static_cast<int> (analyzerPostSamples.size()),
-                nextAnalyzerSampleCount);
-            if (preCount != EqMasterProcessor::analyzerBufferSize
-                || postCount != EqMasterProcessor::analyzerBufferSize)
-                break;
-
-            const auto elapsedSeconds = static_cast<float> (
-                EqMasterProcessor::analyzerBufferSize / 2) / sampleRate;
-            const auto transform = [this] (const auto& samples, auto& magnitudes)
+            displayNeedsRepaint = refreshResponseGraphCache (display.getContentBounds());
+            refreshSelectedBand();
+            refreshBandPads();
+            refreshOutputGain();
+            if (modeParameter != nullptr)
             {
-                fftData.fill (0.0f);
-                for (int index = 0; index < EqMasterProcessor::analyzerBufferSize; ++index)
+                const int selectedId = static_cast<int> (
+                    std::round (modeParameter->getValue() * 2.0f)) + 1;
+                if (channelMode.getSelectedId() != selectedId)
+                    channelMode.setSelectedId (selectedId, juce::dontSendNotification);
+            }
+            if (analyzerModeParameter != nullptr && analyzerDisplayMode != 2)
+            {
+                const int nextMode = static_cast<int> (
+                    std::round (analyzerModeParameter->getValue()));
+                if (analyzerDisplayMode != nextMode)
                 {
-                    const float window = 0.5f - 0.5f * std::cos (
-                        juce::MathConstants<float>::twoPi * static_cast<float> (index)
-                        / static_cast<float> (EqMasterProcessor::analyzerBufferSize - 1));
-                    fftData[static_cast<std::size_t> (index)] =
-                        samples[static_cast<std::size_t> (index)] * window;
+                    analyzerDisplayMode = nextMode;
+                    analyzerMode.setSelectedId (analyzerDisplayMode + 1,
+                                                juce::dontSendNotification);
+                    configureAnalyzerWorker();
+                    displayNeedsRepaint = true;
                 }
-                fft.performFrequencyOnlyForwardTransform (fftData.data());
-                for (int bin = 0; bin <= EqMasterProcessor::analyzerBufferSize / 2; ++bin)
-                    magnitudes[static_cast<std::size_t> (bin)] =
-                        fftData[static_cast<std::size_t> (bin)]
-                        / static_cast<float> (EqMasterProcessor::analyzerBufferSize / 2);
-            };
-            transform (analyzerPreSamples, analyzerMagnitudes);
-            transform (analyzerPostSamples, analyzerPostMagnitudes);
-            spectrum.setAnalyzerData (analyzerMagnitudes.data(), analyzerPostMagnitudes.data(),
-                static_cast<int> (analyzerMagnitudes.size()), sampleRate, elapsedSeconds);
-            nextAnalyzerSampleCount += EqMasterProcessor::analyzerBufferSize / 2;
-            ++framesUpdated;
+            }
         }
-#else
-        const bool postEq = parameterWithId (equalizer, "analyzer_mode")->getValue() >= 0.5f;
-        const int count = equalizer.copyAnalyzerSnapshot (
-            postEq, analyzerSamples.data(), static_cast<int> (analyzerSamples.size()));
-        fftData.fill (0.0f);
-        const int start = static_cast<int> (analyzerSamples.size()) - count;
-        for (int index = 0; index < count; ++index)
+
+        const auto version = analyzerWorker.imageVersion();
+        if (version != displayedAnalyzerImageVersion)
         {
-            const int position = start + index;
-            const float window = 0.5f - 0.5f * std::cos (
-                juce::MathConstants<float>::twoPi * static_cast<float> (position)
-                / static_cast<float> (EqMasterProcessor::analyzerBufferSize - 1));
-            fftData[static_cast<std::size_t> (position)] =
-                analyzerSamples[static_cast<std::size_t> (index)] * window;
+            spectrum.setAnalyzerImage (analyzerWorker.latestImage());
+            displayedAnalyzerImageVersion = version;
+            displayNeedsRepaint = true;
         }
-        fft.performFrequencyOnlyForwardTransform (fftData.data());
-        for (int bin = 0; bin <= EqMasterProcessor::analyzerBufferSize / 2; ++bin)
-        {
-            const auto index = static_cast<std::size_t> (bin);
-            analyzerMagnitudes[index] =
-                fftData[static_cast<std::size_t> (bin)]
-                / static_cast<float> (EqMasterProcessor::analyzerBufferSize / 2);
-            analyzerPeakMagnitudes[index] = std::max (
-                analyzerMagnitudes[index], analyzerPeakMagnitudes[index] * 0.995f);
-        }
-#endif
+        if (displayNeedsRepaint)
+            display.repaint (display.getLocalBounds());
     }
 
-    void drawAnalyzer (juce::Graphics& g, juce::Rectangle<float> graph)
+    bool canRunAnalyzer() const
     {
-        auto* mode = parameterWithId (equalizer, "mode");
-        const int modeIndex = mode != nullptr
-            ? std::clamp (static_cast<int> (std::round (mode->getValue() * 2.0f)), 0, 2)
-            : 0;
-        const juce::Colour analyzerColour = modeIndex == 1
-            ? theme::cyan()
-            : modeIndex == 2
-                ? theme::magenta()
-                : theme::accent();
-        juce::Path path;
-        juce::Path peakPath;
-        constexpr int points = 240;
-        const double rate = std::max (equalizer.getSampleRate(), 1.0);
-        for (int point = 0; point <= points; ++point)
-        {
-            const double frequency = 20.0 * std::pow (
-                1000.0, static_cast<double> (point) / points);
-            const int bin = std::clamp (juce::roundToInt (
-                frequency * EqMasterProcessor::analyzerBufferSize / rate),
-                0, EqMasterProcessor::analyzerBufferSize / 2);
-            const float magnitude = analyzerMagnitudes[static_cast<std::size_t> (bin)];
-            const float db = juce::Decibels::gainToDecibels (magnitude, -90.0f);
-            const float normalized = juce::jlimit (0.0f, 1.0f, (db + 90.0f) / 90.0f);
-            const float x = graph.getX() + graph.getWidth()
-                          * static_cast<float> (point) / static_cast<float> (points);
-            const float y = graph.getBottom() - normalized * graph.getHeight();
-            if (point == 0)
-            {
-                path.startNewSubPath (x, y);
-                peakPath.startNewSubPath (x, y);
-            }
-            else
-            {
-                path.lineTo (x, y);
-                const int peakBin = std::clamp (juce::roundToInt (
-                    frequency * EqMasterProcessor::analyzerBufferSize / rate),
-                    0, EqMasterProcessor::analyzerBufferSize / 2);
-                const float peakDb = juce::Decibels::gainToDecibels (
-                    analyzerPeakMagnitudes[static_cast<std::size_t> (peakBin)], -90.0f);
-                const float peakNormalized = juce::jlimit (0.0f, 1.0f, (peakDb + 90.0f) / 90.0f);
-                peakPath.lineTo (x, graph.getBottom() - peakNormalized * graph.getHeight());
-            }
-        }
-        g.setColour (analyzerColour.withAlpha (0.18f));
-        auto filled = path;
-        filled.lineTo (graph.getRight(), graph.getBottom());
-        filled.lineTo (graph.getX(), graph.getBottom());
-        filled.closeSubPath();
-        g.fillPath (filled);
-        g.setColour (analyzerColour.withAlpha (0.75f));
-        g.strokePath (path, juce::PathStrokeType (1.0f));
-        g.setColour (theme::warning().withAlpha (0.7f));
-        g.strokePath (peakPath, juce::PathStrokeType (1.0f));
+        const auto* peer = getPeer();
+        return isShowing() && (peer == nullptr || ! peer->isMinimised());
     }
 
     EqMasterProcessor& equalizer;
-    juce::dsp::FFT fft;
+    EqAnalyzerWorker analyzerWorker;
     mx::MxGlassDisplay display;
     mx::MxEqSpectrum spectrum;
     EqMasterControlsBody body;
@@ -3311,13 +4254,11 @@ private:
     mx::MxComboBox type, slope, channelMode, analyzerMode, category { "eq_preset_category" };
     juce::TextButton bypass, ab;
     mx::MxButton resetAnalyzerButton { "Reset" };
-    std::array<float, EqMasterProcessor::analyzerBufferSize * 2> fftData {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerSamples {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerPreSamples {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize> analyzerPostSamples {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerMagnitudes {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPostMagnitudes {};
-    std::array<float, EqMasterProcessor::analyzerBufferSize / 2 + 1> analyzerPeakMagnitudes {};
+    std::array<std::array<juce::AudioProcessorParameter*, 6>,
+               EqMasterProcessor::bandCount> bandParameters {};
+    juce::AudioProcessorParameter* outputGainParameter = nullptr;
+    juce::AudioProcessorParameter* modeParameter = nullptr;
+    juce::AudioProcessorParameter* analyzerModeParameter = nullptr;
     std::vector<std::unique_ptr<mx::MxKnob>> controls;
     std::unique_ptr<mx::MxKnob> outputGainControl;
     juce::StringArray factoryCategories, presetCategoryNames;
@@ -3325,14 +4266,32 @@ private:
     juce::Rectangle<float> graphBounds;
     int selectedBand = 0;
     int analyzerDisplayMode = 0;
-    std::uint64_t nextAnalyzerSampleCount = EqMasterProcessor::analyzerBufferSize;
-    std::uint64_t lastObservedSampleCount = 0;
+    std::uint64_t displayedAnalyzerImageVersion = 0;
     bool draggingNode = false;
     bool selectingMarquee = false;
+    bool selectedDisplayStateValid = false;
+    bool bandPadStateValid = false;
     juce::Point<float> marqueeFrom, marqueeTo, dragStart;
     std::array<bool, EqMasterProcessor::bandCount> selectedBands {};
+    std::array<bool, EqMasterProcessor::bandCount> lastDisplayedBandEnabledStates {};
+    std::array<float, 5> lastDisplayedSelectedParameters {};
     std::array<float, EqMasterProcessor::bandCount> dragStartFrequency {};
     std::array<float, EqMasterProcessor::bandCount> dragStartGain {};
+    std::array<float, EqMasterProcessor::bandCount> pendingNodeFrequencyValues {};
+    std::array<float, EqMasterProcessor::bandCount> pendingNodeGainValues {};
+    std::array<bool, EqMasterProcessor::bandCount> pendingNodeFrequencyUpdates {};
+    std::array<bool, EqMasterProcessor::bandCount> pendingNodeGainUpdates {};
+    std::array<float, 3> pendingKnobValues {};
+    std::array<bool, 3> pendingKnobUpdates {};
+    float pendingOutputGainValue = 0.0f;
+    bool pendingOutputGainUpdate = false;
+    bool pendingNodeUpdate = false;
+    int lastDisplayedBand = -1;
+    std::atomic<bool> parameterStateDirty { false };
+    ResponseGraphCacheKey responseGraphCacheKey;
+    juce::Path responsePath, selectedBandResponsePath;
+    juce::Image responseCurveImage;
+    bool responseGraphCacheValid = false;
     mx::MxPluginShell shell;
     std::unique_ptr<mx::MxPresetManager> presetManager;
     std::unique_ptr<mx::MxPresetController> presetController;
@@ -3350,6 +4309,21 @@ float refreshNativeEffectEditorForPreview (juce::AudioProcessorEditor* editor)
     else if (auto* equalizer = dynamic_cast<EqMasterEditor*> (editor))
         return equalizer->refreshForPreview();
     return 0.0f;
+}
+
+bool validateNativeEffectAnalyzerForPreview (juce::AudioProcessorEditor* editor)
+{
+    if (auto* equalizer = dynamic_cast<EqMasterEditor*> (editor))
+        return equalizer->validateAnalyzerLifecycleForPreview();
+    return true;
+}
+
+std::array<double, 3> benchmarkEqMasterEditorForPreview (
+    juce::AudioProcessorEditor* editor, int iterations)
+{
+    if (auto* equalizer = dynamic_cast<EqMasterEditor*> (editor))
+        return equalizer->benchmarkForPreview (iterations);
+    return {};
 }
 #endif
 
@@ -3684,7 +4658,7 @@ EqMasterProcessor::EqMasterProcessor()
                                        EffectParameter::Kind::Toggle));
     addParameter (new EffectParameter ("output_gain", "Output Gain", 0.5f, 0.5f,
                                        EffectParameter::Kind::OutputGain));
-    addParameter (new EffectParameter ("analyzer_mode", "Analyzer", 0.0f, 0.0f,
+    addParameter (new EffectParameter ("analyzer_mode", "Analyzer", 1.0f, 1.0f,
                                        EffectParameter::Kind::Toggle));
     initializeABState (*this, abState);
 }
@@ -3692,11 +4666,15 @@ EqMasterProcessor::EqMasterProcessor()
 void EqMasterProcessor::prepareToPlay (double newSampleRate, int)
 {
     sampleRate = std::max (newSampleRate, 1.0);
+    analyzerSampleRate.store (static_cast<float> (sampleRate), std::memory_order_release);
     states = {};
     lastFilterTypes.fill (-1);
     lastFilterSlopes.fill (-1);
+    cachedCoefficientsValid.fill (false);
     analyzerWritePosition.store (0, std::memory_order_relaxed);
     analyzerTotalSamples.store (0, std::memory_order_relaxed);
+    nextAnalyzerNotification.store (analyzerBufferSize, std::memory_order_relaxed);
+    analyzerDataAvailable.signal();
     for (auto& sample : analyzerPre)
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
@@ -3705,38 +4683,63 @@ void EqMasterProcessor::prepareToPlay (double newSampleRate, int)
 
 void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
-    std::array<std::array<BiquadCoefficients, 4>, bandCount> coefficients {};
-    std::array<int, bandCount> stageCounts {};
     std::array<bool, bandCount> enabledBands {};
-    const auto parameters = getParameters();
+    const auto& parameters = getParameters();
     const int mode = std::clamp (static_cast<int> (std::round (
         parameters[bandCount * 6]->getValue() * 2.0f)), 0, 2);
     const bool bypass = parameters[bandCount * 6 + 1]->getValue() >= 0.5f;
     const double outputGain = juce::Decibels::decibelsToGain (
         parameters[bandCount * 6 + 2]->getValue() * 48.0f - 24.0f);
+    bool hasActiveBands = false;
     for (int band = 0; band < bandCount; ++band)
     {
         const int offset = band * 6;
         enabledBands[static_cast<std::size_t> (band)] = parameters[offset]->getValue() >= 0.5f;
-        const double frequency = 20.0 * std::pow (1000.0, parameters[offset + 1]->getValue());
-        const double gain = parameters[offset + 2]->getValue() * 36.0 - 18.0;
-        const double quality = 0.1 * std::pow (100.0, parameters[offset + 3]->getValue());
+        const float normalizedFrequency = parameters[offset + 1]->getValue();
+        const float normalizedGain = parameters[offset + 2]->getValue();
+        const float normalizedQuality = parameters[offset + 3]->getValue();
         const int type = std::clamp (static_cast<int> (std::round (
             parameters[offset + 4]->getValue() * 4.0f)), 0, 4);
         const int slope = std::clamp (static_cast<int> (std::round (
             parameters[offset + 5]->getValue() * 2.0f)), 0, 2);
-        if (type != lastFilterTypes[static_cast<std::size_t> (band)]
-            || slope != lastFilterSlopes[static_cast<std::size_t> (band)])
+        const auto bandIndex = static_cast<std::size_t> (band);
+        const bool typeChanged = type != lastFilterTypes[bandIndex];
+        const bool slopeChanged = slope != lastFilterSlopes[bandIndex];
+        if (typeChanged || slopeChanged)
         {
-            states[static_cast<std::size_t> (band)] = {};
-            lastFilterTypes[static_cast<std::size_t> (band)] = type;
-            lastFilterSlopes[static_cast<std::size_t> (band)] = slope;
+            states[bandIndex] = {};
+            lastFilterTypes[bandIndex] = type;
+            lastFilterSlopes[bandIndex] = slope;
         }
-        coefficients[static_cast<std::size_t> (band)] = makeBandCoefficients (
-            type, slope, frequency, gain, quality, sampleRate,
-            stageCounts[static_cast<std::size_t> (band)]);
-        enabledBands[static_cast<std::size_t> (band)] = enabledBands[static_cast<std::size_t> (band)]
+        if (! cachedCoefficientsValid[bandIndex] || typeChanged || slopeChanged
+            || normalizedFrequency != lastNormalizedFrequencies[bandIndex]
+            || normalizedGain != lastNormalizedGains[bandIndex]
+            || normalizedQuality != lastNormalizedQualities[bandIndex])
+        {
+            const double frequency = 20.0 * std::pow (1000.0, normalizedFrequency);
+            const double gain = normalizedGain * 36.0 - 18.0;
+            const double quality = 0.1 * std::pow (100.0, normalizedQuality);
+            int stageCount = 0;
+            const auto coefficients = makeBandCoefficients (
+                type, slope, frequency, gain, quality, sampleRate, stageCount);
+            cachedStageCounts[bandIndex] = stageCount;
+            for (int stage = 0; stage < stageCount; ++stage)
+            {
+                const auto& coefficient = coefficients[static_cast<std::size_t> (stage)];
+                cachedCoefficients[bandIndex][static_cast<std::size_t> (stage)] = {
+                    coefficient.b0, coefficient.b1, coefficient.b2,
+                    coefficient.a1, coefficient.a2
+                };
+            }
+            lastNormalizedFrequencies[bandIndex] = normalizedFrequency;
+            lastNormalizedGains[bandIndex] = normalizedGain;
+            lastNormalizedQualities[bandIndex] = normalizedQuality;
+            cachedCoefficientsValid[bandIndex] = true;
+        }
+        const double gain = normalizedGain * 36.0 - 18.0;
+        enabledBands[bandIndex] = enabledBands[bandIndex]
             && (type > 2 || std::abs (gain) > 0.0001);
+        hasActiveBands = hasActiveBands || enabledBands[bandIndex];
     }
 
     if (buffer.getNumChannels() == 0)
@@ -3748,10 +4751,10 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         {
             if (! enabledBands[static_cast<std::size_t> (band)])
                 continue;
-            for (int stage = 0; stage < stageCounts[static_cast<std::size_t> (band)]; ++stage)
+            for (int stage = 0; stage < cachedStageCounts[static_cast<std::size_t> (band)]; ++stage)
             {
-                const auto& c = coefficients[static_cast<std::size_t> (band)]
-                                              [static_cast<std::size_t> (stage)];
+                const auto& c = cachedCoefficients[static_cast<std::size_t> (band)]
+                                                  [static_cast<std::size_t> (stage)];
                 auto& state = states[static_cast<std::size_t> (band)]
                                      [static_cast<std::size_t> (stage)]
                                      [static_cast<std::size_t> (channel)];
@@ -3782,7 +4785,12 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         double outputRight = inputRight;
         if (! bypass)
         {
-            if (mode == 0)
+            if (! hasActiveBands)
+            {
+                outputLeft = inputLeft;
+                outputRight = inputRight;
+            }
+            else if (mode == 0)
             {
                 outputLeft = processChannel (inputLeft, 0);
                 outputRight = channels > 1 ? processChannel (inputRight, 1) : outputLeft;
@@ -3814,8 +4822,18 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         writePosition = (writePosition + 1) % analyzerRingBufferSize;
     }
     analyzerWritePosition.store (writePosition, std::memory_order_release);
-    analyzerTotalSamples.fetch_add (static_cast<std::uint64_t> (buffer.getNumSamples()),
-                                    std::memory_order_release);
+    const auto samplesWritten = analyzerTotalSamples.fetch_add (
+        static_cast<std::uint64_t> (buffer.getNumSamples()), std::memory_order_release)
+        + static_cast<std::uint64_t> (buffer.getNumSamples());
+    auto nextNotification = nextAnalyzerNotification.load (std::memory_order_relaxed);
+    if (samplesWritten >= nextNotification)
+    {
+        nextNotification = static_cast<std::uint64_t> (analyzerBufferSize)
+            + ((samplesWritten - static_cast<std::uint64_t> (analyzerBufferSize))
+               / analyzerHopSize + 1) * analyzerHopSize;
+        nextAnalyzerNotification.store (nextNotification, std::memory_order_relaxed);
+        analyzerDataAvailable.signal();
+    }
 }
 
 int EqMasterProcessor::copyAnalyzerSnapshot (bool postEq, float* destination, int capacity) const
@@ -3860,6 +4878,9 @@ void EqMasterProcessor::resetAnalyzer()
 {
     analyzerWritePosition.store (0, std::memory_order_release);
     analyzerTotalSamples.store (0, std::memory_order_release);
+    analyzerResetCount.fetch_add (1, std::memory_order_release);
+    nextAnalyzerNotification.store (analyzerBufferSize, std::memory_order_release);
+    analyzerDataAvailable.signal();
     for (auto& sample : analyzerPre)
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
