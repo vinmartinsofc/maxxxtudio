@@ -3739,7 +3739,23 @@ void MainComponent::paint (juce::Graphics& g)
 
 void MainComponent::paintOverChildren (juce::Graphics& g)
 {
-    juce::ignoreUnused (g);
+    if (! mouseInteractionFeedbackVisible)
+        return;
+
+    const double elapsed = juce::Time::getMillisecondCounterHiRes()
+                         - mouseInteractionFeedbackStartMs;
+    const float pulse = static_cast<float> (0.5 + 0.5 * std::sin (elapsed * 0.006));
+    const float radius = 7.0f + 3.0f * pulse;
+    const auto centre = mouseInteractionFeedbackPosition.toFloat();
+    const auto accent = mx::MxSkin::current().accentClip;
+    g.setColour (accent.withAlpha (0.18f + 0.16f * pulse));
+    g.fillEllipse (centre.x - radius, centre.y - radius,
+                   radius * 2.0f, radius * 2.0f);
+    g.setColour (accent.withAlpha (0.75f));
+    g.drawEllipse (centre.x - radius, centre.y - radius,
+                   radius * 2.0f, radius * 2.0f, 1.4f);
+    g.setColour (accent);
+    g.fillEllipse (centre.x - 2.0f, centre.y - 2.0f, 4.0f, 4.0f);
 }
 
 void MainComponent::resized()
@@ -7277,6 +7293,95 @@ void MainComponent::timerCallback()
         editor.repaintKeys();
     }
     updateActionIndicator();
+    updateMouseInteractionFeedback();
+}
+
+void MainComponent::updateMouseInteractionFeedback()
+{
+    constexpr double hoverDelayMs = 3000.0;
+    constexpr double pulsePeriodMs = 4000.0;
+    constexpr double visibleDurationMs = 2400.0;
+
+    const auto previousBounds = juce::Rectangle<int> (
+        mouseInteractionFeedbackPosition.x - 12,
+        mouseInteractionFeedbackPosition.y - 12, 24, 24);
+    const auto screenPosition = juce::Desktop::getMousePosition();
+    const auto position = getLocalPoint (nullptr, screenPosition);
+    const bool inside = getLocalBounds().contains (position);
+    auto* target = inside ? getComponentAt (position.x, position.y) : nullptr;
+    bool interactive = false;
+    juce::Component* interactiveTarget = nullptr;
+
+    for (auto* component = target; component != nullptr && component != this;
+         component = component->getParentComponent())
+    {
+        if (! component->isEnabled())
+            continue;
+
+        if (dynamic_cast<juce::Button*> (component) != nullptr
+            || dynamic_cast<juce::Slider*> (component) != nullptr
+            || dynamic_cast<juce::ComboBox*> (component) != nullptr
+            || dynamic_cast<juce::TextEditor*> (component) != nullptr
+            || dynamic_cast<juce::ScrollBar*> (component) != nullptr
+            || component->getMouseCursor() != juce::MouseCursor::NormalCursor)
+        {
+            interactive = true;
+            interactiveTarget = component;
+            break;
+        }
+    }
+    if (! interactive && target == this && isEnabled()
+        && getMouseCursor() != juce::MouseCursor::NormalCursor)
+    {
+        interactive = true;
+        interactiveTarget = this;
+    }
+
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    const int deltaX = position.x - mouseInteractionHoverPosition.x;
+    const int deltaY = position.y - mouseInteractionHoverPosition.y;
+    const bool moved = deltaX * deltaX + deltaY * deltaY > 9;
+    if (! interactive)
+    {
+        mouseInteractionHovering = false;
+        mouseInteractionHoverTarget = nullptr;
+        mouseInteractionFeedbackActive = false;
+    }
+    else if (! mouseInteractionHovering || moved
+             || interactiveTarget != mouseInteractionHoverTarget)
+    {
+        mouseInteractionHovering = true;
+        mouseInteractionHoverTarget = interactiveTarget;
+        mouseInteractionHoverPosition = position;
+        mouseInteractionHoverStartMs = now;
+        mouseInteractionFeedbackActive = false;
+    }
+    else if (! mouseInteractionFeedbackActive
+             && now - mouseInteractionHoverStartMs >= hoverDelayMs)
+    {
+        mouseInteractionFeedbackActive = true;
+        mouseInteractionFeedbackStartMs = now;
+    }
+
+    mouseInteractionFeedbackPosition = position;
+    const double cyclePosition = mouseInteractionFeedbackActive
+        ? std::fmod (std::max (0.0, now - mouseInteractionFeedbackStartMs), pulsePeriodMs)
+        : pulsePeriodMs;
+    const bool visible = mouseInteractionFeedbackActive
+                      && cyclePosition < visibleDurationMs;
+    const auto newBounds = juce::Rectangle<int> (position.x - 12, position.y - 12, 24, 24);
+
+    if (previousBounds.getPosition() != newBounds.getPosition()
+        || mouseInteractionFeedbackVisible != visible)
+    {
+        repaint (previousBounds);
+        repaint (newBounds);
+    }
+    else if (visible)
+    {
+        repaint (newBounds);
+    }
+    mouseInteractionFeedbackVisible = visible;
 }
 
 void MainComponent::setComputerMidiKeyboardEnabled (bool enabled)

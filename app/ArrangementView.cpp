@@ -788,7 +788,7 @@ public:
         // Keep cache misses cheap while Follow scrolls into new territory.
         // Rasterisation is synchronous, so smaller tiles reduce each UI-thread
         // burst at high zoom without changing the cached waveform appearance.
-        constexpr int tileWidth = 128;
+        constexpr int tileWidth = 64;
         constexpr std::size_t maximumWaveformImagePixels = 12u * 1024u * 1024u;
         const auto visibleArea = area.getIntersection (graphics.getClipBounds().toFloat());
         if (visibleArea.isEmpty())
@@ -1409,7 +1409,7 @@ public:
 
                     const float fadeTop = waveformArea.getY() + 3.0f;
                     const float fadeBottom = waveformArea.getBottom() - 3.0f;
-                    const float fadeHandleInset = std::min (3.0f, r.getWidth() * 0.5f);
+                    const float fadeHandleInset = std::min (4.5f, r.getWidth() * 0.5f);
                     const float fadeInX = std::clamp (r.getX() + static_cast<float> (clip->fadeInBeats * ppb),
                                                       r.getX() + fadeHandleInset, r.getRight() - fadeHandleInset);
                     const float fadeOutX = std::clamp (r.getRight() - static_cast<float> (clip->fadeOutBeats * ppb),
@@ -1447,10 +1447,21 @@ public:
                         editingFadeIn || editingCurveIn ? 2.8f : 2.0f));
                     g.strokePath (fadeOutPath, juce::PathStrokeType (
                         editingFadeOut || editingCurveOut ? 2.8f : 2.0f));
-                    const float inRadius = editingFadeIn ? 3.0f + pulse : 3.0f;
-                    const float outRadius = editingFadeOut ? 3.0f + pulse : 3.0f;
-                    g.fillEllipse (fadeInX - inRadius, fadeTop - inRadius, inRadius * 2.0f, inRadius * 2.0f);
-                    g.fillEllipse (fadeOutX - outRadius, fadeTop - outRadius, outRadius * 2.0f, outRadius * 2.0f);
+                    const float inHandleSize = editingFadeIn ? 9.0f + pulse : 8.0f;
+                    const float outHandleSize = editingFadeOut ? 9.0f + pulse : 8.0f;
+                    const auto drawFadeHandle = [&g] (float x, float y, float size)
+                    {
+                        const auto handle = juce::Rectangle<float> (
+                            x - size * 0.5f, y - size * 0.5f, size, size);
+                        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.96f));
+                        g.fillRoundedRectangle (handle.expanded (1.5f), 2.5f);
+                        g.setColour (theme::accent().brighter (0.55f));
+                        g.fillRoundedRectangle (handle, 2.0f);
+                        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.9f));
+                        g.drawRoundedRectangle (handle, 2.0f, 0.8f);
+                    };
+                    drawFadeHandle (fadeInX, fadeTop, inHandleSize);
+                    drawFadeHandle (fadeOutX, fadeTop, outHandleSize);
                     constexpr float curveHandleProgress = 0.25f;
                     const float fadeInCurveX = r.getX() + (fadeInX - r.getX()) * curveHandleProgress;
                     const float fadeOutCurveX = fadeOutX + (r.getRight() - fadeOutX) * curveHandleProgress;
@@ -1458,11 +1469,16 @@ public:
                         roll::audioFadeCurveValue (curveHandleProgress, clip->fadeInCurve));
                     const float fadeOutCurveY = fadeTop + (fadeBottom - fadeTop) * static_cast<float> (
                         roll::audioFadeCurveValue (curveHandleProgress, clip->fadeOutCurve));
+                    g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.96f));
+                    if (clip->fadeInBeats > 0.02)
+                        g.fillEllipse (fadeInCurveX - 5.0f, fadeInCurveY - 5.0f, 10.0f, 10.0f);
+                    if (clip->fadeOutBeats > 0.02)
+                        g.fillEllipse (fadeOutCurveX - 5.0f, fadeOutCurveY - 5.0f, 10.0f, 10.0f);
                     g.setColour (theme::accent().brighter (0.4f));
                     if (clip->fadeInBeats > 0.02)
-                        g.fillEllipse (fadeInCurveX - 4.0f, fadeInCurveY - 4.0f, 8.0f, 8.0f);
+                        g.fillEllipse (fadeInCurveX - 3.5f, fadeInCurveY - 3.5f, 7.0f, 7.0f);
                     if (clip->fadeOutBeats > 0.02)
-                        g.fillEllipse (fadeOutCurveX - 4.0f, fadeOutCurveY - 4.0f, 8.0f, 8.0f);
+                        g.fillEllipse (fadeOutCurveX - 3.5f, fadeOutCurveY - 3.5f, 7.0f, 7.0f);
                     if (! clip->enabled)
                     {
                         g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
@@ -6097,7 +6113,7 @@ private:
         const float rowTop = static_cast<float> (owner.rowTop (h.trackIndex) + 22);
         const float left = static_cast<float> (h.audioClip->start * owner.pixelsPerBeat);
         const float right = static_cast<float> (h.audioClip->end() * owner.pixelsPerBeat);
-        const float inset = std::min (3.0f, (right - left) * 0.5f);
+        const float inset = std::min (4.5f, (right - left) * 0.5f);
         const float fadeInX = std::clamp (left + static_cast<float> (h.audioClip->fadeInBeats
                                                                      * owner.pixelsPerBeat),
                                           left + inset, right - inset);

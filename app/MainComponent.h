@@ -92,6 +92,7 @@ private:
                                 int insertionIndex, bool copy);
     void openDeviceEditor (int trackId, int deviceId);
     void updateActionIndicator();
+    void updateMouseInteractionFeedback();
     void setBrowserVisible (bool);
     void setAudioBrowserVisible (bool);
     void setFavoritesVisible (bool);
@@ -246,6 +247,14 @@ private:
     std::unique_ptr<ReferenceMasterWindow> referenceMasterWindow;
     juce::File currentProjectFile;
     double nextRecoverySaveTime = 0.0;
+    double mouseInteractionFeedbackStartMs = 0.0;
+    double mouseInteractionHoverStartMs = 0.0;
+    juce::Point<int> mouseInteractionFeedbackPosition;
+    juce::Point<int> mouseInteractionHoverPosition;
+    juce::Component* mouseInteractionHoverTarget = nullptr;
+    bool mouseInteractionHovering = false;
+    bool mouseInteractionFeedbackActive = false;
+    bool mouseInteractionFeedbackVisible = false;
     std::shared_ptr<TaskScope> projectLoadTask;
     std::vector<PluginState> pendingProjectPlugins;
     std::vector<std::pair<PluginState, int>> loadedProjectPlugins;
