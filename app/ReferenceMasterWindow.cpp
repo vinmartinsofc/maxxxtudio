@@ -1106,7 +1106,7 @@ ReferenceMasterWindow::ReferenceMasterWindow()
                             juce::DocumentWindow::closeButton)
 {
     setUsingNativeTitleBar (false);
-    setResizable (true, true);
+    setResizable (false, false);
     auto windowContent = std::make_unique<Content> (*this);
     content = windowContent.get();
     setContentOwned (windowContent.release(), true);
