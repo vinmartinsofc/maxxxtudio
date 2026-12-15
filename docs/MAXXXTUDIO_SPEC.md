@@ -416,16 +416,19 @@ Project
 
 ## 8. Comportamento do piano roll e do arranjo (implementado)
 
-### 8.1 Atalhos globais
-| Atalho | Ação |
+### 8.1 Global shortcuts
+| Shortcut | Action |
 |---|---|
-| Espaço | Play/Pause (botões **não** roubam o foco ao clicar, para o Espaço continuar funcionando) |
-| Shift+Espaço | Retoma exatamente da posição pausada/Stop, sem aplicar o início da seleção ou do locator |
-| Home | Volta ao início do projeto (fora do piano roll) |
-| Ctrl+Shift+T | Nova trilha MIDI |
-| Shift+Tab ou F12 | Alterna Clip ↔ Dispositivos |
-| F6 | Foco: lista de plugins → arranjo → piano roll |
-| F11 | Alterna o modo tela cheia da janela principal |
+| Space | Play/Pause (buttons do **not** take focus on click, so Space keeps working) |
+| Shift+Space | Resumes from the exact paused/stopped position without applying the selection or locator start |
+| Home | Returns to the beginning of the project (outside the Piano Roll) |
+| Ctrl+Shift+T | Adds a MIDI track |
+| Tab | Toggles the focused browser (Ctrl+B remains available as an alias) |
+| F1 | Opens the shortcuts page in Preferences |
+| Ctrl+' or Ctrl+` | Shows or hides the Piano Roll |
+| Shift+Tab or F12 | Toggles Clip and Devices |
+| F6 | Cycles focus through the plugin list, Arrangement, and Piano Roll |
+| F11 | Toggles the main window's full-screen mode |
 
 ### 8.2 Arranjo
 | Ação | Como |

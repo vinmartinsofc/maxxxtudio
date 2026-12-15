@@ -138,8 +138,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int headerWidth = 210, collapsedHeaderWidth = 32, overviewHeight = 20,
-                         rulerHeight = 28, timeRulerHeight = 0, trackHeight = 120,
+    static constexpr int headerWidth = 264, collapsedHeaderWidth = 32, overviewHeight = 20,
+                         rulerHeight = 36, timeRulerHeight = 0, trackHeight = 104,
                          masterArrangementHeight = trackHeight,
                          collapsedTrackHeight = 24;
 
@@ -168,7 +168,6 @@ private:
     void zoomToProject();
     void undoZoom();
     void updateAdaptiveGrid();
-    void updateGridSelection();
     void setAutomationMode (bool enabled);
     void selectMixerAutomationParameter (int trackId, roll::AutomationParameterType);
     void updateAutomationStatus();
@@ -224,7 +223,6 @@ private:
                      locatorNextButton { icons::IconId::ChevronRight, "Next locator", {}, 16.0f },
                      locatorOverflowButton { icons::IconId::ChevronDown, "More locator actions" };
     juce::TextButton locatorDeleteButton { "Del" };
-    juce::ComboBox gridBox;
     juce::TextButton automationModeButton { "A" }, automationTargetButton { "Volume" };
     juce::Label automationStatusLabel;
     roll::AutomationTarget automationTarget;

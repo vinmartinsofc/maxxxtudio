@@ -71,12 +71,12 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
     menu.addItem (1, "Undo", model.canGlobalUndo ? model.canGlobalUndo() : model.history.canUndo());
     menu.addItem (2, "Redo", model.canGlobalRedo ? model.canGlobalRedo() : model.history.canRedo());
     menu.addSeparator();
-    menu.addItem (3, "Recortar", hasSelection);
+    menu.addItem (3, "Cut", hasSelection);
     menu.addItem (4, "Copy", hasSelection);
     menu.addItem (5, "Paste", model.hasClipboardContents());
     menu.addItem (6, "Duplicate", hasSelection);
     menu.addItem (7, "Delete", hasSelection);
-    menu.addItem (8, "Quantizar", hasSelection);
+    menu.addItem (8, "Quantize", hasSelection);
     menu.addItem (9, "Select All Notes", canSelectNotes);
     menu.addSeparator();
     menu.addItem (20, "Mute / Unmute", hasSelection);
@@ -221,7 +221,7 @@ void NoteGrid::paint (juce::Graphics& g)
         g.drawVerticalLine (static_cast<int> (x), static_cast<float> (clipBox.getY()), static_cast<float> (clipBox.getBottom()));
     }
 
-    // notas
+    // Notes
     for (const auto& n : model.clip().notes())
     {
         auto r = noteRect (n);

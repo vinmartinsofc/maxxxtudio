@@ -128,7 +128,7 @@ private:
     void showProjectMenu();
     void confirmCreateNewProject();
     void createNewProject();
-    void showOptionsWindow();
+    void showOptionsWindow (bool showShortcuts = false);
     void setBoostedWaveforms (bool enabled);
     void showMixer();
     void chooseProjectFile (bool open, std::function<void (bool)> onSaveComplete = {});

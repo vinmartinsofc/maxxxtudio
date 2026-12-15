@@ -57,6 +57,7 @@ private:
     juce::Colour trackColour;
     juce::Image scaleCache;
     juce::Colour cachedTrackColour, cachedSurfaceColour, cachedBorderColour;
+    juce::Colour cachedBackgroundColour, cachedScaleTextColour, cachedScaleMutedColour;
 };
 
 class MixerPanSlider final : public juce::Slider
@@ -88,6 +89,7 @@ public:
     juce::Font getTabButtonFont (juce::TabBarButton&, float height) override;
     int getTabButtonBestWidth (juce::TabBarButton&, int tabDepth) override;
     juce::Font getSidePanelTitleFont (juce::SidePanel&) override;
+    void drawTooltip (juce::Graphics&, const juce::String&, int width, int height) override;
 
     juce::Slider::SliderLayout getSliderLayout (juce::Slider&) override;
     juce::MouseCursor getMouseCursorFor (juce::Component&) override;

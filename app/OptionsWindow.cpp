@@ -421,6 +421,75 @@ private:
     juce::ToggleButton boostWaveformsToggle;
 };
 
+class ShortcutsPreferencesPage final : public juce::Component
+{
+public:
+    ShortcutsPreferencesPage()
+    {
+        title.setText ("Essential Shortcuts", juce::dontSendNotification);
+        title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
+        title.setColour (juce::Label::textColourId, theme::text());
+        title.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (title);
+
+        description.setText (
+            "Press F1 at any time to open this page.",
+            juce::dontSendNotification);
+        description.setColour (juce::Label::textColourId, theme::textDim());
+        description.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (description);
+
+        content.setText (
+            "NAVIGATION\n"
+            "Tab                     Toggle the focused browser\n"
+            "Ctrl+B                  Browser mode alias\n"
+            "F6                      Cycle through browser, arrangement, and piano roll\n"
+            "Shift+Tab / F12         Toggle Clip and Devices\n"
+            "\n"
+            "TRANSPORT\n"
+            "Space                   Play/Pause\n"
+            "Shift+Space             Resume from the paused position\n"
+            "Home                    Return to the beginning\n"
+            "Ctrl+L                  Toggle selection loop\n"
+            "Ctrl+Shift+F            Toggle Arrangement Follow\n"
+            "\n"
+            "ARRANGEMENT\n"
+            "Ctrl+A                  Select all\n"
+            "Ctrl+C / Ctrl+X         Copy / Cut\n"
+            "Ctrl+V                  Paste\n"
+            "Ctrl+D                  Duplicate selection\n"
+            "Delete / Backspace      Delete selection\n"
+            "Ctrl+Z / Ctrl+Y         Undo / Redo\n"
+            "\n"
+            "PIANO ROLL\n"
+            "Ctrl+' or Ctrl+`        Show or hide the panel\n"
+            "B                       Enable draw mode\n"
+            "K                       Highlight scale notes\n"
+            "0                       Toggle selected notes\n"
+            "Arrow keys              Move or transpose selected notes\n",
+            juce::dontSendNotification);
+        content.setFont (theme::fontOptions (12.0f));
+        content.setColour (juce::Label::textColourId, theme::text());
+        content.setJustificationType (juce::Justification::topLeft);
+        content.setMinimumHorizontalScale (1.0f);
+        content.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (content);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (18);
+        title.setBounds (area.removeFromTop (28));
+        description.setBounds (area.removeFromTop (32));
+        content.setBounds (area);
+    }
+
+private:
+    juce::Label title;
+    juce::Label description;
+    juce::Label content;
+};
+
 class OptionsTabs final : public juce::TabbedComponent
 {
 public:
@@ -439,30 +508,44 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               std::function<void (bool)> onBoostWaveformsChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
                               std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
-                              std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
+                              std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged,
+                              bool showShortcuts)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
 {
-    auto tabs = std::make_unique<OptionsTabs>();
-    tabs->addTab (theme::ui ("Audio"), theme::panel(),
+    auto optionsTabs = std::make_unique<OptionsTabs>();
+    optionsTabs->addTab (theme::ui ("Audio"), theme::panel(),
                   new AudioPreferencesPage (audioDeviceManager, std::move (audioInputLevelProvider)), true);
-    tabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
-    tabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
+    optionsTabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
+    optionsTabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
-    tabs->addTab (theme::ui ("Appearance"), theme::panel(),
+    optionsTabs->addTab (theme::ui ("Appearance"), theme::panel(),
                   new AppearancePreferencesPage (boostWaveforms,
                                                  std::move (onBoostWaveformsChanged),
                                                  std::move (onThemeVariantChanged),
                                                  std::move (onPluginThemeChanged)), true);
-    tabs->setColour (juce::TabbedComponent::outlineColourId,
+    optionsTabs->addTab ("Shortcuts", theme::panel(),
+                  new ShortcutsPreferencesPage(), true);
+    optionsTabs->setColour (juce::TabbedComponent::outlineColourId,
                      theme::ThemeColors::transparent);
+    if (showShortcuts)
+        optionsTabs->setCurrentTabIndex (4);
 
     setUsingNativeTitleBar (false);
     setResizable (false, false);
-    setContentOwned (tabs.release(), true);
+    this->tabs = optionsTabs.get();
+    setContentOwned (optionsTabs.release(), true);
     setColour (juce::DocumentWindow::backgroundColourId, theme::panel());
     setColour (juce::DocumentWindow::textColourId, theme::text());
     centreWithSize (760, 600);
+    setVisible (true);
+}
+
+void OptionsWindow::showShortcutsPage()
+{
+    if (tabs != nullptr)
+        tabs->setCurrentTabIndex (4);
+    toFront (true);
     setVisible (true);
 }
 

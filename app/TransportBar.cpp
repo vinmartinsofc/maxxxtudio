@@ -210,7 +210,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
     loopButton.setToggleState (graph.isLoop(), juce::dontSendNotification);
     loopButton.onClick = [this] { setLoopEnabled (loopButton.getToggleState()); };
 
-    browserButton.setTooltip ("Open the vertical plugin browser (Ctrl+B)");
+    browserButton.setTooltip ("Focus browser and cycle layout modes (Tab; Ctrl+B alias)");
     browserButton.setClickingTogglesState (true);
     browserButton.setToggleState (false, juce::dontSendNotification);
     browserButton.onClick = [this]
@@ -237,7 +237,7 @@ TransportBar::TransportBar (SequencerGraph& g) : graph (g)
             onFavoritesToggled (favoritesButton.getToggleState());
     };
 
-    pianoRollButton.setTooltip ("Piano Roll and devices: show or hide the bottom panel (Ctrl+')");
+    pianoRollButton.setTooltip ("Piano Roll and devices: show or hide the bottom panel (Ctrl+' or Ctrl+`)");
     pianoRollButton.setClickingTogglesState (true);
     pianoRollButton.setToggleState (true, juce::dontSendNotification);
     pianoRollButton.onClick = [this]

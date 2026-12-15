@@ -623,7 +623,7 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
         }
     };
     backButton.setTooltip ("Back");
-    forwardButton.setTooltip ("Avancar");
+    forwardButton.setTooltip ("Forward");
     backButton.onClick = [this] { navigateHistory (-1); };
     forwardButton.onClick = [this] { navigateHistory (1); };
     addAndMakeVisible (backButton);

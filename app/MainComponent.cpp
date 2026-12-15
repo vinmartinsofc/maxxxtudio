@@ -732,13 +732,25 @@ public:
         level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         level.setRange (-60.0, 6.0, 0.1);
         level.setDoubleClickReturnValue (true, -60.0);
-        level.setTooltip ("Send level to " + targetName
-            + ". Parallel send: the original channel keeps its output routing. "
-              "Use a wet-only effect on the Return to avoid a dry duplicate. "
-              "Set to -inf to silence this send. In automation mode, adjusting this knob "
-              "selects its send automation lane.");
-        level.onDragStart = [this] { project.beginEdit(); };
-        level.onDragEnd = [this] { project.endEdit(); };
+        level.textFromValueFunction = [] (double db)
+        {
+            if (db <= -59.5) return juce::String ("-inf dB");
+            if (std::abs (db) < 0.05) return juce::String ("0.0 dB");
+            return (db >= 0.05 ? juce::String ("+") : juce::String())
+                   + juce::String (db, 1) + " dB";
+        };
+        const juce::String levelTooltip ("Send - double-click to reset");
+        level.setTooltip (levelTooltip);
+        level.onDragStart = [this, levelTooltip]
+        {
+            level.setTooltip ({});
+            project.beginEdit();
+        };
+        level.onDragEnd = [this, levelTooltip]
+        {
+            project.endEdit();
+            level.setTooltip (levelTooltip);
+        };
         level.onValueChange = [this] { setLevel(); };
         addAndMakeVisible (level);
 
@@ -801,7 +813,7 @@ public:
     }
 
 private:
-    auto findSend (const roll::Track& source) const
+    std::vector<roll::TrackSend>::const_iterator findSend (const roll::Track& source) const
     {
         return std::find_if (source.sends.begin(), source.sends.end(),
             [this] (const roll::TrackSend& item)
@@ -845,6 +857,21 @@ private:
 
 class MainComponent::MixerView final : public juce::Component
 {
+    class ContentCanvas final : public juce::Component
+    {
+    public:
+        std::vector<int> dividerXs;
+
+        void paint (juce::Graphics& g) override
+        {
+            for (const int x : dividerXs)
+            {
+                g.setColour (theme::border().withAlpha (0.65f));
+                g.drawVerticalLine (x, 8.0f, static_cast<float> (std::max (8, getHeight() - 8)));
+            }
+        }
+    };
+
     class ChannelStrip final : public PanelCard
     {
     public:
@@ -857,7 +884,8 @@ class MainComponent::MixerView final : public juce::Component
         {
             name.setText (channelLabel, juce::dontSendNotification);
             name.setColour (juce::Label::textColourId, theme::text());
-            name.setJustificationType (juce::Justification::centred);
+            name.setFont (Fonts::strong (12.0f));
+            name.setJustificationType (juce::Justification::centredLeft);
             name.setMinimumHorizontalScale (0.75f);
             addAndMakeVisible (name);
 
@@ -882,17 +910,47 @@ class MainComponent::MixerView final : public juce::Component
             addAndMakeVisible (sendViewport);
 
             panLabel.setText ("PAN", juce::dontSendNotification);
+            panLabel.setFont (Fonts::label (9.5f));
             panLabel.setColour (juce::Label::textColourId, theme::textDim());
             panLabel.setJustificationType (juce::Justification::centred);
             addAndMakeVisible (panLabel);
 
+            panValue.setFont (Fonts::mono (9.5f));
+            panValue.setColour (juce::Label::textColourId, theme::textDim());
+            panValue.setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (panValue);
+
             pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             pan.setRange (-1.0, 1.0, 0.01);
+            pan.setScrollWheelEnabled (true);
             pan.setDoubleClickReturnValue (true, 0.0);
-            pan.setTooltip ("Pan: left to right; double-click to center.");
-            pan.onDragStart = [this] { project.beginEdit(); };
-            pan.onDragEnd = [this] { project.endEdit(); };
+            const juce::String panTooltip ("Pan - double-click to center");
+            pan.setTooltip (panTooltip);
+            pan.textFromValueFunction = [] (double value)
+            {
+                if (std::abs (value) < 0.005)
+                    return juce::String ("C");
+                return juce::String (value < 0.0 ? "L " : "R ")
+                    + juce::String (juce::roundToInt (std::abs (value) * 100.0));
+            };
+            pan.setColour (juce::Slider::textBoxTextColourId, theme::text());
+            pan.setColour (juce::Slider::textBoxBackgroundColourId,
+                           theme::background().darker (0.55f));
+            pan.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+            pan.setColour (juce::Slider::textBoxHighlightColourId,
+                           theme::accent().withAlpha (0.35f));
+            pan.setPopupDisplayEnabled (true, true, nullptr);
+            pan.onDragStart = [this, panTooltip]
+            {
+                pan.setTooltip ({});
+                project.beginEdit();
+            };
+            pan.onDragEnd = [this, panTooltip]
+            {
+                project.endEdit();
+                pan.setTooltip (panTooltip);
+            };
             pan.onValueChange = [this] { updatePan(); };
             addAndMakeVisible (pan);
 
@@ -906,12 +964,12 @@ class MainComponent::MixerView final : public juce::Component
                 addAndMakeVisible (*button);
             }
             mute.setButtonText ("M");
-            mute.setComponentID ("track-mute");
+            mute.setComponentID ("mixer-track-mute");
             mute.setTooltip ("Mute channel");
             mute.setVisible (! master);
             mute.onClick = [this] { updateMute(); };
             solo.setButtonText ("S");
-            solo.setComponentID ("track-solo");
+            solo.setComponentID ("mixer-track-solo");
             solo.setTooltip ("Solo channel");
             solo.setVisible (! master);
             mute.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::mute);
@@ -921,16 +979,50 @@ class MainComponent::MixerView final : public juce::Component
             solo.onClick = [this] { updateSolo(); };
 
             volumeDb.setColour (juce::Label::textColourId, theme::text());
-            volumeDb.setJustificationType (juce::Justification::centred);
+            volumeDb.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
+            volumeDb.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
+            volumeDb.setColour (juce::TextEditor::backgroundColourId,
+                                theme::background().darker (0.55f));
+            volumeDb.setColour (juce::TextEditor::textColourId, theme::text());
+            volumeDb.setColour (juce::TextEditor::outlineColourId, theme::border());
+            volumeDb.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+            volumeDb.setColour (juce::TextEditor::highlightColourId,
+                                theme::accent().withAlpha (0.35f));
+            volumeDb.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+            volumeDb.setColour (juce::CaretComponent::caretColourId, theme::text());
+            volumeDb.setJustificationType (juce::Justification::centredRight);
             volumeDb.setFont (Fonts::mono (9.5f));
             addAndMakeVisible (volumeDb);
 
             volume.setNormalisableRange (MixerFaderSlider::decibelRange (
                 master ? 6.0 : roll::gainToDecibels (1.5f)));
             volume.setDoubleClickReturnValue (true, 0.0);
-            volume.setTooltip ("Channel level in decibels.");
-            volume.onDragStart = [this] { project.beginEdit(); };
-            volume.onDragEnd = [this] { project.endEdit(); };
+            volume.textFromValueFunction = [] (double db)
+            {
+                if (db <= -59.5) return juce::String ("-inf dB");
+                if (std::abs (db) < 0.05) return juce::String ("0.0 dB");
+                return (db >= 0.05 ? juce::String ("+") : juce::String())
+                       + juce::String (db, 1) + " dB";
+            };
+            volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
+            volume.setColour (juce::Slider::textBoxBackgroundColourId,
+                              theme::background().darker (0.55f));
+            volume.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+            volume.setColour (juce::Slider::textBoxHighlightColourId,
+                              theme::accent().withAlpha (0.35f));
+            volume.setPopupDisplayEnabled (true, true, nullptr);
+            const juce::String volumeTooltip ("Volume - double-click to reset");
+            volume.setTooltip (volumeTooltip);
+            volume.onDragStart = [this, volumeTooltip]
+            {
+                volume.setTooltip ({});
+                project.beginEdit();
+            };
+            volume.onDragEnd = [this, volumeTooltip]
+            {
+                project.endEdit();
+                volume.setTooltip (volumeTooltip);
+            };
             volume.onValueChange = [this] { updateVolume(); };
             addAndMakeVisible (volume);
 
@@ -961,13 +1053,15 @@ class MainComponent::MixerView final : public juce::Component
             prePost.setVisible (track->type == roll::TrackType::Return && hasReturns);
             refreshSendControls();
             syncPrePost();
-            channelColour = ArrangementView::colourFor (*track);
+            channelColour = master && track->colour == 0
+                ? theme::accent() : ArrangementView::colourFor (*track);
             volume.setTrackColour (channelColour);
             pan.setTrackColour (channelColour);
             const float gain = static_cast<float> (track->volume);
             const double db = gain > 0.000001f ? roll::gainToDecibels (gain) : -60.0;
             volume.setValue (db, juce::dontSendNotification);
             pan.setValue (track->pan, juce::dontSendNotification);
+            panValue.setText (formatPan (track->pan), juce::dontSendNotification);
             mute.setToggleState (track->mute, juce::dontSendNotification);
             solo.setToggleState (track->solo, juce::dontSendNotification);
             volumeDb.setText (formatDb (db), juce::dontSendNotification);
@@ -980,25 +1074,97 @@ class MainComponent::MixerView final : public juce::Component
             meter.setLevels (left, right, leftRms, rightRms);
         }
 
+        void clearClipIndicators()
+        {
+            meter.clearClipIndicators();
+        }
+
         int id() const noexcept { return trackId; }
+        bool isMasterStrip() const noexcept { return master; }
         const juce::String& label() const noexcept { return channelLabel; }
 
         void paint (juce::Graphics& g) override
         {
             PanelCard::paint (g);
             const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (channelColour);
-            g.fillRoundedRectangle (bounds.getX() + 3.0f, bounds.getY() + 3.0f,
-                                    bounds.getWidth() - 6.0f, 3.0f, 1.0f);
-            if (isFirstReturnStrip())
+            const bool selected = project.isTrackSelected (trackId);
+            const bool compact = getHeight() < 210;
+            const float headerHeight = compact ? 34.0f : 40.0f;
+
+            // Header band with top colour bar and subtle nameplate tint
             {
-                g.setColour (theme::accent().withAlpha (0.85f));
-                g.fillRect (0, 0, 2, getHeight());
+                juce::Graphics::ScopedSaveState saved (g);
+                juce::Path clip;
+                clip.addRoundedRectangle (bounds, theme::cardRadius);
+                g.reduceClipRegion (clip);
+
+                auto headerBand = bounds.withHeight (headerHeight);
+                g.setColour (selected
+                    ? channelColour.withAlpha (0.14f)
+                    : (master ? channelColour.withAlpha (0.08f)
+                              : theme::background().withAlpha (0.28f)));
+                g.fillRect (headerBand);
+
+                g.setColour (selected ? channelColour.brighter (0.2f) : channelColour);
+                g.fillRect (bounds.getX(), bounds.getY(), bounds.getWidth(), 3.5f);
+
+                g.setColour (theme::border().withAlpha (0.55f));
+                g.drawHorizontalLine (juce::roundToInt (headerBand.getBottom()),
+                                      bounds.getX(), bounds.getRight());
             }
-            if (project.isTrackSelected (trackId))
+
+            // Channel index and type pill in top header row
+            const auto* track = getTrack();
+            const juce::String typeTag = master ? "MASTER"
+                : track == nullptr ? "CH"
+                : track->type == roll::TrackType::Audio  ? "AUDIO"
+                : track->type == roll::TrackType::Return ? "RETURN"
+                : track->type == roll::TrackType::Group  ? "GROUP" : "MIDI";
+            const juce::String indexTag = master ? "BUS"
+                : (track != nullptr && track->type == roll::TrackType::Return)
+                    ? ("R" + juce::String (std::max (1, trackNumberInType (trackId, roll::TrackType::Return))))
+                    : juce::String (project.trackIndex (trackId) + 1).paddedLeft ('0', 2);
+
+            const float metaY = bounds.getY() + (compact ? 5.0f : 6.0f);
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::mono (9.0f));
+            g.drawText (indexTag, juce::Rectangle<float> (bounds.getX() + 7.0f, metaY, 28.0f, 13.0f),
+                        juce::Justification::centredLeft, false);
+
+            const float pillWidth = master ? 46.0f : 42.0f;
+            const juce::Rectangle<float> typePill (
+                bounds.getRight() - 7.0f - pillWidth, metaY, pillWidth, 13.0f);
+            g.setColour (channelColour.withAlpha (0.16f));
+            g.fillRoundedRectangle (typePill, 3.0f);
+            g.setColour (channelColour.withAlpha (0.45f));
+            g.drawRoundedRectangle (typePill.reduced (0.5f), 3.0f, 1.0f);
+            g.setColour (channelColour.brighter (0.25f));
+            g.setFont (Fonts::strong (8.0f));
+            g.drawText (typeTag, typePill, juce::Justification::centred, false);
+
+            // Outer console border / selection highlight
+            g.setColour (selected ? channelColour.withAlpha (0.85f)
+                                  : theme::ThemeColors::border_subtle);
+            g.drawRoundedRectangle (bounds, theme::cardRadius, selected ? 1.4f : 1.0f);
+
+            // Meter recessed bay
+            if (! meter.getBounds().isEmpty())
             {
-                g.setColour (theme::accent().withAlpha (0.8f));
-                g.drawRoundedRectangle (bounds.reduced (1.0f), 5.0f, 1.2f);
+                const auto meterWell = meter.getBounds().toFloat().expanded (2.0f, 1.0f);
+                g.setColour (theme::background().darker (0.38f));
+                g.fillRoundedRectangle (meterWell, 3.5f);
+                g.setColour (theme::border().withAlpha (0.55f));
+                g.drawRoundedRectangle (meterWell.reduced (0.5f), 3.5f, 1.0f);
+            }
+
+            // Recessed dB readout pill
+            auto dbPill = volumeDb.getBounds().toFloat();
+            if (! dbPill.isEmpty())
+            {
+                g.setColour (theme::background().darker (0.48f));
+                g.fillRoundedRectangle (dbPill, 3.5f);
+                g.setColour (theme::border().withAlpha (0.7f));
+                g.drawRoundedRectangle (dbPill.reduced (0.5f), 3.5f, 1.0f);
             }
         }
 
@@ -1006,61 +1172,113 @@ class MainComponent::MixerView final : public juce::Component
         {
             PanelCard::resized();
             const bool compact = getHeight() < 210;
-            auto area = getLocalBounds().reduced (5);
-            auto nameRow = area.removeFromTop (compact ? 18 : 20);
-            name.setBounds (nameRow);
-            const int panLabelHeight = compact ? 11 : 13;
-            const int panSize = compact ? 24 : 32;
-            auto panControls = area.removeFromTop (std::max (46, panLabelHeight + panSize));
+            const int headerHeight = compact ? 34 : 40;
+            const int nameTop = compact ? 18 : 20;
+            name.setBounds (7, nameTop, std::max (1, getWidth() - 14), headerHeight - nameTop - 1);
+
+            auto area = getLocalBounds().withTrimmedTop (headerHeight + 3).reduced (6, 4);
+            const int panBlockHeight = compact ? 42 : 52;
+            auto panControls = area.removeFromTop (panBlockHeight);
             if (! master)
             {
-                auto buttons = panControls.removeFromLeft (26);
-                mute.setBounds (buttons.removeFromTop (22));
-                buttons.removeFromTop (2);
-                solo.setBounds (buttons.removeFromTop (22));
+                auto panColumn = panControls.removeFromLeft (48);
+                panLabel.setBounds (panColumn.removeFromTop (11));
+                panValue.setBounds (panColumn.removeFromBottom (11));
+                const int panSize = std::max (18, std::min (compact ? 22 : 28, panColumn.getHeight()));
+                pan.setBounds (panColumn.withSizeKeepingCentre (panSize, panSize));
+
+                panControls.removeFromLeft (4);
+                if (prePost.isVisible())
+                {
+                    auto buttonRow = panControls.removeFromTop (22);
+                    const int btnWidth = std::max (18, (buttonRow.getWidth() - 3) / 2);
+                    mute.setBounds (buttonRow.removeFromLeft (btnWidth));
+                    buttonRow.removeFromLeft (3);
+                    solo.setBounds (buttonRow.removeFromLeft (btnWidth));
+                    panControls.removeFromTop (4);
+                    prePost.setBounds (panControls.removeFromTop (17));
+                }
+                else
+                {
+                    prePost.setBounds ({});
+                    auto buttonRow = panControls.withSizeKeepingCentre (panControls.getWidth(), 22);
+                    const int btnWidth = std::max (18, (buttonRow.getWidth() - 3) / 2);
+                    mute.setBounds (buttonRow.removeFromLeft (btnWidth));
+                    buttonRow.removeFromLeft (3);
+                    solo.setBounds (buttonRow.removeFromLeft (btnWidth));
+                }
             }
             else
             {
                 mute.setBounds ({});
                 solo.setBounds ({});
-            }
-            auto panHeading = panControls.removeFromTop (panLabelHeight);
-            if (prePost.isVisible())
-                prePost.setBounds (panHeading.removeFromRight (34).reduced (0, 1));
-            else
                 prePost.setBounds ({});
-            panLabel.setBounds (panHeading);
-            pan.setBounds (panControls.removeFromTop (panSize)
-                               .withSizeKeepingCentre (panSize, panSize));
-            const int faderBottom = getHeight() - (compact ? 20 : 22);
+                panLabel.setBounds (panControls.removeFromTop (11));
+                panValue.setBounds (panControls.removeFromBottom (11));
+                const int panSize = std::max (20, std::min (compact ? 24 : 30, panControls.getHeight()));
+                pan.setBounds (panControls.withSizeKeepingCentre (panSize, panSize));
+            }
+
+            area.removeFromTop (3);
+            const int dbPillHeight = compact ? 15 : 17;
+            const int faderBottom = area.getBottom() - dbPillHeight - 2;
             const int faderTop = area.getY();
-            const int meterWidth = master ? 40 : 32;
-            const int sendColumnWidth = sendViewport.isVisible() ? 30 : 0;
-            const int faderX = area.getX() + sendColumnWidth + (sendColumnWidth > 0 ? 3 : 0);
-            const int faderWidth = std::max (26,
-                area.getRight() - faderX - meterWidth - 3);
-            const int meterX = getWidth() - meterWidth - 3;
+            constexpr int meterWidth = 36;
+            const int meterX = area.getRight() - meterWidth;
             meter.setBounds (meterX, faderTop, meterWidth,
-                             std::max (1, getHeight() - faderTop - 24));
+                             std::max (1, area.getHeight()));
+
+            const int sendColumnWidth = sendViewport.isVisible() ? 28 : 0;
+            const int faderX = area.getX() + sendColumnWidth + (sendColumnWidth > 0 ? 3 : 0);
+            const int faderRight = meterX - 4;
+            const int faderWidth = std::max (28, faderRight - faderX);
             if (sendColumnWidth > 0)
             {
                 constexpr int sendRowHeight = 34;
                 const int visibleHeight = std::min (
-                    faderBottom - faderTop,
-                    static_cast<int> (std::min (activeSendCount, 6))
-                        * sendRowHeight);
+                    std::max (1, faderBottom - faderTop),
+                    static_cast<int> (std::min (activeSendCount, 6)) * sendRowHeight);
                 sendViewport.setBounds (area.getX(), faderTop, sendColumnWidth,
                                         std::max (1, visibleHeight));
                 layoutSendControls();
             }
             else
+            {
                 sendViewport.setBounds ({});
-            volumeDb.setBounds (faderX - 6, faderBottom, faderWidth + 12, compact ? 15 : 17);
+            }
+
+            const int dbPillWidth = std::min (56, std::max (40, faderRight - area.getX()));
+            const int dbPillX = std::clamp (
+                faderX + (faderWidth - dbPillWidth) / 2,
+                area.getX(), std::max (area.getX(), faderRight - dbPillWidth));
+            volumeDb.setBounds (dbPillX, faderBottom + 2, dbPillWidth, dbPillHeight);
             volume.setBounds (faderX, faderTop, faderWidth,
                               std::max (1, faderBottom - faderTop));
         }
 
     private:
+        int trackNumberInType (int idToFind, roll::TrackType type) const
+        {
+            int count = 0;
+            for (const auto& candidate : project.tracks)
+            {
+                if (candidate != nullptr && candidate->type == type)
+                {
+                    ++count;
+                    if (candidate->id == idToFind)
+                        return count;
+                }
+            }
+            return count;
+        }
+
+        static juce::String formatPan (double value)
+        {
+            if (std::abs (value) < 0.005)
+                return "C";
+            return juce::String (value < 0.0 ? "L " : "R ")
+                 + juce::String (juce::roundToInt (std::abs (value) * 100.0));
+        }
         roll::Track* getTrack() const
         {
             return master ? project.masterTrack.get() : project.track (trackId);
@@ -1070,6 +1288,8 @@ class MainComponent::MixerView final : public juce::Component
         {
             if (db <= -59.5)
                 return "-inf";
+            if (std::abs (db) < 0.05)
+                return "0.0 dB";
             return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB";
         }
 
@@ -1178,6 +1398,7 @@ class MainComponent::MixerView final : public juce::Component
             if (auto* track = getTrack())
             {
                 track->pan = pan.getValue();
+                panValue.setText (formatPan (track->pan), juce::dontSendNotification);
                 project.notifyMixer();
             }
         }
@@ -1204,7 +1425,7 @@ class MainComponent::MixerView final : public juce::Component
         int trackId = 0;
         bool master = false;
         juce::String channelLabel;
-        juce::Label name, panLabel, volumeDb;
+        juce::Label name, panLabel, panValue, volumeDb;
         MixerPanSlider pan;
         MixerFaderSlider volume;
         StereoLevelMeter meter { StereoLevelMeter::Density::Detailed, true };
@@ -1235,8 +1456,65 @@ public:
         viewport.setViewedComponent (nullptr, false);
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds();
+        g.setColour (theme::panel().darker (0.18f));
+        g.fillRoundedRectangle (bounds.toFloat(), theme::cardRadius);
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawRoundedRectangle (bounds.toFloat().reduced (0.5f), theme::cardRadius, 1.0f);
+
+        auto headerBar = bounds.withHeight (26);
+        g.setColour (theme::background().withAlpha (0.35f));
+        g.fillRect (headerBar.reduced (1, 1));
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (headerBar.getBottom() - 1,
+                              static_cast<float> (headerBar.getX() + 1),
+                              static_cast<float> (headerBar.getRight() - 1));
+
+        int trackCount = 0;
+        int returnCount = 0;
+        for (const auto& track : project.tracks)
+        {
+            if (track == nullptr)
+                continue;
+            if (track->type == roll::TrackType::Return)
+                ++returnCount;
+            else
+                ++trackCount;
+        }
+        auto titleArea = headerBar.reduced (10, 0);
+        g.setColour (theme::text());
+        g.setFont (Fonts::strong (10.5f));
+        g.drawText ("MIXER CONSOLE", titleArea.removeFromLeft (104),
+                    juce::Justification::centredLeft, false);
+
+        const auto separator = juce::String::fromUTF8 ("  \xe2\x80\xa2  ");
+        juce::String summary = juce::String (trackCount)
+            + (trackCount == 1 ? " Channel" : " Channels");
+        if (returnCount > 0)
+            summary += separator + juce::String (returnCount)
+                + (returnCount == 1 ? " Return" : " Returns");
+        summary += separator + "Master";
+        g.setColour (theme::textDim());
+        g.setFont (Fonts::label (10.0f));
+        g.drawText (summary, titleArea.removeFromLeft (240),
+                    juce::Justification::centredLeft, true);
+
+        const juce::String masterText = formatMasterHeaderText();
+        g.setColour (theme::textDim());
+        g.setFont (Fonts::mono (10.0f));
+        g.drawText (masterText, titleArea, juce::Justification::centredRight, false);
+    }
+
     void refresh()
     {
+        if (! isVisible())
+            return;
+
+        const bool isPlaying = engine.graph().isPlaying();
+        const bool playbackStarted = isPlaying && ! playbackWasPlaying;
+        playbackWasPlaying = isPlaying;
         std::vector<std::pair<int, juce::String>> channels;
         for (const auto& track : project.tracks)
             if (track != nullptr)
@@ -1266,7 +1544,51 @@ public:
 
         for (auto& strip : strips)
         {
+            if (playbackStarted)
+                strip->clearClipIndicators();
             strip->syncFromProject();
+            const auto levels = strip->id() == 0
+                ? engine.masterPeakStereo() : engine.peakStereo (strip->id());
+            strip->setLevels (levels.first, levels.second);
+        }
+
+        int returnCount = 0;
+        for (const auto& track : project.tracks)
+            if (track != nullptr && track->type == roll::TrackType::Return)
+                ++returnCount;
+
+        const auto headerSignature = formatMasterHeaderText() + "|" + juce::String (project.tracks.size())
+            + "|" + juce::String (returnCount);
+        if (headerSignature != lastHeaderSignature)
+        {
+            lastHeaderSignature = headerSignature;
+            repaint (getLocalBounds().withHeight (26));
+        }
+    }
+
+    void refreshMeters()
+    {
+        if (! isVisible())
+            return;
+
+        const bool isPlaying = engine.graph().isPlaying();
+        const bool playbackStarted = isPlaying && ! playbackWasPlaying;
+        playbackWasPlaying = isPlaying;
+
+        std::size_t expectedStrips = 1;
+        for (const auto& track : project.tracks)
+            if (track != nullptr)
+                ++expectedStrips;
+        if (expectedStrips != strips.size())
+        {
+            refresh();
+            return;
+        }
+
+        for (auto& strip : strips)
+        {
+            if (playbackStarted)
+                strip->clearClipIndicators();
             const auto levels = strip->id() == 0
                 ? engine.masterPeakStereo() : engine.peakStereo (strip->id());
             strip->setLevels (levels.first, levels.second);
@@ -1275,39 +1597,69 @@ public:
 
     void resized() override
     {
-        viewport.setBounds (getLocalBounds());
-        constexpr int stripWidth = 104;
+        auto bounds = getLocalBounds();
+        bounds.removeFromTop (26);
+        viewport.setBounds (bounds.reduced (2, 1));
+        constexpr int stripWidth = 118;
+        constexpr int masterStripWidth = 126;
         constexpr int gap = 6;
+        constexpr int sectionGap = 14;
         const bool hasReturns = std::any_of (project.tracks.begin(), project.tracks.end(),
             [] (const auto& track) { return track->type == roll::TrackType::Return; });
-        const int sectionGaps = hasReturns ? 20 : 10;
+        const int nonMasterCount = std::max (0, static_cast<int> (strips.size()) - 1);
         const int contentWidth = std::max (
-            1, 8 + static_cast<int> (strips.size()) * (stripWidth + gap) + sectionGaps);
+            1, 8 + nonMasterCount * (stripWidth + gap)
+               + masterStripWidth + gap
+               + (hasReturns ? sectionGap * 2 : sectionGap));
         content.setSize (contentWidth, std::max (1, viewport.getHeight() - 10));
+        content.dividerXs.clear();
+
         int x = 4;
         bool returnDividerAdded = false;
         for (auto& strip : strips)
         {
-            if (strip->id() == 0)
-                x += 10;
+            if (strip->isMasterStrip())
+            {
+                content.dividerXs.push_back (x + sectionGap / 2 - gap / 2);
+                x += sectionGap;
+            }
             else if (! returnDividerAdded)
+            {
                 if (const auto* track = project.track (strip->id());
                     track != nullptr && track->type == roll::TrackType::Return)
                 {
-                    x += 10;
+                    content.dividerXs.push_back (x + sectionGap / 2 - gap / 2);
+                    x += sectionGap;
                     returnDividerAdded = true;
                 }
-            strip->setBounds (x, 4, stripWidth, std::max (1, content.getHeight() - 8));
-            x += stripWidth + gap;
+            }
+            const int width = strip->isMasterStrip() ? masterStripWidth : stripWidth;
+            strip->setBounds (x, 4, width, std::max (1, content.getHeight() - 8));
+            x += width + gap;
         }
+        content.repaint();
     }
 
 private:
+    juce::String formatMasterHeaderText() const
+    {
+        if (project.masterTrack == nullptr)
+            return {};
+        const float gain = static_cast<float> (project.masterTrack->volume);
+        const double db = gain > 0.000001f ? roll::gainToDecibels (gain) : -60.0;
+        return "MASTER  "
+            + (db <= -59.5 ? juce::String ("-inf dB")
+                : std::abs (db) < 0.05 ? juce::String ("0.0 dB")
+                : (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB");
+    }
+
     ProjectModel& project;
     AudioEngine& engine;
+    bool playbackWasPlaying = false;
+    juce::String lastHeaderSignature;
     std::function<void (int, int, double)> sendAutomationSelected;
     juce::Viewport viewport;
-    juce::Component content;
+    ContentCanvas content;
     std::vector<std::unique_ptr<ChannelStrip>> strips;
 };
 
@@ -1920,9 +2272,10 @@ MainComponent::MainComponent (
     : onThemeVariantChanged (std::move (onThemeVariantChangedToUse)),
       onPluginThemeChanged (std::move (onPluginThemeChangedToUse))
 {
-    tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 450);
+    tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 600);
     tooltipWindow->setOpaque (false);
-    tooltipWindow->setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
+    tooltipWindow->setColour (juce::TooltipWindow::backgroundColourId,
+                              theme::background().darker (0.55f));
     tooltipWindow->setColour (juce::TooltipWindow::textColourId, theme::text());
     tooltipWindow->setColour (juce::TooltipWindow::outlineColourId, theme::border());
 
@@ -3285,7 +3638,7 @@ MainComponent::MainComponent (
     setWantsKeyboardFocus (true);
     addKeyListenerRecursively (*this);
     setSize (1360, 800);
-    startTimerHz (30);
+    startTimerHz (60);
     nextRecoverySaveTime = juce::Time::getMillisecondCounterHiRes() + 120000.0;
 
     scanner.startScan();
@@ -4403,8 +4756,11 @@ void MainComponent::showMixer()
         component->setVisible (false);
     deviceView.setVisible (false);
     audioClipEditor.setVisible (false);
-    mixerView->setVisible (true);
-    mixerView->refresh();
+    if (mixerView != nullptr)
+    {
+        mixerView->setVisible (true);
+        mixerView->refresh();
+    }
     resized();
 }
 
@@ -5504,6 +5860,15 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
         setPianoRollVisible (! pianoRollVisible);
         return true;
     }
+    if (k.getKeyCode() == juce::KeyPress::F1Key
+        && ! k.getModifiers().isCtrlDown()
+        && ! k.getModifiers().isCommandDown()
+        && ! k.getModifiers().isAltDown()
+        && ! k.getModifiers().isShiftDown())
+    {
+        showOptionsWindow (true);
+        return true;
+    }
     if (ctrl && ! k.getModifiers().isAltDown() && ! k.getModifiers().isShiftDown()
         && (k.getTextCharacter() == ',' || k.getKeyCode() == ','))
     {
@@ -6542,7 +6907,7 @@ void MainComponent::createNewProject()
     applyLoadedProject ({}, std::move (data), task, false);
 }
 
-void MainComponent::showOptionsWindow()
+void MainComponent::showOptionsWindow (bool showShortcuts)
 {
     if (optionsWindow == nullptr)
     {
@@ -6568,7 +6933,12 @@ void MainComponent::showOptionsWindow()
             [this] (mx::MxTheme::PluginVariant variant)
             {
                 applyPluginThemeVariant (variant);
-            });
+            },
+            showShortcuts);
+    }
+    else if (showShortcuts)
+    {
+        optionsWindow->showShortcutsPage();
     }
 
     optionsWindow->setVisible (true);
@@ -7713,6 +8083,8 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* src)
         model.clipStartBeats = project.selectedClip() != nullptr ? project.selectedClip()->start : 0.0;
         if (auto* p = project.selectedClip())
             lengthBox.setSelectedId (static_cast<int> (std::lround (p->clip.length() / 4.0)), juce::dontSendNotification);
+        if (mixerView != nullptr)
+            mixerView->refresh();
         model.sendChangeMessage();                         // The clip may have changed size.
     }
 }
@@ -7727,7 +8099,8 @@ void MainComponent::timerCallback()
                                          / currentAudioPreview->durationSeconds);
         audioBrowser.setPreviewPlaybackState (true, engine.isAudioPreviewPlaying());
     }
-    mixerView->refresh();
+    if (mixerView != nullptr)
+        mixerView->refreshMeters();
     for (const auto& gesture : engine.consumePluginParameterGestures())
         handlePluginParameterGesture (gesture.trackId, gesture.deviceId,
                                       gesture.parameterIndex, gesture.gestureIsStarting);
@@ -7872,7 +8245,7 @@ void MainComponent::setComputerMidiKeyboardEnabled (bool enabled)
                 + (computerMidiOctaveOffset > 0 ? "+" : "") + juce::String (computerMidiOctaveOffset),
             false);
     }
-    startTimerHz (enabled ? 60 : 30);
+    startTimerHz (60);
 }
 
 void MainComponent::releaseComputerMidiNotes()

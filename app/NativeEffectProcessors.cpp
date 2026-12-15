@@ -23,6 +23,7 @@
 #include "MxPluginShell.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
+#include "MxSkinManager.h"
 #include "NativePluginPresets.h"
 #include "MxSkin.h"
 #include "MxToggle.h"
@@ -303,6 +304,7 @@ public:
 
     mx::MxLavaKnob& getKnob() noexcept { return knob.getKnob(); }
     int getPreferredHeight() const noexcept { return knob.getPreferredHeight(); }
+    void setSkin (const mx::MxSkin& newSkin) { knob.setSkin (newSkin); }
 
     void resized() override
     {
@@ -337,6 +339,12 @@ public:
     {
         addAndMakeVisible (knob);
         knobs.push_back (&knob);
+    }
+
+    void setSkin (const mx::MxSkin& skin)
+    {
+        for (auto* knob : knobs)
+            knob->setSkin (skin);
     }
 
     void resized() override
@@ -463,6 +471,18 @@ public:
         meters.setPeaks (leftPeak, rightPeak);
     }
 
+    void setSkin (mx::MxSkin newSkin)
+    {
+        skin = newSkin;
+        stereoPanel.setSkin (skin);
+        modulationPanel.setSkin (skin);
+        stereoDivider.setSkin (skin);
+        modulationDivider.setSkin (skin);
+        stereoGroup.setSkin (skin);
+        modulationGroup.setSkin (skin);
+        repaint();
+    }
+
     void resized() override
     {
         auto area = getLocalBounds();
@@ -548,6 +568,15 @@ public:
         syncFromParameters();
     }
 
+    void setSkin (const mx::MxSkin& skin)
+    {
+        inputLabel.setSkin (skin);
+        inputMode.setSkin (mx::MxSkin (skin));
+        mono.setSkin (skin);
+        invert.setSkin (skin);
+        repaint();
+    }
+
     void syncFromParameters()
     {
         inputMode.setSelectedId (
@@ -603,7 +632,8 @@ private:
 };
 
 class NativeEffectEditor final : public juce::AudioProcessorEditor,
-                                 private juce::Timer
+                                 private juce::Timer,
+                                 private juce::ChangeListener
 {
 public:
     explicit NativeEffectEditor (UtilityProcessor& processor)
@@ -656,13 +686,18 @@ public:
             display.repaint();
         };
         addAndMakeVisible (shell);
+        mx::MxSkinManager::getInstance().addChangeListener (this);
         setResizable (false, false);
         const auto standardSize = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
         setSize (standardSize.x, standardSize.y);
         startTimerHz (60);
     }
 
-    ~NativeEffectEditor() override { stopTimer(); }
+    ~NativeEffectEditor() override
+    {
+        stopTimer();
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
 
     void resized() override
     {
@@ -670,6 +705,17 @@ public:
     }
 
 private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        const auto skin = mx::MxSkin::current (getWidth(), getHeight(),
+                                               getDesktopScaleFactor());
+        controls.setSkin (skin);
+        footer.setSkin (skin);
+        display.setSkin (skin);
+        shell.setSkin (skin);
+        repaint();
+    }
+
     void timerCallback() override
     {
         controls.refreshParameters();

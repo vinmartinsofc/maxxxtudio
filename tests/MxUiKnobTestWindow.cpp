@@ -872,7 +872,6 @@ public:
         mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
         if (commandLine.contains ("--silver"))
         {
-            theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
             mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
         }
         else if (commandLine.contains ("--dark"))

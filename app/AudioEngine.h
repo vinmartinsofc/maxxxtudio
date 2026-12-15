@@ -21,7 +21,7 @@ struct BlockShared
 {
     roll::BlockPlan plan;
     bool playing = false;
-    bool flush = false;       // soltar todas as notas neste bloco (pausa, stop, seek)
+    bool flush = false;       // Release all notes in this block (pause, stop, seek).
 };
 
 class FeedbackDelayBuffer;
@@ -106,6 +106,12 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
+    void updateMeters (float peakNow, float peakLeftNow, float peakRightNow,
+                       double sumSquares, std::size_t sampleCount,
+                       const std::array<double, 2>& channelSumSquares,
+                       const std::array<std::size_t, 2>& channelSampleCounts,
+                       int numChannels, int numSamples);
+
     const BlockShared& shared;
     std::atomic<float> targetGain { 1.0f }, targetPan { 0.0f }, peakLevel { 0.0f },
                         peakLeftLevel { 0.0f }, peakRightLevel { 0.0f }, rmsLevel { 0.0f },

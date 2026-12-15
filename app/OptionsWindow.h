@@ -14,7 +14,12 @@ public:
                    std::function<void (bool)> onBoostWaveformsChanged,
                    std::function<std::pair<float, float>()> audioInputLevelProvider,
                    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
-                   std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged);
+                   std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged,
+                   bool showShortcuts = false);
 
+    void showShortcutsPage();
     void closeButtonPressed() override;
+
+private:
+    juce::TabbedComponent* tabs = nullptr;
 };

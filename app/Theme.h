@@ -70,8 +70,11 @@ struct ThemeColors final
 
     static Variant variantFromIndex (int index)
     {
-        return static_cast<Variant> (std::clamp (index, 0,
-            static_cast<int> (palettes.size()) - 1));
+        switch (index)
+        {
+            case 1: return Variant::darkTitaniumWarmAsh;
+            default: return Variant::neutralStudioGraphite;
+        }
     }
 
     static const char* variantName (Variant variant)
@@ -79,7 +82,6 @@ struct ThemeColors final
         switch (variant)
         {
             case Variant::darkTitaniumWarmAsh: return "Dark Titanium & Warm Ash";
-            case Variant::silver: return "Silver";
             default: return "Neutral Studio Graphite";
         }
     }

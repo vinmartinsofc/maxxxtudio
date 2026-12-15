@@ -12,6 +12,117 @@ constexpr std::array<std::pair<double, double>, 7> mixerFaderCurve {{
     { 0.60, -6.0 }, { 0.75, 0.0 }, { 1.00, 6.0 }
 }};
 
+enum class MixerFaderOrientation { Vertical, Horizontal };
+enum class MixerFaderState { Normal, Hover, Drag };
+
+constexpr float mixerVerticalCapWidth = 22.0f;
+constexpr float mixerVerticalCapHeight = 26.0f;
+constexpr float mixerHorizontalCapWidth = 12.0f;
+constexpr float mixerHorizontalCapHeight = 16.0f;
+constexpr float mixerVerticalSlotWidth = 8.0f;
+constexpr float mixerHorizontalSlotHeight = 6.0f;
+constexpr int mixerVerticalRidgeCount = 5;
+constexpr int mixerHorizontalRidgeCount = 3;
+
+void drawMixerFaderSlot (juce::Graphics& g, juce::Rectangle<float> slot)
+{
+    if (slot.isEmpty())
+        return;
+
+    const float radius = std::min (slot.getWidth(), slot.getHeight()) * 0.5f;
+    g.setColour (theme::background().darker (0.58f));
+    g.fillRoundedRectangle (slot, radius);
+    g.setColour (theme::border().darker (0.5f));
+    g.drawRoundedRectangle (slot.reduced (0.5f), std::max (0.5f, radius - 0.5f), 1.0f);
+    g.setColour (theme::border().darker (0.65f));
+    g.drawVerticalLine (juce::roundToInt (slot.getX()),
+                        slot.getY() + radius, slot.getBottom() - radius);
+    g.drawHorizontalLine (juce::roundToInt (slot.getY()),
+                          slot.getX() + radius, slot.getRight() - radius);
+    g.setColour (theme::border().brighter (0.35f));
+    g.drawVerticalLine (juce::roundToInt (slot.getRight() - 1.0f),
+                        slot.getY() + radius, slot.getBottom() - radius);
+    g.drawHorizontalLine (juce::roundToInt (slot.getBottom() - 1.0f),
+                          slot.getX() + radius, slot.getRight() - radius);
+}
+
+void drawMixerFaderCap (juce::Graphics& g, float centreX, float centreY,
+                        MixerFaderOrientation orientation, MixerFaderState state)
+{
+    const bool vertical = orientation == MixerFaderOrientation::Vertical;
+    const float capWidth = vertical ? mixerVerticalCapWidth : mixerHorizontalCapWidth;
+    const float capHeight = vertical ? mixerVerticalCapHeight : mixerHorizontalCapHeight;
+    const auto snap = [] (float value) { return std::round (value); };
+    const juce::Rectangle<float> cap (
+        snap (centreX - capWidth * 0.5f), snap (centreY - capHeight * 0.5f),
+        capWidth, capHeight);
+    const float brightness = state == MixerFaderState::Drag ? 0.12f
+                           : state == MixerFaderState::Hover ? 0.08f : 0.0f;
+
+    juce::DropShadow (theme::background().darker (0.8f).withAlpha (0.5f),
+                      2, { 0, 2 }).drawForRectangle (g, cap.toNearestInt());
+
+    const auto metalMid = theme::ThemeColors::text_secondary;
+    juce::ColourGradient body (
+        metalMid.brighter (0.36f + brightness), cap.getX(), cap.getY(),
+        metalMid.darker (0.30f).brighter (brightness),
+        cap.getX(), cap.getBottom(), false);
+    body.addColour (0.5, metalMid.brighter (brightness));
+    g.setGradientFill (body);
+    g.fillRoundedRectangle (cap, 3.0f);
+
+    const auto ridgeBright = metalMid.brighter (0.72f).withAlpha (0.46f);
+    const auto ridgeDark = theme::border().darker (0.42f).withAlpha (0.72f);
+    if (vertical)
+    {
+        const float left = snap (cap.getX() + 2.0f);
+        const float right = snap (cap.getRight() - 2.0f);
+        const float ridgeWidth = std::max (1.0f, right - left);
+        const float bandHeight = (cap.getHeight() - 6.0f)
+                               / static_cast<float> (mixerVerticalRidgeCount);
+        for (int ridge = 0; ridge < mixerVerticalRidgeCount; ++ridge)
+        {
+            const float ridgeY = snap (cap.getY() + 3.0f
+                + static_cast<float> (ridge) * bandHeight);
+            const float separatorY = snap (ridgeY + bandHeight - 1.0f);
+            g.setColour (ridgeBright.withAlpha (ridge % 2 == 0 ? 0.48f : 0.34f));
+            g.fillRect (left, ridgeY, ridgeWidth, 1.0f);
+            g.setColour (theme::background().withAlpha (0.16f));
+            g.fillRect (left, ridgeY + 1.0f, ridgeWidth,
+                        std::max (0.0f, bandHeight - 2.0f));
+            g.setColour (ridgeDark);
+            g.fillRect (left, separatorY, ridgeWidth, 1.0f);
+        }
+
+        g.setColour (metalMid.brighter (0.72f));
+        g.fillRect (left, snap (cap.getCentreY()), ridgeWidth, 1.0f);
+    }
+    else
+    {
+        const float top = snap (cap.getY() + 2.0f);
+        const float bottom = snap (cap.getBottom() - 2.0f);
+        const float ridgeHeight = std::max (1.0f, bottom - top);
+        const float bandWidth = (cap.getWidth() - 4.0f)
+                              / static_cast<float> (mixerHorizontalRidgeCount);
+        for (int ridge = 0; ridge < mixerHorizontalRidgeCount; ++ridge)
+        {
+            const float ridgeX = snap (cap.getX() + 2.0f
+                + static_cast<float> (ridge) * bandWidth);
+            const float separatorX = snap (ridgeX + bandWidth - 1.0f);
+            g.setColour (ridgeBright.withAlpha (ridge % 2 == 0 ? 0.48f : 0.34f));
+            g.fillRect (ridgeX, top, 1.0f, ridgeHeight);
+            g.setColour (ridgeDark);
+            g.fillRect (separatorX, top, 1.0f, ridgeHeight);
+        }
+
+        g.setColour (metalMid.brighter (0.72f));
+        g.fillRect (snap (cap.getCentreX()), top, 1.0f, ridgeHeight);
+    }
+
+    g.setColour (theme::border().darker (0.5f));
+    g.drawRoundedRectangle (cap.reduced (0.5f), 3.0f, 1.0f);
+}
+
 double faderPositionForDecibels (double decibels)
 {
     decibels = std::clamp (decibels, mixerFaderCurve.front().second,
@@ -232,6 +343,7 @@ MixerFaderSlider::MixerFaderSlider()
 {
     setSliderStyle (juce::Slider::LinearVertical);
     setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    setScrollWheelEnabled (true);
 }
 
 void MixerPanSlider::setTrackColour (juce::Colour colour)
@@ -327,7 +439,8 @@ void MixerFaderSlider::setTrackColour (juce::Colour colour)
 
 float MixerFaderSlider::getCapHeight() const noexcept
 {
-    return std::max (1.0f, std::min (16.0f, static_cast<float> (getHeight()) * 0.08f));
+    return std::max (1.0f, std::min (mixerVerticalCapHeight,
+                                    static_cast<float> (getHeight()) * 0.25f));
 }
 
 double MixerFaderSlider::normalisedPositionForDecibels (double decibels)
@@ -372,13 +485,19 @@ void MixerFaderSlider::updateScaleCache()
 {
     const auto surfaceColour = theme::control();
     const auto borderColour = theme::border();
+    const auto backgroundColour = theme::background();
+    const auto scaleTextColour = theme::text();
+    const auto scaleMutedColour = theme::textDim();
     const float scale = std::max (0.5f, juce::Component::getApproximateScaleFactorForComponent (this));
     const int imageWidth = std::max (1, juce::roundToInt (static_cast<float> (getWidth()) * scale));
     const int imageHeight = std::max (1, juce::roundToInt (static_cast<float> (getHeight()) * scale));
 
     if (scaleCache.isValid() && scaleCache.getWidth() == imageWidth
         && scaleCache.getHeight() == imageHeight && cachedTrackColour == trackColour
-        && cachedSurfaceColour == surfaceColour && cachedBorderColour == borderColour)
+        && cachedSurfaceColour == surfaceColour && cachedBorderColour == borderColour
+        && cachedBackgroundColour == backgroundColour
+        && cachedScaleTextColour == scaleTextColour
+        && cachedScaleMutedColour == scaleMutedColour)
         return;
 
     scaleCache = juce::Image (juce::Image::ARGB, imageWidth, imageHeight, true);
@@ -389,34 +508,132 @@ void MixerFaderSlider::updateScaleCache()
     const float height = static_cast<float> (getHeight());
     const float capHeight = getCapHeight();
     const float centreX = width * 0.68f;
-    const float railWidth = std::min (6.0f, std::max (4.0f, width * 0.085f));
+    constexpr float railWidth = mixerVerticalSlotWidth;
     const float top = capHeight * 0.5f;
     const float bottom = height - top;
-    const juce::Rectangle<float> rail (centreX - railWidth * 0.5f, top,
-                                       railWidth, std::max (0.0f, bottom - top));
+    const float railX = std::round (centreX - railWidth * 0.5f);
+    const float railTop = std::round (top);
+    const float railBottom = std::round (bottom);
+    const juce::Rectangle<float> rail (railX, railTop, railWidth,
+                                       std::max (0.0f, railBottom - railTop));
+    drawMixerFaderSlot (cacheGraphics, rail);
 
-    cacheGraphics.setColour (surfaceColour);
-    cacheGraphics.fillRoundedRectangle (rail, railWidth * 0.5f);
-    cacheGraphics.setColour (borderColour);
-    cacheGraphics.drawRoundedRectangle (rail, railWidth * 0.5f, 0.8f);
-
-    constexpr std::array<double, 5> tickValues { -48.0, -24.0, -12.0, -6.0, 0.0 };
-    const float tickStart = centreX - railWidth * 0.5f - 6.0f;
-    const float tickEnd = centreX - railWidth * 0.5f - 1.5f;
-    for (const double decibels : tickValues)
+    constexpr std::array<double, 13> tickValues {
+        -60.0, -48.0, -36.0, -30.0, -24.0, -18.0, -12.0,
+        -9.0, -6.0, -3.0, 0.0, 3.0, 6.0
+    };
+    constexpr std::array<double, 7> labelledValues {
+        -60.0, -36.0, -24.0, -12.0, -6.0, 0.0, 6.0
+    };
+    const std::array<double, 9> labelCandidates {
+        getMaximum(), 6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -60.0, getMinimum()
+    };
+    std::array<double, 9> shownLabels {};
+    std::array<int, 9> shownLabelYs {};
+    int shownLabelCount = 0;
+    const auto positionY = [bottom, top, this] (double decibels)
     {
-        if (decibels > getMaximum())
+        return juce::roundToInt (bottom - static_cast<float> (
+            normalisedPositionForDecibels (decibels)) * (bottom - top));
+    };
+    const auto addLabel = [&] (double decibels)
+    {
+        if (decibels < getMinimum() || decibels > getMaximum())
+            return;
+        for (int i = 0; i < shownLabelCount; ++i)
+            if (shownLabels[static_cast<std::size_t> (i)] == decibels)
+                return;
+        shownLabels[static_cast<std::size_t> (shownLabelCount)] = decibels;
+        shownLabelYs[static_cast<std::size_t> (shownLabelCount)] = positionY (decibels);
+        ++shownLabelCount;
+    };
+    for (const double decibels : labelCandidates)
+        if (decibels == 0.0 || decibels == getMinimum()
+            || (decibels == 6.0 && getMaximum() >= 6.0))
+            addLabel (decibels);
+
+    for (const double decibels : labelCandidates)
+    {
+        if (decibels < getMinimum() || decibels > getMaximum())
+            continue;
+        bool alreadyShown = false;
+        for (int i = 0; i < shownLabelCount; ++i)
+            alreadyShown = alreadyShown
+                || shownLabels[static_cast<std::size_t> (i)] == decibels;
+        if (alreadyShown)
             continue;
 
-        const double position = normalisedPositionForDecibels (decibels);
-        const float y = bottom - static_cast<float> (position) * (bottom - top);
-        cacheGraphics.setColour (borderColour.brighter (0.18f));
-        cacheGraphics.drawHorizontalLine (juce::roundToInt (y), tickStart, tickEnd);
+        const int y = positionY (decibels);
+        bool spaced = true;
+        for (int i = 0; i < shownLabelCount; ++i)
+            spaced = spaced && std::abs (y - shownLabelYs[static_cast<std::size_t> (i)]) >= 14;
+        if (spaced)
+            addLabel (decibels);
+    }
+
+    const float tickStart = rail.getX() - 10.0f;
+    const float tickEnd = rail.getX() - 2.0f;
+    const int labelRight = juce::roundToInt (tickStart - 3.0f);
+    std::array<int, 13> drawnTickYs {};
+    int drawnTickCount = 0;
+    for (const double decibels : tickValues)
+    {
+        if (decibels < getMinimum() || decibels > getMaximum())
+            continue;
+        if (std::find (labelledValues.begin(), labelledValues.end(), decibels)
+            == labelledValues.end())
+            continue;
+        drawnTickYs[static_cast<std::size_t> (drawnTickCount++)] = positionY (decibels);
+    }
+
+    for (const double decibels : tickValues)
+    {
+        if (decibels < getMinimum() || decibels > getMaximum())
+            continue;
+
+        const int y = positionY (decibels);
+        const bool major = std::find (labelledValues.begin(), labelledValues.end(),
+                                      decibels) != labelledValues.end()
+                        || decibels == getMaximum();
+        if (! major)
+        {
+            bool spaced = true;
+            for (int i = 0; i < drawnTickCount; ++i)
+                spaced = spaced
+                    && std::abs (y - drawnTickYs[static_cast<std::size_t> (i)]) >= 5;
+            if (! spaced)
+                continue;
+            drawnTickYs[static_cast<std::size_t> (drawnTickCount++)] = y;
+        }
+        const bool zero = decibels == 0.0;
+        const float length = zero ? 10.0f : major ? 8.0f : 4.0f;
+        cacheGraphics.setColour (zero ? scaleTextColour
+                                      : scaleMutedColour.withAlpha (major ? 0.78f : 0.42f));
+        cacheGraphics.fillRect (tickEnd - length, static_cast<float> (y),
+                                length, 1.0f);
+
+        bool showLabel = false;
+        for (int i = 0; i < shownLabelCount; ++i)
+            showLabel = showLabel
+                || shownLabels[static_cast<std::size_t> (i)] == decibels;
+        if (showLabel)
+        {
+            const auto label = (decibels > 0.0 ? "+" : "")
+                             + juce::String (static_cast<int> (decibels));
+            cacheGraphics.setColour (zero ? scaleTextColour : scaleMutedColour);
+            cacheGraphics.setFont (Fonts::mono (11.0f));
+            cacheGraphics.drawFittedText (label,
+                juce::Rectangle<int> (0, y - 6, labelRight, 12),
+                juce::Justification::centredRight, 1);
+        }
     }
 
     cachedTrackColour = trackColour;
     cachedSurfaceColour = surfaceColour;
     cachedBorderColour = borderColour;
+    cachedBackgroundColour = backgroundColour;
+    cachedScaleTextColour = scaleTextColour;
+    cachedScaleMutedColour = scaleMutedColour;
 }
 
 MaxxLookAndFeel::MaxxLookAndFeel()
@@ -434,15 +651,15 @@ void MaxxLookAndFeel::refreshThemeColors()
                        theme::border(), theme::text(), theme::control(),
                        theme::text(), theme::accent(), theme::text() });
     setColour (juce::ResizableWindow::backgroundColourId, theme::background());
-    setColour (juce::BubbleComponent::backgroundColourId, theme::panel());
-    setColour (juce::BubbleComponent::outlineColourId, theme::ThemeColors::transparent);
+    setColour (juce::BubbleComponent::backgroundColourId, theme::background().darker (0.55f));
+    setColour (juce::BubbleComponent::outlineColourId, theme::border());
     setColour (juce::TextButton::buttonColourId, theme::ThemeColors::pill_inactive_bg);
     setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::pill_active_bg);
     setColour (juce::TextButton::textColourOffId, theme::ThemeColors::pill_inactive_fg);
     setColour (juce::TextButton::textColourOnId, theme::ThemeColors::pill_active_fg);
-    setColour (juce::TooltipWindow::backgroundColourId, theme::panel());
+    setColour (juce::TooltipWindow::backgroundColourId, theme::background().darker (0.55f));
     setColour (juce::TooltipWindow::textColourId, theme::text());
-    setColour (juce::TooltipWindow::outlineColourId, theme::ThemeColors::transparent);
+    setColour (juce::TooltipWindow::outlineColourId, theme::border());
     setColour (juce::AlertWindow::backgroundColourId, theme::panel());
     setColour (juce::AlertWindow::textColourId, theme::text());
     setColour (juce::AlertWindow::outlineColourId, theme::ThemeColors::transparent);
@@ -528,8 +745,23 @@ juce::Font MaxxLookAndFeel::getLabelFont (juce::Label& label)
 
 juce::Font MaxxLookAndFeel::getSliderPopupFont (juce::Slider& slider)
 {
-    const auto height = juce::LookAndFeel_V4::getSliderPopupFont (slider).getHeight();
-    return juce::Font (withDefaultMetrics (Fonts::mono (height)));
+    juce::ignoreUnused (slider);
+    return juce::Font (withDefaultMetrics (Fonts::mono (11.0f)));
+}
+
+void MaxxLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text,
+                                   int width, int height)
+{
+    const auto bounds = juce::Rectangle<float> (0.5f, 0.5f,
+        static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f);
+    g.setColour (theme::background().darker (0.55f));
+    g.fillRoundedRectangle (bounds, 4.0f);
+    g.setColour (theme::border());
+    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+    g.setColour (theme::text());
+    g.setFont (juce::Font (withDefaultMetrics (Fonts::body (11.0f))));
+    g.drawFittedText (text, 8, 3, width - 16, height - 6,
+                      juce::Justification::centredLeft, 2);
 }
 
 juce::Font MaxxLookAndFeel::getTabButtonFont (juce::TabBarButton& button, float height)
@@ -601,16 +833,48 @@ juce::MouseCursor MaxxLookAndFeel::getMouseCursorFor (juce::Component& component
 }
 
 void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
-                                            const juce::Colour&, bool, bool down)
+                                            const juce::Colour&, bool highlighted, bool down)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
+    const auto componentId = button.getComponentID();
+    const bool isMuteButton = componentId == "mixer-track-mute" || componentId == "track-mute";
+    const bool isSoloButton = componentId == "mixer-track-solo" || componentId == "track-solo";
+    if (isMuteButton || isSoloButton)
+    {
+        const bool active = button.getToggleState();
+        const auto semanticBase = isMuteButton ? theme::ThemeColors::mute
+                                               : theme::ThemeColors::solo;
+        juce::Colour top, bottom, border;
+        if (active)
+        {
+            const float hoverBoost = highlighted ? 0.08f : 0.0f;
+            top = semanticBase.brighter (0.14f + hoverBoost);
+            bottom = semanticBase.darker (0.14f);
+            border = semanticBase.brighter (0.28f);
+        }
+        else
+        {
+            top = theme::ThemeColors::pill_inactive_bg.brighter (highlighted ? 0.12f : 0.05f);
+            bottom = down ? theme::ThemeColors::pill_active_bg
+                          : theme::ThemeColors::pill_inactive_bg.darker (0.10f);
+            border = highlighted ? theme::ThemeColors::pill_active_border
+                                 : theme::ThemeColors::pill_inactive_border;
+        }
+
+        juce::ColourGradient face (top, bounds.getX(), bounds.getY(),
+                                   bottom, bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill (face);
+        g.fillRoundedRectangle (bounds, 4.0f);
+        g.setColour (border);
+        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+        g.setColour ((active ? juce::Colours::white : theme::text()).withAlpha (active ? 0.22f : 0.08f));
+        g.drawHorizontalLine (juce::roundToInt (bounds.getY() + 1.0f),
+                              bounds.getX() + 3.0f, bounds.getRight() - 3.0f);
+        return;
+    }
+
     const bool active = button.getToggleState() || down;
-    const bool soloButton = button.getComponentID() == "track-solo";
-    const bool muteButton = button.getComponentID() == "track-mute";
-    const bool semanticActive = button.getToggleState() && (soloButton || muteButton);
     auto fill = theme::ThemeColors::buttonBackground (active);
-    if (semanticActive)
-        fill = button.findColour (juce::TextButton::buttonOnColourId, true);
     if (! button.isEnabled())
         fill = theme::ThemeColors::pill_inactive_bg.withAlpha (0.4f);
     const float radius = theme::controlRadius;
@@ -622,14 +886,32 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
 }
 
 void MaxxLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button,
-                                      bool, bool down)
+                                      bool highlighted, bool down)
 {
+    const auto componentId = button.getComponentID();
+    const bool isMuteOrSolo = componentId == "mixer-track-mute"
+        || componentId == "mixer-track-solo"
+        || componentId == "track-mute"
+        || componentId == "track-solo";
+    if (isMuteOrSolo)
+    {
+        const bool active = button.getToggleState();
+        const auto foreground = active
+            ? juce::Colour (0xff0c0c0e)
+            : (highlighted || down ? theme::text() : theme::textDim());
+        const auto fontHeight = std::clamp (static_cast<float> (button.getHeight()) * 0.56f, 10.0f, 12.5f);
+        g.setFont (Fonts::strong (fontHeight));
+        g.setColour (foreground.withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f));
+        g.drawText (button.getButtonText(), button.getLocalBounds(),
+                    juce::Justification::centred, true);
+        return;
+    }
+
     const bool active = button.getToggleState() || down;
-    const auto foreground = theme::ThemeColors::buttonForeground (active)
-        .withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f);
+    const auto foreground = theme::ThemeColors::buttonForeground (active);
     const auto font = getTextButtonFont (button, button.getHeight());
     g.setFont (font);
-    g.setColour (foreground);
+    g.setColour (foreground.withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f));
 
     const int yIndent = std::min (4, button.proportionOfHeight (0.3f));
     const int cornerSize = std::min (button.getHeight(), button.getWidth()) / 2;
@@ -749,44 +1031,68 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
                                             float maxSliderPosition,
                                             juce::Slider::SliderStyle style, juce::Slider& slider)
 {
+    const auto faderState = slider.isMouseButtonDown() ? MixerFaderState::Drag
+        : slider.isMouseOver() ? MixerFaderState::Hover : MixerFaderState::Normal;
     if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider))
     {
         fader->drawCachedScale (g);
-        const float capHeight = fader->getCapHeight();
-        const float capWidth = std::min (static_cast<float> (fader->getWidth()) * 0.42f,
-                                         capHeight * 1.9f);
-        const float centreX = static_cast<float> (fader->getWidth()) * 0.68f;
-        const float railWidth = std::min (6.0f, std::max (4.0f,
-            static_cast<float> (fader->getWidth()) * 0.085f));
-        const float bottom = static_cast<float> (fader->getHeight()) - 1.0f;
-        const float fillTop = juce::jlimit (static_cast<float> (y), bottom, sliderPosition);
-        const juce::Rectangle<float> rail (centreX - railWidth * 0.5f, fillTop,
-                                           railWidth, std::max (0.0f, bottom - fillTop));
-        g.setColour (fader->getTrackColour().withAlpha (0.52f));
-        g.fillRoundedRectangle (rail, railWidth * 0.5f);
+        const float centreX = static_cast<float> (x) + static_cast<float> (width) * 0.68f;
+        drawMixerFaderCap (g, centreX, sliderPosition,
+                           MixerFaderOrientation::Vertical, faderState);
+        return;
+    }
 
-        const juce::Rectangle<float> cap (centreX - capWidth * 0.5f,
-                                          sliderPosition - capHeight * 0.5f,
-                                          capWidth, capHeight);
-        g.setColour (theme::background().withAlpha (0.4f));
-        g.fillRoundedRectangle (cap.translated (0.0f, 2.0f), 3.0f);
+    const auto componentId = slider.getComponentID();
+    const bool headerVolume = componentId == "header-fader-volume";
+    const bool headerPan = componentId == "header-fader-pan";
+    const bool headerSend = componentId == "header-fader-send";
+    if (style == juce::Slider::LinearHorizontal
+        && (headerVolume || headerPan || headerSend))
+    {
+        const float centreY = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
+        const float trackLeft = static_cast<float> (x) + mixerHorizontalCapWidth * 0.5f;
+        const float trackRight = static_cast<float> (x + width) - mixerHorizontalCapWidth * 0.5f;
+        const juce::Rectangle<float> slot (
+            trackLeft, centreY - mixerHorizontalSlotHeight * 0.5f,
+            std::max (0.0f, trackRight - trackLeft), mixerHorizontalSlotHeight);
+        drawMixerFaderSlot (g, slot);
 
-        const bool highlighted = slider.isMouseOverOrDragging();
-        const auto capFill = highlighted ? theme::ThemeColors::text_primary.brighter (0.04f)
-                                         : theme::ThemeColors::text_secondary;
-        juce::ColourGradient capGradient (capFill.brighter (0.08f), cap.getX(), cap.getY(),
-                                          capFill.darker (0.16f), cap.getX(), cap.getBottom(), false);
-        g.setGradientFill (capGradient);
-        g.fillRoundedRectangle (cap, 3.0f);
-        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.09f));
-        g.drawRoundedRectangle (cap, 3.0f, 0.7f);
+        const auto activeFill = slider.findColour (juce::Slider::trackColourId);
+        if (activeFill.getAlpha() > 0 && slot.getWidth() > 2.0f)
+        {
+            const float fillLeft = headerPan
+                ? std::min ((trackLeft + trackRight) * 0.5f, sliderPosition)
+                : trackLeft + 1.0f;
+            const float fillRight = headerPan
+                ? std::max ((trackLeft + trackRight) * 0.5f, sliderPosition)
+                : std::clamp (sliderPosition, trackLeft + 1.0f, trackRight - 1.0f);
+            if (fillRight > fillLeft)
+            {
+                g.setColour (activeFill.withAlpha (slider.isEnabled() ? 0.62f : 0.25f));
+                g.fillRoundedRectangle (fillLeft, slot.getY() + 1.5f,
+                                        fillRight - fillLeft,
+                                        std::max (1.0f, slot.getHeight() - 3.0f), 1.5f);
+            }
+        }
 
-        g.setColour (theme::ThemeColors::bg_surface_active.withAlpha (0.55f));
-        g.fillRoundedRectangle (cap.reduced (capWidth * 0.12f, capHeight * 0.28f),
-                                1.0f);
-        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.68f));
-        g.fillRect (cap.getX() + capWidth * 0.12f, cap.getCentreY() - 0.55f,
-                    capWidth * 0.76f, 1.1f);
+        const double range = slider.getMaximum() - slider.getMinimum();
+        if (range > 0.0)
+        {
+            double referenceValue = 0.0;
+            if (headerVolume && slider.getMinimum() >= 0.0)
+                referenceValue = 1.0;
+            const double proportion = std::clamp (
+                (referenceValue - slider.getMinimum()) / range, 0.0, 1.0);
+            const float markerX = headerPan
+                ? (trackLeft + trackRight) * 0.5f
+                : trackLeft + static_cast<float> (proportion) * (trackRight - trackLeft);
+            g.setColour (theme::textDim().withAlpha (0.78f));
+            g.drawVerticalLine (juce::roundToInt (markerX),
+                                centreY - 5.0f, centreY + 5.0f);
+        }
+
+        drawMixerFaderCap (g, sliderPosition, centreY,
+                           MixerFaderOrientation::Horizontal, faderState);
         return;
     }
 
@@ -884,9 +1190,15 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
 }
 
 void MaxxLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height,
-                                                 juce::TextEditor& editor)
+                                             juce::TextEditor& editor)
 {
-    juce::ignoreUnused (g, width, height, editor);
+    const auto bounds = juce::Rectangle<float> (0.5f, 0.5f,
+        static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f);
+    const auto outline = editor.hasKeyboardFocus (true)
+        ? editor.findColour (juce::TextEditor::focusedOutlineColourId)
+        : editor.findColour (juce::TextEditor::outlineColourId);
+    g.setColour (outline);
+    g.drawRoundedRectangle (bounds, 3.0f, 1.0f);
 }
 
 void MaxxLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&,
@@ -919,18 +1231,21 @@ juce::Label* MaxxLookAndFeel::createSliderTextBox (juce::Slider& slider)
                       slider.findColour (juce::Slider::textBoxTextColourId));
     label->setColour (juce::Label::backgroundColourId,
                       isLinearBar ? theme::ThemeColors::transparent
-                                  : slider.findColour (juce::Slider::textBoxBackgroundColourId));
+                                  : theme::background().darker (0.55f));
     label->setColour (juce::Label::outlineColourId,
-                      slider.findColour (juce::Slider::textBoxOutlineColourId));
+                      theme::border());
     label->setColour (juce::TextEditor::textColourId,
                       slider.findColour (juce::Slider::textBoxTextColourId));
     label->setColour (juce::TextEditor::backgroundColourId,
-                      slider.findColour (juce::Slider::textBoxBackgroundColourId)
+                      theme::background().darker (0.55f)
                           .withAlpha (isLinearBar ? 0.7f : 1.0f));
     label->setColour (juce::TextEditor::outlineColourId,
-                      slider.findColour (juce::Slider::textBoxOutlineColourId));
+                      theme::border());
+    label->setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
     label->setColour (juce::TextEditor::highlightColourId,
-                      slider.findColour (juce::Slider::textBoxHighlightColourId));
+                      theme::accent().withAlpha (0.35f));
+    label->setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+    label->setColour (juce::CaretComponent::caretColourId, theme::text());
     return label;
 }
 

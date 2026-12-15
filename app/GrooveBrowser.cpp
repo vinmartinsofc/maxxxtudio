@@ -1,8 +1,9 @@
 #include "GrooveBrowser.h"
 #include "Theme.h"
+#include "MxSkinManager.h"
 #include <algorithm>
 
-class GrooveBrowserWindow::Content final : public juce::Component
+class GrooveBrowserWindow::Content final : public juce::Component, private juce::ChangeListener
 {
     class CategoryTabs final : public juce::TabbedComponent
     {
@@ -23,6 +24,7 @@ public:
     explicit Content (GrooveBrowserWindow& ownerToUse)
         : owner (ownerToUse), tabs (*this)
     {
+        mx::MxSkinManager::getInstance().addChangeListener (this);
         addAndMakeVisible (tabs);
         addAndMakeVisible (importButton);
         addAndMakeVisible (searchEditor);
@@ -162,6 +164,11 @@ public:
         updateButtons();
     }
 
+    ~Content() override
+    {
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
+
     void setTargetAvailable (bool available)
     {
         targetAvailable = available;
@@ -228,6 +235,29 @@ public:
     }
 
 private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        searchEditor.setColour (juce::TextEditor::backgroundColourId, theme::panel());
+        searchEditor.setColour (juce::TextEditor::outlineColourId,
+                                theme::ThemeColors::transparent);
+        searchEditor.setColour (juce::TextEditor::textColourId, theme::text());
+        amountLabel.setColour (juce::Label::textColourId, theme::textDim());
+        statusLabel.setColour (juce::Label::textColourId, theme::textDim());
+        appliedGrooveLabel.setColour (juce::Label::textColourId, theme::accent());
+        amountSlider.setColour (juce::Slider::textBoxTextColourId, theme::text());
+        amountSlider.setColour (juce::Slider::textBoxBackgroundColourId, theme::panel());
+        amountSlider.setColour (juce::Slider::thumbColourId, theme::accent());
+        amountSlider.setColour (juce::Slider::trackColourId, theme::border());
+        tabs.setColour (juce::TabbedComponent::backgroundColourId, theme::background());
+        tabs.setColour (juce::TabbedComponent::outlineColourId,
+                        theme::ThemeColors::transparent);
+        for (int index = 0; index < tabs.getNumTabs(); ++index)
+            tabs.setTabBackgroundColour (index, theme::panel());
+        for (auto& page : pages)
+            page->refreshTheme();
+        repaint();
+    }
+
     class CategoryPage final : public juce::Component, private juce::ListBoxModel
     {
     public:
@@ -264,6 +294,14 @@ private:
         int numMatches() const { return static_cast<int> (filteredRows.size()); }
 
         void resized() override { listBox.setBounds (getLocalBounds()); }
+
+        void refreshTheme()
+        {
+            listBox.setColour (juce::ListBox::backgroundColourId, theme::panel());
+            listBox.setColour (juce::ListBox::outlineColourId,
+                               theme::ThemeColors::transparent);
+            listBox.repaint();
+        }
 
     private:
         int getNumRows() override
@@ -456,7 +494,7 @@ GrooveBrowserWindow::GrooveBrowserWindow()
     : juce::DocumentWindow ("Grooves", theme::background(), juce::DocumentWindow::closeButton)
 {
     setUsingNativeTitleBar (false);
-    setResizable (true, true);
+    setResizable (false, false);
     content = new Content (*this);
     addTransportKeyListenerRecursively (*content);
     addKeyListener (this);

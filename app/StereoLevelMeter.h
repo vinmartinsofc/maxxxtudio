@@ -28,6 +28,7 @@ public:
     void setChannelLabel (int channel, juce::String label);
     void setInputLabelVisible (bool);
     void resetPeakHold();
+    void clearClipIndicators();
     std::function<void()> onReset;
 
     void paint (juce::Graphics&) override;
@@ -39,8 +40,13 @@ private:
         float targetDb = -60.0f, rmsDb = -60.0f;
         float levelDb = -60.0f;
         float holdDb = -60.0f;
+        float lastPaintedLevelDb = -60.0f;
+        float lastPaintedHoldDb = -60.0f;
         double holdUntilMs = 0.0;
+        double clipHoldUntilMs = 0.0;
+        bool clipTriggerPending = false;
         bool clipped = false;
+        bool lastPaintedClipped = false;
     };
 
     void timerCallback() override;

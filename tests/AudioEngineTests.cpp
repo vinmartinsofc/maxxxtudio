@@ -123,14 +123,18 @@ TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[th
         settings.setValue (pluginInterfaceThemeSettings::propertyKey, 2);
         CHECK (settings.saveIfNeeded());
         settings.setValue ("themeVariant",
-            theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::silver));
+            theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::darkTitaniumWarmAsh));
         CHECK (settings.saveIfNeeded());
     }
 
     {
         juce::PropertiesFile settings (options);
         CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
-            == theme::ThemeColors::Variant::silver);
+            == theme::ThemeColors::Variant::darkTitaniumWarmAsh);
+        settings.setValue ("themeVariant", 2);
+        CHECK (settings.saveIfNeeded());
+        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
+            == theme::ThemeColors::Variant::neutralStudioGraphite);
         CHECK (pluginInterfaceThemeSettings::load (&settings)
             == mx::MxTheme::PluginVariant::dark);
         settings.setValue (pluginInterfaceThemeSettings::propertyKey, 1);
@@ -441,7 +445,7 @@ TEST_CASE ("MaXXXtudio exposes two dark palettes")
     CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
     CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
     CHECK (theme::pressed() == theme::hover());
-    CHECK (theme::ThemeColors::palettes.size() == 3);
+    CHECK (theme::ThemeColors::palettes.size() == 2);
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);

@@ -13,9 +13,8 @@ MxSkin makeSkin (MxTheme::Variant, MxTheme::PluginVariant, int, int, float,
 
 MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
 {
-    const auto variant = MxTheme::activePluginVariant == MxTheme::PluginVariant::silver
-        ? MxTheme::Variant::silver : MxTheme::Variant::neutralStudioGraphite;
-    return makeSkin (variant, MxTheme::activePluginVariant,
+    return makeSkin (MxTheme::Variant::neutralStudioGraphite,
+                     MxTheme::activePluginVariant,
                      imageWidth, imageHeight, scaleFactor);
 }
 
@@ -25,10 +24,15 @@ MxSkin makeSkin (MxTheme::Variant variant, MxTheme::PluginVariant pluginVariant,
                  int imageWidth, int imageHeight, float scaleFactor,
                  bool usePluginAccent)
 {
-    const auto& palette = MxTheme::paletteFor (variant);
-    const auto& silverKnobPalette = MxTheme::paletteFor (MxTheme::Variant::silver);
-    const auto isWarm = variant == MxTheme::Variant::darkTitaniumWarmAsh;
-    const auto isSilver = variant == MxTheme::Variant::silver;
+    const auto isSilver = usePluginAccent
+                     && pluginVariant == MxTheme::PluginVariant::silver;
+    const auto& palette = isSilver
+        ? MxTheme::paletteFor (MxTheme::PluginVariant::silver)
+        : MxTheme::paletteFor (variant);
+    const auto& silverKnobPalette = MxTheme::paletteFor (
+        MxTheme::PluginVariant::silver);
+    const auto isWarm = ! isSilver
+                     && variant == MxTheme::Variant::darkTitaniumWarmAsh;
     const auto isLava = usePluginAccent && ! isSilver
                      && pluginVariant == MxTheme::PluginVariant::dark;
     const auto warmTint = isWarm ? MxTheme::warmTint (palette)

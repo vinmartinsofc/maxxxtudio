@@ -11,6 +11,7 @@
 #include "MxPluginShell.h"
 #include "MxSkin.h"
 #include "MxValueField.h"
+#include "StereoLevelMeter.h"
 
 #include <algorithm>
 #include <array>
@@ -28,19 +29,12 @@ juce::String formatDb (float linear)
     return (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB";
 }
 
-float meterPosition (float linear)
-{
-    const auto db = juce::Decibels::gainToDecibels (std::max (linear, meterFloor));
-    return juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
-}
-
 class MeterColumn final : public juce::Component
 {
 public:
     explicit MeterColumn (const juce::String& heading)
         : title (heading)
     {
-        meter.setThemeTokenStyle (true);
         title.setTransparentBackground (true);
         title.setTextRole (mx::MxValueField::TextRole::Primary);
         addAndMakeVisible (title);
@@ -53,15 +47,14 @@ public:
 
     void setMeterLabels (const juce::String& left, const juce::String& right)
     {
-        meter.setChannelLabels (left, right);
+        meter.setChannelLabel (0, left);
+        meter.setChannelLabel (1, right);
     }
 
     void setLevels (float left, float right, float leftHoldValue, float rightHoldValue,
-                    bool over, bool leftOver, bool rightOver, double nowMilliseconds)
+                    bool over)
     {
-        meter.setStereoLevelsWithPeakHold (
-            meterPosition (left), meterPosition (right), leftOver, rightOver,
-            over, nowMilliseconds);
+        meter.setLevels (left, right, left, right);
         leftValue.setText ("L  " + formatDb (left), juce::dontSendNotification);
         rightValue.setText ("R  " + formatDb (right), juce::dontSendNotification);
         leftHold.setText ("H " + formatDb (leftHoldValue),
@@ -76,7 +69,7 @@ public:
         rightHold.setTextRole (textRole);
     }
 
-    void resetHoldMarkers() { meter.resetPeakHoldMarkers(); }
+    void resetHoldMarkers() { meter.resetPeakHold(); }
 
     void resized() override
     {
@@ -96,7 +89,8 @@ public:
 
 private:
     mx::MxValueField title, leftValue, rightValue, leftHold, rightHold;
-    mx::MxMeter meter { mx::MxMeter::Mode::stereo };
+    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed, false,
+                             StereoLevelMeter::Orientation::Horizontal };
 };
 
 class StereoStatsColumn final : public juce::Component
@@ -239,13 +233,10 @@ public:
             leftRmsHold = rightRmsHold = linkedRmsHold;
         }
 
-        const auto nowMilliseconds = juce::Time::getMillisecondCounterHiRes();
         peakColumn.setLevels (leftPeak, rightPeak, leftPeakHold, rightPeakHold,
-                              snapshot.over, leftPeak > 1.0f, rightPeak > 1.0f,
-                              nowMilliseconds);
+                              snapshot.over);
         rmsColumn.setLevels (leftRms, rightRms, leftRmsHold, rightRmsHold,
-                             false, leftRms > 1.0f, rightRms > 1.0f,
-                             nowMilliseconds);
+                             false);
         stereoStats.setReadings (mode == 3 ? "M" : mode == 2 ? "LINK" : "L",
                                  mode == 3 ? "S" : mode == 2 ? "LINK" : "R",
                                  MeterMasterProcessor::dynamicRangeDb (leftPeak, leftRms),

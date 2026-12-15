@@ -193,7 +193,7 @@ TEST_CASE ("Lava accents are limited to Dark while Silver stays blue", "[mx-ui]"
 
     mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     const auto silver = mx::MxSkin::current();
-    const auto& palette = mx::MxTheme::paletteFor (mx::MxTheme::Variant::silver);
+    const auto& palette = mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver);
     CHECK (silver.accent == palette.accent_active);
     CHECK (silver.accentGlow == palette.accent_active);
     CHECK (silver.accentGradientStart == palette.accent_active);
@@ -235,10 +235,20 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     CHECK (warmAsh.pill_active_fg == juce::Colour (0xfff5f3ef));
     CHECK (warmAsh.accent_neutral == juce::Colour (0xffc8c3b8));
     CHECK (warmAsh.text_secondary == juce::Colour (0xff8c877e));
-    const auto& silver = mx::MxTheme::paletteFor (mx::MxTheme::Variant::silver);
-    CHECK (theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::silver) == 2);
+    CHECK (theme::ThemeColors::palettes.size() == 2);
+    CHECK (theme::ThemeColors::variantIndex (
+               theme::ThemeColors::Variant::neutralStudioGraphite) == 0);
+    CHECK (theme::ThemeColors::variantIndex (
+               theme::ThemeColors::Variant::darkTitaniumWarmAsh) == 1);
+    CHECK (theme::ThemeColors::variantFromIndex (2)
+           == theme::ThemeColors::Variant::neutralStudioGraphite);
     CHECK (juce::String (theme::ThemeColors::variantName (
-        theme::ThemeColors::Variant::silver)) == "Silver");
+        theme::ThemeColors::Variant::neutralStudioGraphite)) == "Neutral Studio Graphite");
+    CHECK (juce::String (theme::ThemeColors::variantName (
+        theme::ThemeColors::Variant::darkTitaniumWarmAsh)) == "Dark Titanium & Warm Ash");
+    const auto& silver = mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver);
+    CHECK (juce::String (mx::MxTheme::pluginVariantName (
+        mx::MxTheme::PluginVariant::silver)) == "Silver");
     CHECK (silver.accent_neutral == juce::Colour (0xff28a9d8));
     CHECK (silver.accent_active == juce::Colour (0xff218fc5));
     CHECK (silver.accent_warning == juce::Colour (0xffe3a23b));
@@ -319,23 +329,25 @@ TEST_CASE ("Open MxUi controls follow plugin theme, not app color theme", "[mx-u
     juce::ignoreUnused (messageManager);
 
     mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::silver);
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
     mx::MxValueField field ("LIVE THEME");
     field.setSize (140, 28);
     const auto darkText = field.findColour (juce::Label::textColourId);
     CHECK_FALSE (mx::MxSkin::current().isSilver);
-    CHECK (mx::MxSkin::currentAppTheme().isSilver);
+    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
 
     mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     mx::MxSkinManager::getInstance().notifyThemeChanged();
     const auto silverText = field.findColour (juce::Label::textColourId);
     CHECK (silverText != darkText);
     CHECK (mx::MxSkin::current().isSilver);
+    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
 
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     mx::MxSkinManager::getInstance().notifyThemeChanged();
     CHECK (field.findColour (juce::Label::textColourId) == silverText);
     CHECK (mx::MxSkin::current().isSilver);
+    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
 
     theme::ThemeColors::setVariant (originalAppVariant);
     mx::MxTheme::setPluginVariant (originalPluginVariant);
@@ -1012,7 +1024,7 @@ TEST_CASE ("Dark texture tiles wrap cleanly while Silver keeps its original text
     mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     const auto silver = mx::MxSkin::current();
     CHECK (silver.textureOpacity
-           == mx::MxTheme::paletteFor (mx::MxTheme::Variant::silver).panel_texture_opacity);
+           == mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver).panel_texture_opacity);
     CHECK (silver.panelTexture.getWidth() == 1024);
     CHECK (silver.sectionTexture.getWidth() == 1024);
     mx::MxTheme::setPluginVariant (originalVariant);

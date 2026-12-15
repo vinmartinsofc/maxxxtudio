@@ -1705,24 +1705,8 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
         livePanValue.store (livePan, std::memory_order_relaxed);
         liveMuteValue.store (liveMute, std::memory_order_relaxed);
         currentGain = target;
-        peakLevel = std::max (peakNow, peakLevel.load() * 0.92f);
-        if (buffer.getNumChannels() == 1)
-            peakRightNow = peakLeftNow;
-        peakLeftLevel = std::max (peakLeftNow, peakLeftLevel.load() * 0.92f);
-        peakRightLevel = std::max (peakRightNow, peakRightLevel.load() * 0.92f);
-        const float rmsNow = sampleCount > 0
-            ? static_cast<float> (std::sqrt (sumSquares / static_cast<double> (sampleCount))) : 0.0f;
-        rmsLevel = std::max (rmsNow, rmsLevel.load() * 0.92f);
-        const auto channelRms = [&] (std::size_t channel)
-        {
-            const auto count = channelSampleCounts[channel];
-            return count > 0 ? static_cast<float> (std::sqrt (
-                channelSumSquares[channel] / static_cast<double> (count))) : 0.0f;
-        };
-        const float leftRms = channelRms (0);
-        const float rightRms = buffer.getNumChannels() == 1 ? leftRms : channelRms (1);
-        rmsLeftLevel = std::max (leftRms, rmsLeftLevel.load() * 0.92f);
-        rmsRightLevel = std::max (rightRms, rmsRightLevel.load() * 0.92f);
+        updateMeters (peakNow, peakLeftNow, peakRightNow, sumSquares, sampleCount,
+                      channelSumSquares, channelSampleCounts, buffer.getNumChannels(), n);
         return;
     }
 
@@ -1757,14 +1741,35 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     liveGainValue.store (targetGain.load(), std::memory_order_relaxed);
     livePanValue.store (pan, std::memory_order_relaxed);
     liveMuteValue.store (controlMute.load(), std::memory_order_relaxed);
-    peakLevel = std::max (peakNow, peakLevel.load() * 0.92f);       // Smooth decay for the meter.
-    if (buffer.getNumChannels() == 1)
+    updateMeters (peakNow, peakLeftNow, peakRightNow, sumSquares, sampleCount,
+                  channelSumSquares, channelSampleCounts, buffer.getNumChannels(), n);
+}
+
+void TrackMixer::updateMeters (float peakNow, float peakLeftNow, float peakRightNow,
+                               double sumSquares, std::size_t sampleCount,
+                               const std::array<double, 2>& channelSumSquares,
+                               const std::array<std::size_t, 2>& channelSampleCounts,
+                               int numChannels, int numSamples)
+{
+    const double sampleRate = getSampleRate();
+    const float decay = (sampleRate > 0.0 && numSamples > 0)
+        ? std::exp (-static_cast<float> (numSamples) / static_cast<float> (sampleRate * 0.055))
+        : 0.92f;
+    const auto decayMeter = [decay] (float currentNow, std::atomic<float>& targetLevel)
+    {
+        const float decayed = std::max (currentNow, targetLevel.load (std::memory_order_relaxed) * decay);
+        targetLevel.store (decayed < 1.0e-6f ? 0.0f : decayed, std::memory_order_relaxed);
+    };
+
+    if (numChannels == 1)
         peakRightNow = peakLeftNow;
-    peakLeftLevel = std::max (peakLeftNow, peakLeftLevel.load() * 0.92f);
-    peakRightLevel = std::max (peakRightNow, peakRightLevel.load() * 0.92f);
+    decayMeter (peakNow, peakLevel);
+    decayMeter (peakLeftNow, peakLeftLevel);
+    decayMeter (peakRightNow, peakRightLevel);
+
     const float rmsNow = sampleCount > 0
         ? static_cast<float> (std::sqrt (sumSquares / static_cast<double> (sampleCount))) : 0.0f;
-    rmsLevel = std::max (rmsNow, rmsLevel.load() * 0.92f);
+    decayMeter (rmsNow, rmsLevel);
     const auto channelRms = [&] (std::size_t channel)
     {
         const auto count = channelSampleCounts[channel];
@@ -1772,9 +1777,9 @@ void TrackMixer::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
             channelSumSquares[channel] / static_cast<double> (count))) : 0.0f;
     };
     const float leftRms = channelRms (0);
-    const float rightRms = buffer.getNumChannels() == 1 ? leftRms : channelRms (1);
-    rmsLeftLevel = std::max (leftRms, rmsLeftLevel.load() * 0.92f);
-    rmsRightLevel = std::max (rightRms, rmsRightLevel.load() * 0.92f);
+    const float rightRms = numChannels == 1 ? leftRms : channelRms (1);
+    decayMeter (leftRms, rmsLeftLevel);
+    decayMeter (rightRms, rmsRightLevel);
 }
 
 void TrackMixer::resetPeak()
@@ -1975,7 +1980,7 @@ void SequencerGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     shared.flush = false;
     const bool nowPlaying = playing.load();
 
-    if (wasPlaying && ! nowPlaying) shared.flush = true;                      // pausa: solta as notas
+    if (wasPlaying && ! nowPlaying) shared.flush = true;                      // Pause: release notes.
     wasPlaying = nowPlaying;
 
     if (rewindRequested.exchange (false)) { shared.flush = true; clock.setPosition (0.0); }
@@ -2569,7 +2574,7 @@ void AudioEngine::rewireMaster()
     rewireChainSidechains();
 }
 
-// Cadeia: MIDI -> instrumento -> efeitos ou audio -> efeitos -> mixer -> Master / Ext. Out
+// Signal chain: MIDI -> instrument -> effects or audio -> effects -> mixer -> Master / Ext. Out.
 void AudioEngine::rewire (TrackNodes& t)
 {
     if (t.isMaster)

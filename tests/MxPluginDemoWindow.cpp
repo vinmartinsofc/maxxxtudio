@@ -362,13 +362,14 @@ public:
         }
         darkTheme.onClick = [this]
         {
-            setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+            setPluginThemeVariant (mx::MxTheme::PluginVariant::dark);
         };
         silverTheme.onClick = [this]
         {
-            setThemeVariant (theme::ThemeColors::Variant::silver);
+            setPluginThemeVariant (mx::MxTheme::PluginVariant::silver);
         };
-        setThemeVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+        theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
+        setPluginThemeVariant (mx::MxTheme::PluginVariant::dark);
         viewLabel.setSkin (mx::MxSkin::currentAppTheme());
 
         chainEditor.reset (chainProcessor.createEditor());
@@ -502,20 +503,16 @@ private:
             onSizeChangedCallback (windowSize);
     }
 
-    void setThemeVariant (theme::ThemeColors::Variant variant)
+    void setPluginThemeVariant (mx::MxTheme::PluginVariant variant)
     {
-        theme::ThemeColors::setVariant (variant);
-        mx::MxTheme::setPluginVariant (
-            variant == theme::ThemeColors::Variant::silver
-                ? mx::MxTheme::PluginVariant::silver
-                : mx::MxTheme::PluginVariant::dark);
+        mx::MxTheme::setPluginVariant (variant);
         mx::MxSkinManager::getInstance().notifyThemeChanged();
         viewLabel.setSkin (mx::MxSkin::currentAppTheme());
         darkTheme.setToggleState (
-            variant == theme::ThemeColors::Variant::neutralStudioGraphite,
+            variant == mx::MxTheme::PluginVariant::dark,
             juce::dontSendNotification);
         silverTheme.setToggleState (
-            variant == theme::ThemeColors::Variant::silver,
+            variant == mx::MxTheme::PluginVariant::silver,
             juce::dontSendNotification);
         if (onThemeChangedCallback)
             onThemeChangedCallback (theme::ThemeColors::background());

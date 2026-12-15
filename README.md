@@ -4,97 +4,148 @@
   A digital audio workstation for creating, arranging, editing, and mixing music.
 </p>
 
-MaXXXtudio is a free, open-source, cross-platform DAW built with C++20 and JUCE 8.0.15. Windows and Linux are supported targets, with VST3 hosting on both platforms. macOS has not been validated yet. The application combines an arrangement view, MIDI editing, a mixer, native tools, automation, and a custom interface.
+MaXXXtudio is a free, open-source DAW built with C++20 and JUCE 8.0.15.
 
-## Current interface
+## Interface
 
-<p align="center">
-  <img src="app/assets/readme/interface-overview.png" alt="MaXXXtudio arrangement with optional count-in, track recording status, plugin browser, and mixer" width="1000">
-</p>
-
-The main window includes the Arrangement view, plugin browser, mixer, and piano roll. The audio browser and device chain show audio files and VST3 plugins for the selected track.
-
-### Audio and MIDI recording
-
-Record audio from the selected input or MIDI from a connected controller. The optional count-in is selectable from the transport; the playhead starts after the countdown, and track headers show the current count-in or recording state.
-
-<p align="center">
-  <img src="app/assets/readme/recording-count-in.png" alt="Transport count-in and COUNT-IN status on the MIDI track" width="1000">
-</p>
-
-### Moving plugin windows
-
-This demonstration shows how to move between multiple open plugin windows when screen space is limited. You can minimize a window, but this workflow keeps it visible while you adjust its parameters.
-
-<p align="center">
-  <a href="app/assets/readme/demo.mp4">
-    <img src="app/assets/readme/demo.gif" alt="Moving an open plugin window to the right" width="900">
-  </a>
-</p>
-
-## Implemented features
-
-- **Arrangement:** MIDI and audio tracks, multiple clips, move/copy/duplicate, split, adaptive grid, locators, loop, overview, track collapse/expand, and optional playhead following.
-- **Recording:** audio and MIDI capture, optional selectable count-in, and visible count-in/recording status on tracks.
-- **Piano roll:** create and edit notes, velocity editing, quantization, selection, scales, Fold, highlighting, MIDI grooves, computer-keyboard input, and horizontal/vertical zoom.
-- **Audio editing:** split and join clips, adjust clip edges, fades, transient analysis, manual Warp markers, and Auto-Warp using the detected source BPM. Warp modes provide Re-Pitch or independent pitch controls for time-stretching; pitch automation and cents are persisted with the clip.
-- **Selection and shortcuts:** select clips and time ranges, select multiple tracks, copy/cut/paste, duplicate, and group/ungroup tracks.
-- **Mixer:** volume, pan, mute, solo, peak meters, master controls, and groups.
-- **Automation:** volume, pan, mute, and VST3 parameters with envelopes in the Arrangement.
-- **VST3 plugins:** background scanning, favorites, custom folders, isolated worker execution, and project crash recovery.
-- **Navigation:** browse plugins by folder, label, and type; browse audio files; color-code favorites; search, preview, and navigate history.
-- **MIDI grooves:** import `.agr` files, browse and preview the library, and apply grooves.
-- **Native tools:** Drum Master, Volume Master, Comp Master with output gain and an auto-scaled oscilloscope, EQ Master, and Reference Master.
-- **Projects:** save and open `.std` files, autosave and recover sessions, undo/redo, and export 24-bit WAV files.
-- **Visual identity:** custom themes, control states, tooltips, vector icons, and a neon-accent color palette.
-
-## Native tools
-
-The **MaXXXtudio** browser tab contains instruments and effects developed as part of the project.
-
-<p align="center">
-  <img src="app/assets/readme/native-tools.png" alt="Native tools in the MaXXXtudio browser" width="420">
-</p>
-
-### Native effects and instruments
+The updated interface brings a unified dark workstation layout with redesigned `CHANNELS` headers, live stereo peak/RMS meters, a dedicated **Mixer Console**, and a collapsible **Native Tools & VST3** browser.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="app/assets/readme/drum-master.png" alt="Drum Master interface" width="400"><br>
-      <strong>Drum Master</strong><br>
-      15 MIDI sampler pads with One-Shot and Classic modes, pitch and volume controls,
-      trim, reverse, loop, and per-pad effects.
+      <img src="app/assets/readme/interface/arrangement-and-piano-roll.png" alt="MaXXXtudio arrangement with CHANNELS header and Piano Roll" width="460"><br>
+      <strong>Arrangement &amp; Piano Roll</strong><br>
+      Timeline with redesigned <code>CHANNELS</code> headers, scale controls, and Piano Roll editor.
     </td>
     <td align="center" width="50%">
-      <img src="app/assets/readme/volume-master.png" alt="Volume Master interface" width="400"><br>
-      <strong>Volume Master</strong><br>
-      Stereo width and gain, balance, input modes, mono, phase inversion,
-      Bass Mono, and Auto Pan.
+      <img src="app/assets/readme/interface/arrangement-workspace.png" alt="Arrangement timeline with collapsed track headers" width="460"><br>
+      <strong>Arrangement Workspace</strong><br>
+      Markers &amp; automation bar, loop overview, and collapsible channel headers.
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="app/assets/readme/comp-master.png" alt="Comp Master interface" width="400"><br>
-      <strong>Comp Master</strong><br>
-      Compressor with sidechain routing, oscilloscope, input/output meters,
-      gain reduction, threshold, ratio, attack, release, knee, and mix controls.
+      <img src="app/assets/readme/interface/mixer-console.png" alt="Mixer Console with channel strips and master bus" width="460"><br>
+      <strong>Mixer Console</strong><br>
+      Channel strips with pan knobs, faders, dB scales, and segmented stereo meters.
     </td>
     <td align="center" width="50%">
-      <img src="app/assets/readme/eq-master.png" alt="EQ Master interface" width="400"><br>
-      <strong>EQ Master</strong><br>
-      Eight-band parametric equalizer with a spectrum analyzer,
-      adjustable filters, and Stereo/Midi/Side modes.
+      <img src="app/assets/readme/interface/native-browser-and-mixer.png" alt="MaXXXtudio Tools browser alongside the Mixer Console" width="460"><br>
+      <strong>MaXXXtudio Tools Browser</strong><br>
+      Quick switching between VST3 plugins and the 14 native instruments and effects.
+    </td>
+  </tr>
+</table>
+
+### Walkthrough
+
+<p align="center">
+  <img src="app/assets/readme/interface-gifs/demo.gif" alt="MaXXXtudio interface walkthrough" width="960">
+</p>
+
+
+
+## Essential shortcuts
+
+| Key | Action |
+|---|---|
+| `Tab` | Toggle the focused browser |
+| `Ctrl+B` | Focused browser alias |
+| `F6` | Cycle through browser, Arrangement, and Piano Roll |
+| `Shift+Tab` or `F12` | Toggle between Clip and Devices |
+| `F1` | Open this shortcuts list in Preferences |
+| `Space` | Play/Pause |
+| `Shift+Space` | Resume from the paused position |
+| `Home` | Return to the beginning |
+| `Ctrl+L` | Toggle selection loop |
+| `Ctrl+Shift+F` | Toggle Arrangement Follow |
+| `Ctrl+A` | Select all |
+| `Ctrl+C` | Copy |
+| `Ctrl+X` | Cut |
+| `Ctrl+V` | Paste |
+| `Ctrl+D` | Duplicate selection |
+| `Delete` or `Backspace` | Delete selection |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `Ctrl+'` or `Ctrl+`` | Show or hide the Piano Roll |
+| `B` | Enable draw mode in the Piano Roll |
+| `K` | Highlight scale notes in the Piano Roll |
+| `0` | Toggle selected notes in the Piano Roll |
+| Arrow keys | Move or transpose selected notes in the Piano Roll |
+
+## Native tools
+
+The **MaXXXtudio** browser tab contains 14 native instruments and effects. The latest interfaces are shown below.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/drum-master.png" alt="Latest Drum Master interface" width="400"><br>
+      <strong>Drum Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/volume-master.png" alt="Latest Volume Master interface" width="400"><br>
+      <strong>Volume Master</strong>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="app/assets/readme/reference-master.png" alt="Reference Master interface" width="400"><br>
-      <strong>Reference Master</strong><br>
-      Track analyzer with waveform, spectrum, estimated BPM/key,
-      playback, search, and zoom.
+      <img src="app/assets/readme/native-plugins/harmonic-master.png" alt="Latest Harmonic Master interface" width="400"><br>
+      <strong>Harmonic Master</strong>
     </td>
-    <td width="50%"></td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/comp-master.png" alt="Latest Comp Master interface" width="400"><br>
+      <strong>Comp Master</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/chain-master.png" alt="Latest Chain Master interface" width="400"><br>
+      <strong>Chain Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/chorus-master.png" alt="Latest Chorus Master interface" width="400"><br>
+      <strong>Chorus Master</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/eq-master.png" alt="Latest EQ Master interface" width="400"><br>
+      <strong>EQ Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/delay-master.png" alt="Latest Delay Master interface" width="400"><br>
+      <strong>Delay Master</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/echo-master.png" alt="Latest Echo Master interface" width="400"><br>
+      <strong>Echo Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/reverb-master.png" alt="Latest Reverb Master interface" width="400"><br>
+      <strong>Reverb Master</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/scope-master.png" alt="Latest Scope Master interface" width="400"><br>
+      <strong>Scope Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/filter-master.png" alt="Latest Filter Master interface" width="400"><br>
+      <strong>Filter Master</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/meter-master.png" alt="Latest Meter Master interface" width="400"><br>
+      <strong>Meter Master</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="app/assets/readme/native-plugins/reference-master.png" alt="Latest Reference Master interface" width="400"><br>
+      <strong>Reference Master</strong>
+    </td>
   </tr>
 </table>
 
@@ -120,36 +171,6 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 In the plugin browser, use **Folders** to add or remove VST3 search paths. These paths are saved in the user configuration.
-
-## Build on Linux
-
-Requirements: a C++20 compiler, CMake 3.22 or later, and the system development libraries required by JUCE.
-
-MaXXXtudio running on Linux Mint with the Vital VST3 plugin detected:
-
-<p align="center">
-  <img src="app/assets/readme/linux-vital.png" alt="MaXXXtudio running on Linux Mint with Vital VST3 detected" width="1000">
-</p>
-
-```bash
-cmake -S . -B build -DROLL_BUILD_APP=ON -DROLL_BUILD_TESTS=ON
-cmake --build build --config Release --target MaXXXtudio MaXXXtudioPluginWorker
-ctest --test-dir build -C Release --output-on-failure
-```
-
-The executable is created at:
-
-```text
-build/app/MaXXXtudio_artefacts/Release/MaXXXtudio
-```
-
-To install the application, plugin worker, desktop launcher, and application icon under `~/.local`:
-
-```bash
-cmake --install build --prefix "$HOME/.local" --component Runtime
-```
-
-VST3 plugins are searched in the standard Linux locations, including `~/.vst3`, `/usr/lib/vst3`, and `/usr/local/lib/vst3`. Use **Preferences → Plugins VST3** to add another search folder.
 
 ## Project structure
 

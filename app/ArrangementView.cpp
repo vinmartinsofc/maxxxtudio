@@ -631,7 +631,7 @@ public:
     }
 
 private:
-    bool wheelControlEnabled = false;
+    bool wheelControlEnabled = true;
 };
 }
 
@@ -758,7 +758,7 @@ public:
         boostedWaveforms = owner.boostedWaveforms;
         setWantsKeyboardFocus (true);
         rebuildAudioClipIndices();
-        startTimerHz (30);
+        startTimerHz (60);
     }
 
     void setBoostedWaveforms (bool enabled)
@@ -7152,6 +7152,100 @@ private:
 
 // ============================================================ Header (track header)
 
+static void drawRecessedDbPill (juce::Graphics& g, juce::Rectangle<int> bounds)
+{
+    const auto pill = bounds.toFloat();
+    if (pill.isEmpty())
+        return;
+
+    g.setColour (theme::background().darker (0.45f));
+    g.fillRoundedRectangle (pill, 3.5f);
+    g.setColour (theme::border().withAlpha (0.7f));
+    g.drawRoundedRectangle (pill.reduced (0.5f), 3.5f, 1.0f);
+    g.setColour (theme::text().withAlpha (0.06f));
+    g.drawHorizontalLine (juce::roundToInt (pill.getBottom() - 1.0f),
+                          pill.getX() + 3.0f, pill.getRight() - 3.0f);
+}
+
+static void drawChannelHeaderFrame (juce::Graphics& g, juce::Rectangle<int> bounds,
+                                    juce::Colour accentColour, bool selected,
+                                    bool isMaster, bool isGroup, bool isReturn,
+                                    bool collapsed)
+{
+    const auto area = bounds.toFloat();
+    auto base = selected ? theme::panel().interpolatedWith (accentColour, 0.08f)
+              : isMaster ? theme::panel().interpolatedWith (accentColour, 0.045f)
+              : isGroup  ? theme::panelLight().darker (0.14f)
+                         : theme::panel();
+    if (isReturn)
+        base = base.interpolatedWith (theme::accent(), 0.04f);
+
+    juce::ColourGradient bodyGrad (base.brighter (0.025f), area.getX(), area.getY(),
+                                   base.darker (0.055f), area.getX(), area.getBottom(), false);
+    g.setGradientFill (bodyGrad);
+    g.fillRect (area);
+
+    const float titleBandHeight = collapsed ? area.getHeight() : 26.0f;
+    auto titleBand = area.withHeight (titleBandHeight);
+    const auto titleOverlay = selected
+        ? accentColour.withAlpha (0.11f)
+        : (isMaster ? accentColour.withAlpha (0.07f) : theme::text().withAlpha (0.025f));
+    g.setColour (titleOverlay);
+    g.fillRect (titleBand);
+
+    if (! collapsed)
+    {
+        g.setColour (theme::border().withAlpha (0.50f));
+        g.drawHorizontalLine (juce::roundToInt (titleBand.getBottom()),
+                              4.0f, area.getRight());
+    }
+
+    g.setColour (selected ? accentColour.brighter (0.24f) : accentColour);
+    g.fillRect (0.0f, 0.0f, 4.0f, area.getHeight());
+
+    if (isMaster)
+    {
+        g.setColour (accentColour.withAlpha (0.55f));
+        g.fillRect (0.0f, 0.0f, area.getWidth(), 1.5f);
+    }
+
+    g.setColour (theme::border().withAlpha (0.65f));
+    g.drawVerticalLine (4, 0.0f, area.getHeight());
+    g.setColour (theme::ThemeColors::border_subtle);
+    g.drawHorizontalLine (bounds.getBottom() - 1, 0.0f, area.getRight());
+}
+
+static void drawMeterBayWell (juce::Graphics& g, juce::Rectangle<int> meterBounds)
+{
+    if (meterBounds.isEmpty())
+        return;
+
+    const auto well = meterBounds.toFloat().expanded (2.5f, 1.5f);
+    g.setColour (theme::background().darker (0.38f));
+    g.fillRoundedRectangle (well, 3.5f);
+    g.setColour (theme::border().withAlpha (0.55f));
+    g.drawRoundedRectangle (well.reduced (0.5f), 3.5f, 1.0f);
+}
+
+static void drawMasterBusIcon (juce::Graphics& g, juce::Rectangle<float> bounds,
+                               juce::Colour colour)
+{
+    g.setColour (colour.withAlpha (0.16f));
+    g.fillRoundedRectangle (bounds, 3.5f);
+    g.setColour (colour.withAlpha (0.48f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 3.5f, 1.0f);
+
+    const auto inner = bounds.reduced (3.5f, 4.0f);
+    g.setColour (colour.brighter (0.15f));
+    g.fillRect (inner.getX(), inner.getBottom() - inner.getHeight() * 0.55f,
+                inner.getWidth() * 0.25f, inner.getHeight() * 0.55f);
+    g.fillRect (inner.getCentreX() - inner.getWidth() * 0.125f, inner.getY(),
+                inner.getWidth() * 0.25f, inner.getHeight());
+    g.fillRect (inner.getRight() - inner.getWidth() * 0.25f,
+                inner.getBottom() - inner.getHeight() * 0.75f,
+                inner.getWidth() * 0.25f, inner.getHeight() * 0.75f);
+}
+
 class ArrangementSendControl final : public juce::Component
 {
 public:
@@ -7161,43 +7255,86 @@ public:
         : project (model), sourceTrackId (sourceId), targetReturnId (targetId),
           automationSelected (std::move (onAutomationSelected))
     {
-        const int separator = targetName.indexOfChar ('-');
-        const int shortNameLength = separator > 0 ? separator
-                                                   : std::min (2, targetName.length());
-        name.setText (targetName.substring (0, shortNameLength), juce::dontSendNotification);
-        name.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+        const int separator = std::max (targetName.lastIndexOfChar (' '),
+                                        targetName.lastIndexOfChar ('-'));
+        const auto sendName = separator >= 0 && separator + 1 < targetName.length()
+            ? targetName.substring (separator + 1).trim()
+            : targetName.substring (0, std::min (1, targetName.length()));
+        name.setText ("S " + sendName, juce::dontSendNotification);
+        name.setFont (Fonts::label (10.0f));
         name.setColour (juce::Label::textColourId, theme::textDim());
-        name.setJustificationType (juce::Justification::centred);
+        name.setJustificationType (juce::Justification::centredLeft);
         name.setTooltip ("Send destination: " + targetName);
         addAndMakeVisible (name);
 
-        level.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        level.setSliderStyle (juce::Slider::LinearHorizontal);
         level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         level.setRange (-60.0, 6.0, 0.1);
-        level.setDoubleClickReturnValue (true, -60.0);
-        level.setTooltip ("Parallel send to " + targetName
-            + ". The source keeps its output routing. Use a wet-only effect on the Return "
-              "to avoid a dry duplicate. Set to -inf to silence this send. In automation "
-              "mode, adjusting this knob selects its send automation lane.");
-        level.onDragStart = [this] { project.beginEdit(); };
-        level.onDragEnd = [this] { project.endEdit(); };
+        level.setDoubleClickReturnValue (true, 0.0);
+        level.setComponentID ("header-fader-send");
+        level.setScrollWheelEnabled (true);
+        level.textFromValueFunction = [] (double db)
+        {
+            if (db <= -59.5) return juce::String ("-inf");
+            return (db >= 0.05 ? juce::String ("+") : juce::String())
+                   + juce::String (db, 0) + "dB";
+        };
+        level.setColour (juce::Slider::textBoxTextColourId, theme::text());
+        level.setColour (juce::Slider::textBoxBackgroundColourId,
+                         theme::background().darker (0.55f));
+        level.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+        level.setColour (juce::Slider::textBoxHighlightColourId,
+                         theme::accent().withAlpha (0.35f));
+        level.setPopupDisplayEnabled (true, true, nullptr);
+        level.setColour (juce::Slider::trackColourId, theme::ThemeColors::transparent);
+        level.setColour (juce::Slider::thumbColourId, theme::accent());
+        const juce::String levelTooltip ("Send - double-click to reset");
+        level.setTooltip (levelTooltip);
+        level.onDragStart = [this, levelTooltip]
+        {
+            level.setTooltip ({});
+            project.beginEdit();
+        };
+        level.onDragEnd = [this, levelTooltip]
+        {
+            project.endEdit();
+            level.setTooltip (levelTooltip);
+        };
         level.onValueChange = [this] { setLevel(); };
         addAndMakeVisible (level);
 
-        amount.setFont (Fonts::mono (Fonts::TextTokens::valueText).withHeight (8.0f));
-        amount.setColour (juce::Label::textColourId, theme::textDim());
-        amount.setJustificationType (juce::Justification::centred);
+        amount.setFont (Fonts::mono (10.5f));
+        amount.setColour (juce::Label::textColourId, theme::text());
+        amount.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
+        amount.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
+        amount.setColour (juce::TextEditor::backgroundColourId,
+                          theme::background().darker (0.55f));
+        amount.setColour (juce::TextEditor::textColourId, theme::text());
+        amount.setColour (juce::TextEditor::outlineColourId, theme::border());
+        amount.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        amount.setColour (juce::TextEditor::highlightColourId,
+                          theme::accent().withAlpha (0.35f));
+        amount.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+        amount.setColour (juce::CaretComponent::caretColourId, theme::text());
+        amount.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (amount);
         syncFromProject();
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        drawRecessedDbPill (g, amount.getBounds());
+    }
+
     void resized() override
     {
-        auto area = getLocalBounds().reduced (1, 0);
-        name.setBounds (area.removeFromLeft (14));
-        const int knobSize = std::min (20, area.getHeight());
-        level.setBounds (area.removeFromLeft (knobSize).withSizeKeepingCentre (knobSize, knobSize));
-        amount.setBounds (area);
+        auto area = getLocalBounds();
+        name.setBounds (area.removeFromLeft (26));
+        area.removeFromLeft (2);
+        amount.setBounds (area.removeFromRight (50));
+        area.removeFromRight (4);
+        level.setBounds (area.withSizeKeepingCentre (
+            area.getWidth(), std::min (16, area.getHeight())));
     }
 
     int targetId() const noexcept { return targetReturnId; }
@@ -7214,26 +7351,22 @@ public:
                 return item.targetTrackId == targetReturnId;
             });
         const double gain = send != source->sends.end() ? send->gain : 0.0;
-        const bool automated = std::any_of (source->automation.begin(), source->automation.end(),
-            [this] (const roll::AutomationEnvelope& envelope)
-            {
-                return envelope.target.type == roll::AutomationParameterType::SendLevel
-                    && envelope.target.sendTargetTrackId == targetReturnId;
-            });
-        const bool active = automated
-            || (send != source->sends.end() && send->enabled && gain > 0.0);
+        const bool active = gain > 0.0;
         level.setValue (gain > 0.0 ? roll::gainToDecibels (static_cast<float> (gain)) : -60.0,
                         juce::dontSendNotification);
-        level.setColour (juce::Slider::rotarySliderFillColourId,
+        level.setColour (juce::Slider::trackColourId,
+                         active ? theme::accent() : theme::ThemeColors::transparent);
+        level.setColour (juce::Slider::thumbColourId,
                          active ? theme::accent() : theme::textDim());
         amount.setText (formatDb (gain), juce::dontSendNotification);
+        amount.setColour (juce::Label::textColourId, theme::text());
     }
 
 private:
     static juce::String formatDb (double gain)
     {
         if (gain <= 0.001)
-            return "-inf dB";
+            return juce::String::fromUTF8 ("\xe2\x88\x92\xe2\x88\x9e");
         const auto db = roll::gainToDecibels (static_cast<float> (gain));
         return (db > 0.05f ? "+" : "") + juce::String (db, 0) + " dB";
     }
@@ -7250,7 +7383,10 @@ private:
         if (automationSelected)
             automationSelected (sourceTrackId, targetReturnId, gain);
         amount.setText (formatDb (gain), juce::dontSendNotification);
-        level.setColour (juce::Slider::rotarySliderFillColourId,
+        amount.setColour (juce::Label::textColourId, theme::text());
+        level.setColour (juce::Slider::trackColourId,
+                         gain > 0.0 ? theme::accent() : theme::ThemeColors::transparent);
+        level.setColour (juce::Slider::thumbColourId,
                          gain > 0.0 ? theme::accent() : theme::textDim());
     }
 
@@ -7269,6 +7405,11 @@ public:
         auto* t = project.track (trackId);
         addAndMakeVisible (meter);
         addAndMakeVisible (outputMeter);
+        for (auto* levelMeter : { &meter, &outputMeter })
+        {
+            levelMeter->setChannelLabel (0, {});
+            levelMeter->setChannelLabel (1, {});
+        }
         outputMeter.onReset = [this]
         {
             if (owner.onTrackPeakReset)
@@ -7292,8 +7433,8 @@ public:
         sendViewport.setViewedComponent (&sendContent, false);
         addAndMakeVisible (sendViewport);
 
-        sendLabel.setText ("SEND:", juce::dontSendNotification);
-        sendLabel.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+        sendLabel.setText ("SEND", juce::dontSendNotification);
+        sendLabel.setFont (Fonts::label (11.0f));
         sendLabel.setColour (juce::Label::textColourId, theme::textDim());
         sendLabel.setTooltip ("Parallel send: the source keeps its output routing. "
                               "Use a wet-only effect on the Return to avoid a dry duplicate.");
@@ -7303,6 +7444,11 @@ public:
         updateFoldButton();
 
         routingButton.setMouseClickGrabsKeyboardFocus (false);
+        routingButton.setColour (juce::TextButton::buttonColourId, theme::background());
+        routingButton.setColour (juce::TextButton::buttonOnColourId, theme::background());
+        routingButton.setColour (juce::TextButton::textColourOffId, theme::text());
+        routingButton.setColour (juce::TextButton::textColourOnId, theme::text());
+        routingButton.setButtonText ({});
         updateRoutingButton();
         routingButton.onClick = [this]
         {
@@ -7319,12 +7465,13 @@ public:
         name.setText (ArrangementView::displayNameFor (*t), juce::dontSendNotification);
         name.setEditable (false, true, false);
         name.setColour (juce::Label::textColourId, theme::text());
-        name.setFont (theme::fontOptions (14.5f, juce::Font::bold));
+        name.setFont (Fonts::strong (13.5f));
+        name.setMinimumHorizontalScale (0.75f);
         name.setTooltip (theme::ui ("Drag the track name to reorder it; double-click to rename."));
         frozenBadge.setText ("FROZEN", juce::dontSendNotification);
-        frozenBadge.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+        frozenBadge.setFont (theme::fontOptions (9.0f, juce::Font::bold));
         frozenBadge.setColour (juce::Label::textColourId, theme::accent());
-        frozenBadge.setJustificationType (juce::Justification::centredRight);
+        frozenBadge.setJustificationType (juce::Justification::centred);
         frozenBadge.setTooltip (theme::ui ("This track is frozen. Right-click the track to unfreeze or flatten it."));
         frozenBadge.setVisible (t != nullptr && t->frozen);
         name.addMouseListener (this, false);
@@ -7364,11 +7511,15 @@ public:
 
         mute.setComponentID ("track-mute");
         solo.setComponentID ("track-solo");
-        solo.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::solo);
+        for (auto* button : { &mute, &solo })
+        {
+            button->setColour (juce::TextButton::buttonColourId, theme::control());
+            button->setColour (juce::TextButton::textColourOffId, theme::textDim());
+            button->setColour (juce::TextButton::textColourOnId, theme::text());
+        }
         mute.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::mute);
-        mute.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
-        solo.setColour (juce::TextButton::textColourOnId, theme::ThemeColors::text_primary);
-        mute.setTooltip (theme::ui ("Track enable: disables MIDI/audio output."));
+        solo.setColour (juce::TextButton::buttonOnColourId, theme::ThemeColors::solo);
+        mute.setTooltip (theme::ui ("Track mute: disables MIDI/audio output."));
         solo.setTooltip (theme::ui ("Click for exclusive solo; Ctrl-click to add or remove solo. "
                                     "With multiple tracks selected, click to apply to all."));
         mute.setToggleState (t->mute, juce::dontSendNotification);
@@ -7394,21 +7545,49 @@ public:
                                   modifiers.isCtrlDown() || modifiers.isCommandDown());
         };
 
-        panLabel.setText ("Pan", juce::dontSendNotification);
-        panLabel.setFont (theme::fontOptions (11.5f));
+        panLabel.setText ("PAN", juce::dontSendNotification);
+        panLabel.setFont (Fonts::label (10.0f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (Fonts::mono (11.5f));
-        panValue.setColour (juce::Label::textColourId, theme::textDim());
+        panValue.setFont (Fonts::mono (10.5f));
+        panValue.setColour (juce::Label::textColourId, theme::text());
+        panValue.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
+        panValue.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
+        panValue.setColour (juce::TextEditor::backgroundColourId,
+                            theme::background().darker (0.55f));
+        panValue.setColour (juce::TextEditor::textColourId, theme::text());
+        panValue.setColour (juce::TextEditor::outlineColourId, theme::border());
+        panValue.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        panValue.setColour (juce::TextEditor::highlightColourId,
+                            theme::accent().withAlpha (0.35f));
+        panValue.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+        panValue.setColour (juce::CaretComponent::caretColourId, theme::text());
         panValue.setJustificationType (juce::Justification::centredRight);
-        pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        pan.setSliderStyle (juce::Slider::LinearHorizontal);
+        pan.setComponentID ("header-fader-pan");
         pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        pan.setTooltip (theme::ui ("Pan: left (-100%) / right (+100%); double-click to center; click to enable the mouse wheel."));
+        const juce::String panTooltip ("Pan - double-click to center");
+        pan.setTooltip (panTooltip);
+        pan.textFromValueFunction = [] (double value)
+        {
+            if (std::abs (value) < 0.005)
+                return juce::String ("C");
+            return juce::String (value < 0.0 ? "L " : "R ")
+                + juce::String (juce::roundToInt (std::abs (value) * 100.0));
+        };
+        pan.setColour (juce::Slider::textBoxTextColourId, theme::text());
+        pan.setColour (juce::Slider::textBoxBackgroundColourId,
+                       theme::background().darker (0.55f));
+        pan.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+        pan.setColour (juce::Slider::textBoxHighlightColourId,
+                       theme::accent().withAlpha (0.35f));
         pan.setRange (-1.0, 1.0, 0.01);
         pan.centreValue = 0.0;
         pan.bipolar = true;
+        const auto trackColour = t != nullptr ? ArrangementView::colourFor (*t)
+                                              : ArrangementView::colourFor (trackId);
         pan.setValue (t->pan, juce::dontSendNotification);
-        pan.setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
-        pan.setColour (juce::Slider::rotarySliderOutlineColourId, theme::border().brighter (0.45f));
+        pan.setColour (juce::Slider::trackColourId, trackColour);
+        pan.setColour (juce::Slider::thumbColourId, theme::accent());
         pan.setMouseClickGrabsKeyboardFocus (false);
         pan.setPopupDisplayEnabled (true, true, nullptr);
         pan.onValueChange = [this]
@@ -7420,37 +7599,57 @@ public:
                 owner.selectMixerAutomationParameter (
                     trackId, roll::AutomationParameterType::Pan);
                 project.notifyMixer();
+                repaint();
             }
         };
         pan.setDoubleClickReturnValue (true, 0.0);
         updatePanText (t->pan);
 
-        volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        volume.setSliderStyle (juce::Slider::LinearHorizontal);
+        volume.setComponentID ("header-fader-volume");
         volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        volume.setTooltip (theme::ui ("Track volume; click to enable the mouse wheel."));
+        const juce::String volumeTooltip ("Volume - double-click to reset");
+        volume.setTooltip (volumeTooltip);
+        volume.setScrollWheelEnabled (true);
+        pan.setScrollWheelEnabled (true);
         volume.setRange (0.0, 1.5, 0.001);
         volume.bipolar = false;
         volume.rotaryFullScaleValue = 1.0;
         volume.setValue (t->volume, juce::dontSendNotification);
-        volume.setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
-        volume.setColour (juce::Slider::rotarySliderOutlineColourId, theme::border().brighter (0.45f));
+        volume.setColour (juce::Slider::trackColourId, trackColour);
+        volume.setColour (juce::Slider::thumbColourId, theme::accent());
         volume.setMouseClickGrabsKeyboardFocus (false);
         volume.setPopupDisplayEnabled (true, true, nullptr);
         volume.textFromValueFunction = [] (double v)
         {
             const float db = roll::gainToDecibels (static_cast<float> (v));
             if (db <= -59.5f) return juce::String ("-inf dB");
+            if (std::abs (db) < 0.05f) return juce::String ("0.0 dB");
             return (db >= 0.05f ? juce::String ("+") : juce::String()) + juce::String (db, 1) + " dB";
         };
-        volumeLabel.setText ("Vol", juce::dontSendNotification);
-        volumeLabel.setFont (theme::fontOptions (11.5f));
-        volumeLabel.setColour (juce::Label::textColourId, theme::text());
-        volumeDb.setFont (Fonts::mono (11.5f));
+        volumeLabel.setText ("VOL", juce::dontSendNotification);
+        volumeLabel.setFont (Fonts::label (10.0f));
+        volumeLabel.setColour (juce::Label::textColourId, theme::textDim());
+        volumeDb.setFont (Fonts::mono (10.5f));
         volumeDb.setColour (juce::Label::textColourId, theme::text());
+        volumeDb.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
+        volumeDb.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
+        volumeDb.setColour (juce::TextEditor::backgroundColourId,
+                            theme::background().darker (0.55f));
+        volumeDb.setColour (juce::TextEditor::textColourId, theme::text());
+        volumeDb.setColour (juce::TextEditor::outlineColourId, theme::border());
+        volumeDb.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        volumeDb.setColour (juce::TextEditor::highlightColourId,
+                            theme::accent().withAlpha (0.35f));
+        volumeDb.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+        volumeDb.setColour (juce::CaretComponent::caretColourId, theme::text());
         volumeDb.setJustificationType (juce::Justification::centredRight);
         volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
-        volume.setColour (juce::Slider::textBoxBackgroundColourId, theme::panel());
+        volume.setColour (juce::Slider::textBoxBackgroundColourId,
+                          theme::background().darker (0.55f));
         volume.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+        volume.setColour (juce::Slider::textBoxHighlightColourId,
+                          theme::accent().withAlpha (0.35f));
         updateVolumeText (t->volume);
         volume.onValueChange = [this]
         {
@@ -7461,27 +7660,104 @@ public:
                 owner.selectMixerAutomationParameter (
                     trackId, roll::AutomationParameterType::Volume);
                 project.notifyMixer();
+                repaint();
             }
         };
         volume.setDoubleClickReturnValue (true, 1.0);
-        volume.onDragStart = [this]
+        volume.onDragStart = [this, volumeTooltip]
         {
+            volume.setTooltip ({});
             project.beginEdit();
             owner.selectMixerAutomationParameter (
                 trackId, roll::AutomationParameterType::Volume);
         };
-        volume.onDragEnd = [this] { project.endEdit(); };
-        pan.onDragStart = [this]
+        volume.onDragEnd = [this, volumeTooltip]
         {
+            project.endEdit();
+            volume.setTooltip (volumeTooltip);
+        };
+        pan.onDragStart = [this, panTooltip]
+        {
+            pan.setTooltip ({});
             project.beginEdit();
             owner.selectMixerAutomationParameter (
                 trackId, roll::AutomationParameterType::Pan);
         };
-        pan.onDragEnd = [this] { project.endEdit(); };
+        pan.onDragEnd = [this, panTooltip]
+        {
+            project.endEdit();
+            pan.setTooltip (panTooltip);
+        };
 
         name.onEditorShow = [this] { project.beginEdit(); };
         name.onEditorHide = [this] { project.endEdit(); };
         refreshSendControls();
+    }
+
+    static void drawIdentityIcon (juce::Graphics& g, juce::Rectangle<float> bounds,
+                                  roll::TrackType type, juce::Colour colour)
+    {
+        g.setColour (colour.withAlpha (0.16f));
+        g.fillRoundedRectangle (bounds, 3.5f);
+        g.setColour (colour.withAlpha (0.45f));
+        g.drawRoundedRectangle (bounds.reduced (0.5f), 3.5f, 1.0f);
+
+        const auto iconArea = bounds.reduced (2.8f);
+        g.setColour (colour.brighter (0.18f));
+        if (type == roll::TrackType::Audio)
+        {
+            juce::Path waveform;
+            waveform.startNewSubPath (iconArea.getX(), iconArea.getCentreY());
+            waveform.lineTo (iconArea.getX() + iconArea.getWidth() * 0.20f,
+                             iconArea.getY() + iconArea.getHeight() * 0.25f);
+            waveform.lineTo (iconArea.getX() + iconArea.getWidth() * 0.40f,
+                             iconArea.getBottom() - iconArea.getHeight() * 0.18f);
+            waveform.lineTo (iconArea.getX() + iconArea.getWidth() * 0.60f,
+                             iconArea.getY() + iconArea.getHeight() * 0.12f);
+            waveform.lineTo (iconArea.getX() + iconArea.getWidth() * 0.80f,
+                             iconArea.getBottom() - iconArea.getHeight() * 0.15f);
+            waveform.lineTo (iconArea.getRight(), iconArea.getCentreY());
+            g.strokePath (waveform, juce::PathStrokeType (1.35f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else if (type == roll::TrackType::Return)
+        {
+            juce::Path arrow;
+            arrow.startNewSubPath (iconArea.getX() + iconArea.getWidth() * 0.12f,
+                                   iconArea.getY() + iconArea.getHeight() * 0.22f);
+            arrow.lineTo (iconArea.getRight() - iconArea.getWidth() * 0.12f,
+                          iconArea.getY() + iconArea.getHeight() * 0.22f);
+            arrow.lineTo (iconArea.getRight() - iconArea.getWidth() * 0.12f,
+                          iconArea.getBottom() - iconArea.getHeight() * 0.22f);
+            arrow.lineTo (iconArea.getX() + iconArea.getWidth() * 0.35f,
+                          iconArea.getBottom() - iconArea.getHeight() * 0.22f);
+            arrow.lineTo (iconArea.getX() + iconArea.getWidth() * 0.56f,
+                          iconArea.getCentreY() + iconArea.getHeight() * 0.08f);
+            g.strokePath (arrow, juce::PathStrokeType (1.35f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else if (type == roll::TrackType::Group)
+        {
+            const float lineHeight = 1.5f;
+            const float x = iconArea.getX() + 0.5f;
+            const float w = iconArea.getWidth() - 1.0f;
+            g.fillRoundedRectangle (x, iconArea.getY() + 1.0f, w * 0.55f, lineHeight, 0.75f);
+            g.fillRoundedRectangle (x, iconArea.getCentreY() - lineHeight * 0.5f, w, lineHeight, 0.75f);
+            g.fillRoundedRectangle (x, iconArea.getBottom() - 2.5f, w, lineHeight, 0.75f);
+        }
+        else
+        {
+            const auto keyboard = iconArea.reduced (0.5f, 1.0f);
+            g.drawRoundedRectangle (keyboard, 1.2f, 1.0f);
+            for (int key = 1; key < 4; ++key)
+                g.drawVerticalLine (juce::roundToInt (
+                    keyboard.getX() + keyboard.getWidth() * static_cast<float> (key) / 4.0f),
+                    keyboard.getY(), keyboard.getBottom());
+            g.fillRect (keyboard.getX() + keyboard.getWidth() * 0.21f,
+                        keyboard.getY(), 1.4f, keyboard.getHeight() * 0.52f);
+            g.fillRect (keyboard.getX() + keyboard.getWidth() * 0.70f,
+                        keyboard.getY(), 1.4f, keyboard.getHeight() * 0.52f);
+        }
     }
 
     int id() const { return trackId; }
@@ -7492,14 +7768,25 @@ public:
 
     void setStereoPeaks (float left, float right)
     {
-        leftPeak = left;
-        rightPeak = right;
-        outputMeter.setLevels (leftPeak, rightPeak, outputLeftRms, outputRightRms);
+        setStereoLevels (left, right, outputLeftRms, outputRightRms);
     }
     void setStereoRms (float left, float right)
     {
-        outputLeftRms = left;
-        outputRightRms = right;
+        setStereoLevels (leftPeak, rightPeak, left, right);
+    }
+    void setStereoLevels (float left, float right, float leftRms, float rightRms)
+    {
+        const bool playing = owner.playbackStateProvider && owner.playbackStateProvider();
+        if (playing && ! playbackWasPlaying)
+        {
+            meter.clearClipIndicators();
+            outputMeter.clearClipIndicators();
+        }
+        playbackWasPlaying = playing;
+        leftPeak = left;
+        rightPeak = right;
+        outputLeftRms = leftRms;
+        outputRightRms = rightRms;
         outputMeter.setLevels (leftPeak, rightPeak, outputLeftRms, outputRightRms);
     }
     void setInputPeaks (ArrangementView::LiveInputValues values)
@@ -7530,6 +7817,9 @@ public:
         refreshSendControls();
         if (const auto* tr = project.track (trackId))
         {
+            const auto trackColour = ArrangementView::colourFor (*tr);
+            volume.setColour (juce::Slider::trackColourId, trackColour);
+            pan.setColour (juce::Slider::trackColourId, trackColour);
             mute.setToggleState (tr->mute, juce::dontSendNotification);
             mute.setButtonText ("M");
             solo.setToggleState (tr->solo, juce::dontSendNotification);
@@ -7554,13 +7844,19 @@ public:
     {
         if (! volume.isMouseButtonDown())
         {
+            const double previousVolume = volume.getValue();
             volume.setValue (values.gain, juce::dontSendNotification);
             updateVolumeText (values.gain);
+            if (std::abs (previousVolume - values.gain) > 0.0001)
+                repaint();
         }
         if (! pan.isMouseButtonDown())
         {
+            const double previousPan = pan.getValue();
             pan.setValue (values.pan, juce::dontSendNotification);
             updatePanText (values.pan);
+            if (std::abs (previousPan - values.pan) > 0.0001)
+                repaint();
         }
         if (! mute.isMouseButtonDown())
         {
@@ -7572,8 +7868,8 @@ public:
     void updatePanText (double value)
     {
         const auto amount = juce::roundToInt (std::abs (value) * 100.0);
-        const auto text = value < -0.005 ? "E " + juce::String (amount) + "%"
-                         : value > 0.005 ? "D " + juce::String (amount) + "%"
+        const auto text = value < -0.005 ? "L " + juce::String (amount)
+                         : value > 0.005 ? "R " + juce::String (amount)
                                          : "C";
         panValue.setText (text, juce::dontSendNotification);
     }
@@ -7612,27 +7908,28 @@ public:
         for (auto& control : sendControls)
             control->syncFromProject();
         refreshSendControlBounds();
-        sendLabel.setVisible (! sendControls.empty());
+        sendLabel.setVisible (false);
         sendViewport.setVisible (! sendControls.empty());
     }
 
     void refreshSendControlBounds()
     {
-        constexpr int controlWidth = 72;
-        const int contentHeight = std::max (1, sendViewport.getHeight());
-        sendContent.setSize (static_cast<int> (sendControls.size()) * controlWidth,
-                             contentHeight);
+        constexpr int rowHeight = 16;
+        const int contentHeight = std::max (sendViewport.getHeight(),
+            static_cast<int> (sendControls.size()) * rowHeight);
+        sendContent.setSize (sendViewport.getWidth(), contentHeight);
         for (std::size_t i = 0; i < sendControls.size(); ++i)
-            sendControls[i]->setBounds (static_cast<int> (i) * controlWidth, 0,
-                                        controlWidth, contentHeight);
+            sendControls[i]->setBounds (0, static_cast<int> (i) * rowHeight,
+                                        sendViewport.getWidth(), rowHeight);
     }
 
     void updateVolumeText (double gain)
     {
         const float db = roll::gainToDecibels (static_cast<float> (gain));
-        volumeDb.setText (db <= -59.5f ? "-inf dB"
-                                       : (db >= 0.05f ? "+" : "") + juce::String (db, 1) + " dB",
-                          juce::dontSendNotification);
+        const auto text = db <= -59.5f ? juce::String ("-inf dB")
+            : std::abs (db) < 0.05f ? juce::String ("0.0 dB")
+            : (db >= 0.05f ? "+" : "") + juce::String (db, 1) + " dB";
+        volumeDb.setText (text, juce::dontSendNotification);
     }
 
     void updateRoutingButton()
@@ -7640,9 +7937,7 @@ public:
         if (auto* tr = project.track (trackId))
         {
             const bool ext = (tr->outputRouting == roll::TrackOutputRouting::ExtOut);
-            routingButton.setButtonText (ext ? "Ext. Out" : "Master");
-            routingButton.setColour (juce::TextButton::buttonColourId, ext ? theme::accent() : theme::panelLight());
-            routingButton.setColour (juce::TextButton::textColourOffId, ext ? theme::text() : theme::textDim());
+            routingText = ext ? "Ext. Out" : "Master";
             routingButton.setTooltip (ext ? theme::ui ("Destination: Ext. Out (Direct - bypasses Master)")
                                           : theme::ui ("Destination: Master (processed by the Master channel)"));
         }
@@ -7654,22 +7949,37 @@ public:
         const auto* track = project.track (trackId);
         const bool isGroup = track != nullptr && track->type == roll::TrackType::Group;
         const bool isReturn = track != nullptr && track->type == roll::TrackType::Return;
+        const bool collapsed = track != nullptr && track->collapsed;
         const bool firstReturn = isReturn && std::none_of (
             project.tracks.begin(),
             project.tracks.begin() + project.trackIndex (trackId),
             [] (const auto& candidate) { return candidate->type == roll::TrackType::Return; });
         const auto trackColour = track != nullptr ? colourFor (*track) : colourFor (trackId);
-        auto headerColour = sel ? theme::panelLight().interpolatedWith (trackColour, 0.08f)
-                                : isGroup ? theme::panelLight().darker (0.12f) : theme::panel();
-        if (isReturn)
-            headerColour = headerColour.interpolatedWith (theme::accent(), 0.035f);
-        g.setColour (headerColour);
-        g.fillRect (getLocalBounds());
-        g.setColour (trackColour);
-        g.fillRect (0, 0, sel ? 4 : 3, getHeight());
+        drawChannelHeaderFrame (g, getLocalBounds(), trackColour, sel, false,
+                                isGroup, isReturn, collapsed);
+
+        if (volumeDb.isVisible())
+            drawRecessedDbPill (g, volumeDb.getBounds());
+        if (panValue.isVisible())
+            drawRecessedDbPill (g, panValue.getBounds());
+        if (! collapsed)
+        {
+            if (meter.isVisible() && outputMeter.isVisible())
+                drawMeterBayWell (g, meter.getBounds().getUnion (outputMeter.getBounds()));
+            else if (outputMeter.isVisible())
+                drawMeterBayWell (g, outputMeter.getBounds());
+        }
+        if (frozenBadge.isVisible())
+        {
+            const auto badge = frozenBadge.getBounds().toFloat();
+            g.setColour (theme::accent().withAlpha (0.14f));
+            g.fillRoundedRectangle (badge, 3.0f);
+            g.setColour (theme::accent().withAlpha (0.45f));
+            g.drawRoundedRectangle (badge.reduced (0.5f), 3.0f, 1.0f);
+        }
         if (firstReturn)
         {
-            g.setColour (theme::accent().withAlpha (0.55f));
+            g.setColour (theme::accent().withAlpha (0.65f));
             g.fillRect (0, 0, getWidth(), 2);
         }
         if (track != nullptr && track->parentGroupId != 0)
@@ -7679,20 +7989,19 @@ public:
                 && project.tracks[static_cast<std::size_t> (index - 1)]->parentGroupId == track->parentGroupId;
             const bool hasNextSibling = index + 1 < static_cast<int> (project.tracks.size())
                 && project.tracks[static_cast<std::size_t> (index + 1)]->parentGroupId == track->parentGroupId;
-            const float connectorX = 42.0f;
+            const float connectorX = 5.5f;
             const float middleY = static_cast<float> (getHeight()) * 0.5f;
             const auto* parent = project.track (track->parentGroupId);
             g.setColour ((parent != nullptr ? colourFor (*parent) : colourFor (track->parentGroupId))
                          .brighter (0.25f));
             if (hasPreviousSibling)
-                g.drawLine (connectorX, 0.0f, connectorX, middleY, 2.0f);
+                g.drawLine (connectorX, 0.0f, connectorX, middleY, 1.5f);
             if (hasNextSibling)
-                g.drawLine (connectorX, middleY, connectorX, static_cast<float> (getHeight()), 2.0f);
-            g.drawLine (connectorX, middleY, connectorX + 6.0f, middleY, 2.0f);
-            g.fillEllipse (connectorX + 4.0f, middleY - 2.0f, 4.0f, 4.0f);
+                g.drawLine (connectorX, middleY, connectorX, static_cast<float> (getHeight()), 1.5f);
+            g.drawLine (connectorX, middleY, connectorX + 3.5f, middleY, 1.5f);
         }
-        g.setColour (theme::ThemeColors::border_subtle);
-        g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
+        if (track != nullptr)
+            drawIdentityIcon (g, typeIconBounds.toFloat(), track->type, trackColour);
 
         if (recordingIndicatorState != ArrangementView::RecordingIndicatorState::None)
         {
@@ -7704,31 +8013,33 @@ public:
                 ? "COUNT-IN"
                 : recordingIndicatorState == ArrangementView::RecordingIndicatorState::Midi
                     ? "REC MIDI" : "REC AUDIO";
-            if (track != nullptr && track->collapsed)
+            if (collapsed)
             {
                 g.setColour (recordingColour);
                 g.fillEllipse (getWidth() - 9.0f, 5.0f, 6.0f, 6.0f);
             }
             else
             {
-                g.setColour (recordingColour.withAlpha (0.16f));
-                g.fillRoundedRectangle (14.0f, 26.0f, 72.0f, 14.0f, 4.0f);
+                g.setColour (recordingColour.withAlpha (0.18f));
+                g.fillRoundedRectangle (10.0f, 29.0f, 78.0f, 15.0f, 3.5f);
+                g.setColour (recordingColour.withAlpha (0.5f));
+                g.drawRoundedRectangle (10.5f, 29.5f, 77.0f, 14.0f, 3.5f, 1.0f);
                 g.setColour (recordingColour);
-                g.fillEllipse (18.0f, 30.0f, 6.0f, 6.0f);
-                g.setFont (theme::fontOptions (9.5f, juce::Font::bold));
-                g.drawText (statusText, 28, 26, 56, 14, juce::Justification::centredLeft, true);
+                g.fillEllipse (15.0f, 33.5f, 6.0f, 6.0f);
+                g.setFont (theme::fontOptions (9.0f, juce::Font::bold));
+                g.drawText (statusText, 24, 29, 60, 15, juce::Justification::centredLeft, true);
             }
         }
-        else if (track == nullptr || ! track->collapsed)
+        else if (! collapsed)
         {
-            g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (12.5f));
-            const juce::String summary = owner.deviceSummary ? owner.deviceSummary (trackId) : juce::String();
-            g.drawText (summary.isEmpty() ? theme::ui ("No instrument") : summary,
-                        14, 26, getWidth()
-                            - (track != nullptr && track->type == roll::TrackType::Audio
-                                ? 58 : 30), 14,
-                        juce::Justification::centredLeft, true);
+            const auto summary = subtitleText();
+            if (showSubtitle (summary))
+            {
+                g.setColour (theme::textDim());
+                g.setFont (Fonts::label (10.5f));
+                g.drawText (summary, subtitleBounds,
+                            juce::Justification::centredLeft, true);
+            }
         }
 
         if (owner.trackReorderSourceId >= 0 && owner.trackReorderDropIndex >= 0)
@@ -7746,6 +8057,55 @@ public:
         }
     }
 
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        const auto* track = project.track (trackId);
+        const bool audio = track != nullptr && track->type == roll::TrackType::Audio;
+        const bool compact = track != nullptr && track->collapsed;
+        if (audio && meter.isVisible() && ! compact)
+        {
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::label (9.0f));
+            g.drawText ("IN", meter.getX() - 2, meter.getBottom() + 3,
+                        meter.getWidth() + 4, 12, juce::Justification::centred, false);
+        }
+
+        if (outputMeter.isVisible() && ! compact)
+        {
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::label (9.0f));
+            g.drawText ("OUT", outputMeter.getX() - 3, outputMeter.getBottom() + 3,
+                        outputMeter.getWidth() + 6, 12, juce::Justification::centred, false);
+        }
+
+        if (routingButton.isVisible())
+        {
+            const auto buttonBounds = routingButton.getBounds().toFloat().reduced (0.5f);
+            g.setColour (routingButton.isMouseOver() ? theme::hover()
+                                                     : theme::ThemeColors::pill_inactive_bg);
+            g.fillRoundedRectangle (buttonBounds, 3.5f);
+            g.setColour (theme::ThemeColors::pill_inactive_border);
+            g.drawRoundedRectangle (buttonBounds, 3.5f, 1.0f);
+
+            auto route = routingButton.getBounds().reduced (6, 0);
+            route.removeFromRight (10);
+            g.setColour (theme::text());
+            g.setFont (Fonts::label (9.5f));
+            g.drawFittedText (routingText, route, juce::Justification::centredLeft, 1);
+
+            const auto arrowArea = routingButton.getBounds().removeFromRight (12);
+            const float cx = static_cast<float> (arrowArea.getCentreX());
+            const float cy = static_cast<float> (arrowArea.getCentreY());
+            juce::Path chevron;
+            chevron.startNewSubPath (cx - 2.5f, cy - 1.0f);
+            chevron.lineTo (cx, cy + 1.5f);
+            chevron.lineTo (cx + 2.5f, cy - 1.0f);
+            g.setColour (theme::textDim());
+            g.strokePath (chevron, juce::PathStrokeType (1.2f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
     void resized() override
     {
         const auto* track = project.track (trackId);
@@ -7754,8 +8114,8 @@ public:
         routingButton.setVisible (! collapsed && track != nullptr
                                   && track->type != roll::TrackType::Return);
         frozenBadge.setVisible (track != nullptr && track->frozen);
-        mute.setVisible (! collapsed);
-        solo.setVisible (! collapsed);
+        mute.setVisible (track != nullptr);
+        solo.setVisible (track != nullptr);
         volume.setVisible (! collapsed);
         volumeDb.setVisible (! collapsed);
         volumeLabel.setVisible (! collapsed);
@@ -7763,74 +8123,92 @@ public:
         pan.setVisible (! collapsed);
         panValue.setVisible (! collapsed);
         const bool showSends = ! collapsed && ! sendControls.empty();
-        sendLabel.setVisible (showSends);
+        sendLabel.setVisible (false);
         sendViewport.setVisible (showSends);
 
         if (collapsed)
         {
-            meter.setVisible (false);
-            meter.setBounds ({});
-            outputMeter.setVisible (false);
-            outputMeter.setBounds ({});
-            auto row = getLocalBounds().reduced (6, 2);
-            row.removeFromLeft (8);
-            row.removeFromRight (14);
-            foldButton.setBounds (row.removeFromLeft (24).withSizeKeepingCentre (24, 24));
-            row.removeFromLeft (4);
-            if (track != nullptr && track->parentGroupId != 0)
-                row.removeFromLeft (12);
-            if (track != nullptr && track->frozen)
-            {
-                frozenBadge.setBounds (row.removeFromRight (52));
-                row.removeFromRight (4);
-            }
-            name.setBounds (row);
+            constexpr int compactMeterWidth = 18;
+            const int rowHeight = std::max (8, getHeight() - 4);
+            const int rowY = 2;
+            const bool hasInputMeter = track != nullptr
+                && track->type == roll::TrackType::Audio;
+            outputMeter.setVisible (track != nullptr);
+            outputMeter.setBounds (getWidth() - 8 - compactMeterWidth, rowY,
+                                   compactMeterWidth, rowHeight);
+            meter.setVisible (hasInputMeter);
+            if (hasInputMeter)
+                meter.setBounds (outputMeter.getX() - 4 - compactMeterWidth, rowY,
+                                 compactMeterWidth, rowHeight);
+            const int meterLeft = hasInputMeter ? meter.getX() : outputMeter.getX();
+            const int buttonsX = meterLeft - 6 - 47;
+            controlsRight = buttonsX - 6;
+            const int controlY = std::max (0, (getHeight() - 18) / 2);
+            foldButton.setBounds (8, std::max (0, (getHeight() - 20) / 2), 20, 20);
+            typeIconBounds = { 31, std::max (0, (getHeight() - 14) / 2), 14, 14 };
+            mute.setBounds (buttonsX, controlY, 22, 18);
+            solo.setBounds (buttonsX + 25, controlY, 22, 18);
+            frozenBadge.setVisible (false);
+            name.setBounds (48, std::max (0, (getHeight() - 20) / 2),
+                            std::max (0, buttonsX - 53), 20);
+            subtitleBounds = {};
             return;
         }
 
-        auto a = getLocalBounds().reduced (6, 4);
         const bool hasInputMeter = track != nullptr && track->type == roll::TrackType::Audio;
-        meter.setVisible (hasInputMeter && getHeight() >= 64);
-        meter.setBounds (getWidth() - 19, 25, 14,
-                         std::max (1, getHeight() - 50));
-        outputMeter.setVisible (getHeight() >= 40);
-        outputMeter.setBounds (12, getHeight() - 13, std::max (1, getWidth() - 22), 9);
-        a.removeFromLeft (8);
-        a.removeFromRight (14);
-        a.removeFromBottom (10);
-        auto topRow = a.removeFromTop (20);
-        foldButton.setBounds (topRow.removeFromLeft (24).withSizeKeepingCentre (24, 24));
-        topRow.removeFromLeft (4);
-        routingButton.setBounds (topRow.removeFromRight (58));
-        topRow.removeFromRight (4);
-        if (track != nullptr && track->frozen)
+        constexpr int meterWidth = 18;
+        const int meterTop = 6;
+        const int meterHeight = std::max (8, getHeight() - 24);
+        outputMeter.setVisible (track != nullptr);
+        outputMeter.setBounds (getWidth() - 8 - meterWidth, meterTop, meterWidth, meterHeight);
+        meter.setVisible (hasInputMeter);
+        if (hasInputMeter)
+            meter.setBounds (outputMeter.getX() - 4 - meterWidth, meterTop,
+                             meterWidth, meterHeight);
+        controlsRight = (hasInputMeter ? meter.getX() : outputMeter.getX()) - 8;
+
+        foldButton.setBounds (8, 3, 20, 20);
+        typeIconBounds = { 31, 5, 16, 16 };
+        const int muteX = controlsRight - 47;
+        mute.setBounds (muteX, 4, 22, 19);
+        solo.setBounds (muteX + 25, 4, 22, 19);
+        const int titleRight = muteX - 5;
+        name.setBounds (50, 3, std::max (0, titleRight - 50), 20);
+
+        constexpr int routeWidth = 66;
+        const int routeX = controlsRight - routeWidth;
+        routingButton.setBounds (routeX, 28, routeWidth, 18);
+        const auto summary = subtitleText();
+        const bool hasSubtitle = showSubtitle (summary);
+        const bool isFrozen = track != nullptr && track->frozen;
+        const int subtitleX = isFrozen ? 62 : 10;
+        frozenBadge.setVisible (isFrozen);
+        if (isFrozen)
+            frozenBadge.setBounds (10, 29, 48, 16);
+        if (hasSubtitle)
         {
-            frozenBadge.setBounds (topRow.removeFromRight (52));
-            topRow.removeFromRight (4);
+            subtitleBounds = { subtitleX, 28, std::max (0, (routingButton.isVisible()
+                ? routeX : controlsRight) - subtitleX - 6), 18 };
+            routingButton.setBounds (routeX, 28, routeWidth, 18);
         }
-        if (track != nullptr && track->parentGroupId != 0)
-            topRow.removeFromLeft (12);
-        name.setBounds (topRow);
-        a.removeFromTop (16);
-        auto row = a.removeFromTop (22);
-        mute.setBounds (row.removeFromLeft (24));
-        row.removeFromLeft (4);
-        solo.setBounds (row.removeFromLeft (24));
-        row.removeFromLeft (4);
-        volumeLabel.setBounds (row.removeFromLeft (24));
-        row.removeFromLeft (3);
-        volume.setBounds (row.removeFromLeft (24));
-        row.removeFromRight (4);
-        volumeDb.setBounds (row.removeFromRight (48));
-        auto panRow = a.removeFromTop (18);
-        panLabel.setBounds (panRow.removeFromLeft (30));
-        panRow.removeFromLeft (4);
-        pan.setBounds (panRow.removeFromLeft (26));
-        panRow.removeFromLeft (4);
-        panValue.setBounds (panRow.removeFromLeft (44));
-        auto sendRow = a.removeFromTop (24);
-        sendLabel.setBounds (sendRow.removeFromLeft (36));
-        sendViewport.setBounds (sendRow);
+        else
+        {
+            subtitleBounds = {};
+            if (routingButton.isVisible())
+                routingButton.setBounds (isFrozen ? 62 : 10, 28,
+                                         std::max (0, controlsRight - (isFrozen ? 62 : 10)), 18);
+        }
+
+        volumeLabel.setBounds (10, 49, 26, 16);
+        const int sliderWidth = std::max (0, controlsRight - 38 - 4 - 50);
+        volume.setBounds (38, 49, sliderWidth, 16);
+        volumeDb.setBounds (42 + sliderWidth, 49, 50, 16);
+        panLabel.setBounds (10, 67, 26, 16);
+        pan.setBounds (38, 67, sliderWidth, 16);
+        panValue.setBounds (42 + sliderWidth, 67, 50, 16);
+        sendLabel.setBounds ({});
+        sendViewport.setBounds (10, 85, std::max (0, controlsRight - 10), 16);
+        frozenBadge.setVisible (isFrozen && ! collapsed);
         refreshSendControlBounds();
     }
 
@@ -8012,6 +8390,26 @@ public:
     }
 
 private:
+    juce::String subtitleText() const
+    {
+        const auto* track = project.track (trackId);
+        const auto device = owner.deviceSummary ? owner.deviceSummary (trackId) : juce::String();
+        if (track == nullptr)
+            return theme::ui ("No instrument");
+        if (track->type == roll::TrackType::Audio)
+            return device.isEmpty() ? theme::ui ("Audio Channel") : device;
+        if (track->type == roll::TrackType::Return)
+            return theme::ui ("Return Channel");
+        if (track->type == roll::TrackType::Group)
+            return theme::ui ("Group");
+        return device.isEmpty() ? theme::ui ("No instrument") : device;
+    }
+
+    static bool showSubtitle (const juce::String& text)
+    {
+        return text != theme::ui ("Audio Channel") && text != theme::ui ("Group");
+    }
+
     void updateFoldButton()
     {
         const auto* track = project.track (trackId);
@@ -8022,7 +8420,7 @@ private:
 
     void updateLevelMeter()
     {
-        meter.setInputLabelVisible (true);
+        meter.setInputLabelVisible (false);
         meter.setLevels (inputMeterActive ? inputLeftPeak : 0.0f,
                          inputMeterActive ? inputRightPeak : 0.0f);
     }
@@ -8041,8 +8439,7 @@ private:
     int trackId;
     bool reorderPending = false, reorderDragging = false;
     StereoLevelMeter meter { StereoLevelMeter::Density::Compact };
-    StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact, false,
-                                   StereoLevelMeter::Orientation::Horizontal };
+    StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact };
     juce::Label name, frozenBadge, volumeDb, volumeLabel, panLabel, panValue, sendLabel;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse track" };
     MidiLearnButton mute { "M" }, solo { "S" };
@@ -8051,10 +8448,15 @@ private:
     juce::Component sendContent;
     std::vector<std::unique_ptr<ArrangementSendControl>> sendControls;
     MixerKnobSlider volume, pan;
+    juce::Rectangle<int> typeIconBounds;
+    juce::Rectangle<int> subtitleBounds;
+    int controlsRight = 0;
+    juce::String routingText;
     float leftPeak = 0.0f, rightPeak = 0.0f;
     float outputLeftRms = 0.0f, outputRightRms = 0.0f;
     float inputLeftPeak = 0.0f, inputRightPeak = 0.0f;
     bool inputMeterActive = false;
+    bool playbackWasPlaying = false;
     ArrangementView::RecordingIndicatorState recordingIndicatorState
         = ArrangementView::RecordingIndicatorState::None;
 };
@@ -8067,6 +8469,8 @@ public:
     MasterHeader (ProjectModel& p, ArrangementView& o) : project (p), owner (o)
     {
         addAndMakeVisible (meter);
+        meter.setChannelLabel (0, {});
+        meter.setChannelLabel (1, {});
         addAndMakeVisible (name);
         addAndMakeVisible (foldButton);
         addAndMakeVisible (volume);
@@ -8099,10 +8503,11 @@ public:
         };
         refreshMidiMappingInfo();
 
-        name.setText ("Master", juce::dontSendNotification);
+        name.setText ("MASTER", juce::dontSendNotification);
         name.setTooltip (theme::ui ("Click to select; right-click to choose a color; drag an effect here to add it to Master."));
         name.setInterceptsMouseClicks (false, false);
-        name.setFont (theme::fontOptions (14.5f, juce::Font::bold));
+        name.setFont (Fonts::strong (13.5f));
+        name.setMinimumHorizontalScale (0.75f);
         name.setColour (juce::Label::textColourId, theme::text());
         foldButton.setMouseClickGrabsKeyboardFocus (false);
         foldButton.onClick = [this]
@@ -8120,63 +8525,125 @@ public:
         updateFoldButton();
 
         volume.bipolar = false;
-        volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        volume.setSliderStyle (juce::Slider::LinearHorizontal);
+        volume.setComponentID ("header-fader-volume");
         volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         volume.setRange (-60.0, 6.0, 0.1);
         volume.rotaryFullScaleValue = 0.0;
         volume.textFromValueFunction = [] (double db)
         {
             if (db <= -59.5) return juce::String ("-inf dB");
+            if (std::abs (db) < 0.05) return juce::String ("0.0 dB");
             return (db >= 0.05 ? juce::String ("+") : juce::String())
                    + juce::String (db, 1) + " dB";
         };
         volume.setValue (0.0, juce::dontSendNotification);
         volume.setDoubleClickReturnValue (true, 0.0);
-        volume.setTooltip (theme::ui ("Master volume (-inf to +6.0 dB); double-click to reset to 0 dB; click to enable the mouse wheel."));
+        const juce::String volumeTooltip ("Volume - double-click to reset");
+        volume.setTooltip (volumeTooltip);
+        volume.setScrollWheelEnabled (true);
         volume.setMouseClickGrabsKeyboardFocus (false);
         volume.setPopupDisplayEnabled (true, true, nullptr);
+        const auto initialMasterColour = project.masterTrack != nullptr && project.masterTrack->colour != 0
+            ? ArrangementView::colourFor (*project.masterTrack) : theme::accent();
         volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
-        volume.setColour (juce::Slider::textBoxBackgroundColourId, theme::panel());
+        volume.setColour (juce::Slider::textBoxBackgroundColourId,
+                          theme::background().darker (0.55f));
         volume.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
-        masterVolumeDbLabel.setFont (Fonts::mono (12.5f));
+        volume.setColour (juce::Slider::textBoxHighlightColourId,
+                          theme::accent().withAlpha (0.35f));
+        volume.setColour (juce::Slider::trackColourId, initialMasterColour);
+        volume.setColour (juce::Slider::thumbColourId, theme::accent());
+        masterVolumeDbLabel.setFont (Fonts::mono (10.5f));
         masterVolumeDbLabel.setColour (juce::Label::textColourId, theme::text());
+        masterVolumeDbLabel.setColour (juce::Label::backgroundColourId,
+                                       theme::ThemeColors::transparent);
+        masterVolumeDbLabel.setColour (juce::Label::outlineColourId,
+                                       theme::ThemeColors::transparent);
+        masterVolumeDbLabel.setColour (juce::TextEditor::backgroundColourId,
+                                       theme::background().darker (0.55f));
+        masterVolumeDbLabel.setColour (juce::TextEditor::textColourId, theme::text());
+        masterVolumeDbLabel.setColour (juce::TextEditor::outlineColourId, theme::border());
+        masterVolumeDbLabel.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        masterVolumeDbLabel.setColour (juce::TextEditor::highlightColourId,
+                                       theme::accent().withAlpha (0.35f));
+        masterVolumeDbLabel.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+        masterVolumeDbLabel.setColour (juce::CaretComponent::caretColourId, theme::text());
         masterVolumeDbLabel.setJustificationType (juce::Justification::centredRight);
         updateMasterVolumeDbText (0.0f);
-        volume.onDragStart = [this]
+        volume.onDragStart = [this, volumeTooltip]
         {
+            volume.setTooltip ({});
             project.beginEdit();
             owner.selectMixerAutomationParameter (
                 0, roll::AutomationParameterType::Volume);
         };
-        volume.onDragEnd = [this] { project.endEdit(); };
+        volume.onDragEnd = [this, volumeTooltip]
+        {
+            project.endEdit();
+            volume.setTooltip (volumeTooltip);
+        };
 
-        panLabel.setText ("Pan", juce::dontSendNotification);
-        panLabel.setFont (theme::fontOptions (11.5f));
+        panLabel.setText ("PAN", juce::dontSendNotification);
+        panLabel.setFont (Fonts::label (10.0f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (Fonts::mono (11.5f));
-        panValue.setColour (juce::Label::textColourId, theme::textDim());
+        panValue.setFont (Fonts::mono (10.5f));
+        panValue.setColour (juce::Label::textColourId, theme::text());
+        panValue.setColour (juce::Label::backgroundColourId,
+                            theme::ThemeColors::transparent);
+        panValue.setColour (juce::Label::outlineColourId,
+                            theme::ThemeColors::transparent);
+        panValue.setColour (juce::TextEditor::backgroundColourId,
+                            theme::background().darker (0.55f));
+        panValue.setColour (juce::TextEditor::textColourId, theme::text());
+        panValue.setColour (juce::TextEditor::outlineColourId, theme::border());
+        panValue.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        panValue.setColour (juce::TextEditor::highlightColourId,
+                            theme::accent().withAlpha (0.35f));
+        panValue.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
+        panValue.setColour (juce::CaretComponent::caretColourId, theme::text());
         panValue.setJustificationType (juce::Justification::centredRight);
-        pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        pan.setSliderStyle (juce::Slider::LinearHorizontal);
+        pan.setComponentID ("header-fader-pan");
         pan.centreValue = 0.0;
         pan.bipolar = true;
         pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         pan.setRange (-1.0, 1.0, 0.01);
         pan.setValue (project.masterTrack != nullptr ? project.masterTrack->pan : 0.0,
                       juce::dontSendNotification);
-        pan.setColour (juce::Slider::rotarySliderFillColourId, theme::accent());
-        pan.setColour (juce::Slider::rotarySliderOutlineColourId, theme::border().brighter (0.35f));
-        pan.setColour (juce::Slider::thumbColourId, theme::text());
+        pan.setColour (juce::Slider::trackColourId, initialMasterColour);
+        pan.setColour (juce::Slider::thumbColourId, theme::accent());
         pan.setMouseClickGrabsKeyboardFocus (false);
-        pan.setTooltip (theme::ui ("Master pan: left (-100%) / right (+100%); double-click to center; click to enable the mouse wheel."));
+        const juce::String panTooltip ("Pan - double-click to center");
+        pan.setTooltip (panTooltip);
+        pan.textFromValueFunction = [] (double value)
+        {
+            if (std::abs (value) < 0.005)
+                return juce::String ("C");
+            return juce::String (value < 0.0 ? "L " : "R ")
+                + juce::String (juce::roundToInt (std::abs (value) * 100.0));
+        };
+        pan.setColour (juce::Slider::textBoxTextColourId, theme::text());
+        pan.setColour (juce::Slider::textBoxBackgroundColourId,
+                       theme::background().darker (0.55f));
+        pan.setColour (juce::Slider::textBoxOutlineColourId, theme::border());
+        pan.setColour (juce::Slider::textBoxHighlightColourId,
+                       theme::accent().withAlpha (0.35f));
+        pan.setScrollWheelEnabled (true);
         pan.setPopupDisplayEnabled (true, true, nullptr);
         updatePanText (pan.getValue());
-        pan.onDragStart = [this]
+        pan.onDragStart = [this, panTooltip]
         {
+            pan.setTooltip ({});
             project.beginEdit();
             owner.selectMixerAutomationParameter (
                 0, roll::AutomationParameterType::Pan);
         };
-        pan.onDragEnd = [this] { project.endEdit(); };
+        pan.onDragEnd = [this, panTooltip]
+        {
+            project.endEdit();
+            pan.setTooltip (panTooltip);
+        };
         pan.onValueChange = [this]
         {
             if (project.masterTrack != nullptr)
@@ -8186,6 +8653,7 @@ public:
                 owner.selectMixerAutomationParameter (
                     0, roll::AutomationParameterType::Pan);
                 project.notifyMixer();
+                repaint();
             }
         };
         pan.onDoubleClick = [this]
@@ -8197,8 +8665,8 @@ public:
             project.endEdit();
         };
 
-        peakDbLabel.setFont (Fonts::mono (10.5f));
-        peakDbLabel.setColour (juce::Label::textColourId, theme::textDim());
+        peakDbLabel.setFont (Fonts::mono (11.0f));
+        peakDbLabel.setColour (juce::Label::textColourId, theme::ThemeColors::transparent);
         peakDbLabel.setJustificationType (juce::Justification::centredRight);
         peakDbLabel.setTooltip (theme::ui ("Master peak; click the meter to reset it."));
         peakDbLabel.setInterceptsMouseClicks (false, false);
@@ -8221,6 +8689,7 @@ public:
                     0, roll::AutomationParameterType::Volume);
                 project.notifyMixer();
             }
+            repaint();
         };
     }
 
@@ -8264,6 +8733,7 @@ public:
 
     void setPeak (float p)
     {
+        clearClipOnPlaybackStart();
         leftPeak = rightPeak = p;
         meter.setLevels (p, p, leftRms, rightRms);
         updatePeakDbText (p);
@@ -8271,22 +8741,31 @@ public:
 
     void setStereoPeaks (float left, float right)
     {
-        leftPeak = left;
-        rightPeak = right;
-        meter.setLevels (left, right, leftRms, rightRms);
-        updatePeakDbText (std::max (left, right));
+        setStereoLevels (left, right, leftRms, rightRms);
     }
     void setStereoRms (float left, float right)
     {
-        leftRms = left;
-        rightRms = right;
+        setStereoLevels (leftPeak, rightPeak, left, right);
+    }
+    void setStereoLevels (float left, float right, float leftRmsIn, float rightRmsIn)
+    {
+        clearClipOnPlaybackStart();
+        leftPeak = left;
+        rightPeak = right;
+        leftRms = leftRmsIn;
+        rightRms = rightRmsIn;
         meter.setLevels (leftPeak, rightPeak, leftRms, rightRms);
+        updatePeakDbText (std::max (left, right));
     }
 
     void refreshText()
     {
         updateFoldButton();
         refreshMidiMappingInfo();
+        const auto masterColour = project.masterTrack != nullptr && project.masterTrack->colour != 0
+            ? ArrangementView::colourFor (*project.masterTrack) : theme::accent();
+        volume.setColour (juce::Slider::trackColourId, masterColour);
+        pan.setColour (juce::Slider::trackColourId, masterColour);
         if (project.masterTrack != nullptr)
         {
             const float db = roll::gainToDecibels (static_cast<float> (project.masterTrack->volume));
@@ -8302,23 +8781,29 @@ public:
     {
         if (! volume.isMouseButtonDown())
         {
+            const double previousVolume = volume.getValue();
             const float db = roll::gainToDecibels (values.gain);
             volume.setValue (db, juce::dontSendNotification);
             updateMasterVolumeDbText (db);
+            if (std::abs (previousVolume - db) > 0.0001)
+                repaint();
         }
         if (! pan.isMouseButtonDown())
         {
+            const double previousPan = pan.getValue();
             pan.setValue (values.pan, juce::dontSendNotification);
             updatePanText (values.pan);
+            if (std::abs (previousPan - values.pan) > 0.0001)
+                repaint();
         }
     }
 
     void updatePanText (double value)
     {
         const auto amount = juce::roundToInt (std::abs (value) * 100.0);
-        const auto text = value < -0.005 ? juce::String ("L ") + juce::String (amount) + "%"
-                         : value > 0.005 ? juce::String ("R ") + juce::String (amount) + "%"
-                                         : juce::String();
+        const auto text = value < -0.005 ? juce::String ("L ") + juce::String (amount)
+                         : value > 0.005 ? juce::String ("R ") + juce::String (amount)
+                                         : juce::String ("C");
         panValue.setText (text, juce::dontSendNotification);
     }
 
@@ -8342,13 +8827,14 @@ public:
         }
 
         const auto text = peakDisplayDb <= -60.0f
-            ? juce::String ("Peak -inf dB")
-            : juce::String ("Peak ") + (peakDisplayDb >= 0.05f ? "+" : "")
-                + juce::String (peakDisplayDb, 1) + " dB";
+            ? juce::String ("-inf dB")
+            : std::abs (peakDisplayDb) < 0.05f
+                ? juce::String ("0.0 dB")
+                : (peakDisplayDb >= 0.05f ? "+" : "")
+                    + juce::String (peakDisplayDb, 1) + " dB";
         if (peakDbLabel.getText() != text)
             peakDbLabel.setText (text, juce::dontSendNotification);
-        peakDbLabel.setColour (juce::Label::textColourId,
-                               peakDisplayDb >= 0.0f ? juce::Colour (0xffef4444) : theme::textDim());
+        peakDbLabel.setColour (juce::Label::textColourId, theme::ThemeColors::transparent);
     }
 
     void resetPeakReadout()
@@ -8363,7 +8849,10 @@ public:
     {
         const juce::String text = db <= -59.5f
             ? juce::String ("-inf dB")
-            : (db >= 0.05f ? juce::String ("+") : juce::String()) + juce::String (db, 1) + " dB";
+            : std::abs (db) < 0.05f
+                ? juce::String ("0.0 dB")
+                : (db >= 0.05f ? juce::String ("+") : juce::String())
+                    + juce::String (db, 1) + " dB";
         if (masterVolumeDbLabel.getText() != text)
             masterVolumeDbLabel.setText (text, juce::dontSendNotification);
     }
@@ -8371,38 +8860,64 @@ public:
     void paint (juce::Graphics& g) override
     {
         const bool sel = project.isTrackSelected (0);
+        const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
         const auto masterColour = project.masterTrack != nullptr && project.masterTrack->colour != 0
             ? ArrangementView::colourFor (*project.masterTrack) : theme::accent();
-        g.setColour (sel ? theme::panelLight().interpolatedWith (masterColour, 0.08f)
-                         : theme::panel());
-        g.fillRect (getLocalBounds());
-        g.setColour (theme::ThemeColors::border_subtle);
-        g.drawHorizontalLine (getHeight() - 1, 0.0f, static_cast<float> (getWidth()));
-        g.setColour (masterColour.withAlpha (sel ? 1.0f : 0.88f));
-        g.fillRect (0, 0, sel ? 4 : 3, getHeight());
-        g.setColour (masterColour.withAlpha (0.24f));
-        g.drawHorizontalLine (0, 3.0f, static_cast<float> (getWidth()));
+        drawChannelHeaderFrame (g, getLocalBounds(), masterColour, sel, true,
+                                false, false, collapsed);
 
-        const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
+        if (masterVolumeDbLabel.isVisible())
+            drawRecessedDbPill (g, masterVolumeDbLabel.getBounds());
+        if (panValue.isVisible())
+            drawRecessedDbPill (g, panValue.getBounds());
+        if (peakDbLabel.isVisible())
+            drawRecessedDbPill (g, peakDbLabel.getBounds());
+        if (! collapsed && meter.isVisible())
+            drawMeterBayWell (g, meter.getBounds());
+        drawMasterBusIcon (g, typeIconBounds.toFloat(), masterColour);
+
         if (! collapsed)
         {
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (10.5f));
+            g.setFont (Fonts::label (10.5f));
             const juce::String summary = owner.deviceSummary ? owner.deviceSummary (0) : juce::String();
-            g.drawText (summary.isEmpty() ? theme::ui ("No effects") : summary,
-                        34, 25, std::max (0, getWidth() - 124), 14,
+            g.drawText (summary.isEmpty() ? theme::ui ("Master Bus") : summary,
+                        10, 28, std::max (0, meter.getX() - 18), 18,
                         juce::Justification::centredLeft, true);
             g.setColour (theme::textDim());
-            g.setFont (theme::fontOptions (10.5f));
-            g.drawText ("Vol", volumeLabelBounds, juce::Justification::centred, true);
+            g.setFont (Fonts::label (10.0f));
+            g.drawText ("VOL", volumeLabelBounds, juce::Justification::centredLeft, true);
         }
-
-        if (getHeight() < 40)
-            return;
     }
 
     void paintOverChildren (juce::Graphics& g) override
     {
+        const bool compact = project.masterTrack != nullptr && project.masterTrack->collapsed;
+        if (meter.isVisible() && ! compact)
+        {
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::label (9.0f));
+            g.drawText ("OUT", meter.getX() - 3, meter.getBottom() + 3,
+                        meter.getWidth() + 6, 12, juce::Justification::centred, false);
+        }
+
+        if (peakDbLabel.isVisible())
+        {
+            const auto pill = peakDbLabel.getBounds();
+            const auto dotBounds = juce::Rectangle<float> (
+                static_cast<float> (pill.getX() + 5),
+                static_cast<float> (pill.getCentreY()) - 2.5f, 5.0f, 5.0f);
+            g.setColour (peakDisplayDb >= 0.0f ? theme::recording()
+                                               : theme::textDim().withAlpha (0.75f));
+            g.fillEllipse (dotBounds);
+
+            auto textArea = pill.withTrimmedLeft (12).withTrimmedRight (5);
+            g.setColour (peakDisplayDb >= 0.0f ? theme::recording() : theme::textDim());
+            g.setFont (Fonts::mono (10.0f));
+            g.drawFittedText (peakDbLabel.getText(), textArea,
+                              juce::Justification::centredRight, 1);
+        }
+
         if (! pluginDragOver)
             return;
 
@@ -8418,37 +8933,58 @@ public:
     void resized() override
     {
         const bool collapsed = project.masterTrack != nullptr && project.masterTrack->collapsed;
-        meter.setVisible (! collapsed && getHeight() >= ArrangementView::masterArrangementHeight);
-        meter.setBounds (12, getHeight() - 10, std::max (1, getWidth() - 22), 7);
-        foldButton.setBounds (6, 2, 24, 24);
-        name.setBounds (34, 3, 86, 20);
+        constexpr int meterWidth = 22;
+        const int meterTop = collapsed ? 2 : 6;
+        const int meterHeight = std::max (8, getHeight() - (collapsed ? 4 : 24));
+        meter.setVisible (true);
+        meter.setBounds (getWidth() - 8 - meterWidth, meterTop, meterWidth, meterHeight);
+        const int controlsRight = meter.getX() - 8;
+
+        constexpr int masterNameX = 50;
+        constexpr int labelGap = 6;
+        constexpr int maximumPeakWidth = 64;
+        const int availablePeakWidth = std::max (0, controlsRight - masterNameX - 60 - labelGap);
+        const int peakWidth = availablePeakWidth >= 32
+            ? std::min (maximumPeakWidth, availablePeakWidth) : 0;
+        const int peakX = controlsRight - peakWidth;
+        peakDbLabel.setVisible (peakWidth > 0);
+
         if (collapsed)
         {
-            foldButton.setBounds (6, 0, 24, 24);
-            name.setBounds (34, 2, std::max (0, getWidth() - 58), 20);
-            const int peakLabelX = std::max (0, getWidth() - 138);
-            peakDbLabel.setBounds (peakLabelX, 2,
-                                   std::max (0, std::min (108, getWidth() - peakLabelX)), 20);
+            const int rowY = std::max (0, (getHeight() - 20) / 2);
+            foldButton.setBounds (8, rowY, 20, 20);
+            typeIconBounds = { 31, std::max (0, (getHeight() - 14) / 2), 14, 14 };
+            peakDbLabel.setBounds (peakX, std::max (0, (getHeight() - 18) / 2), peakWidth, 18);
+            name.setBounds (masterNameX, rowY,
+                            std::max (40, (peakWidth > 0 ? peakX : controlsRight) - masterNameX - labelGap), 20);
             masterVolumeDbLabel.setBounds ({});
             volumeLabelBounds = {};
             volume.setBounds ({});
+            volume.setVisible (false);
+            masterVolumeDbLabel.setVisible (false);
             panLabel.setVisible (false);
             pan.setVisible (false);
             panValue.setVisible (false);
             return;
         }
 
+        foldButton.setBounds (8, 3, 20, 20);
+        typeIconBounds = { 31, 5, 16, 16 };
+        peakDbLabel.setBounds (peakX, 4, peakWidth, 18);
+        name.setBounds (masterNameX, 3,
+                        std::max (40, (peakWidth > 0 ? peakX : controlsRight) - masterNameX - labelGap), 20);
+        volume.setVisible (true);
+        masterVolumeDbLabel.setVisible (true);
         panLabel.setVisible (true);
         pan.setVisible (true);
         panValue.setVisible (true);
-        volumeLabelBounds = { 8, 53, 21, 17 };
-        volume.setBounds (29, 46, 28, 28);
-        masterVolumeDbLabel.setBounds (59, 53, 42, 17);
-        panLabel.setBounds (103, 53, 24, 17);
-        pan.setBounds (128, 46, 28, 28);
-        panValue.setBounds (158, 53, std::max (0, getWidth() - 166), 17);
-        peakDbLabel.setBounds (std::max (118, getWidth() - 86), 25,
-                               std::min (78, std::max (0, getWidth() - 126)), 14);
+        volumeLabelBounds = { 10, 49, 26, 16 };
+        const int sliderWidth = std::max (0, controlsRight - 38 - 4 - 50);
+        volume.setBounds (38, 49, sliderWidth, 16);
+        masterVolumeDbLabel.setBounds (42 + sliderWidth, 49, 50, 16);
+        panLabel.setBounds (10, 67, 26, 16);
+        pan.setBounds (38, 67, sliderWidth, 16);
+        panValue.setBounds (42 + sliderWidth, 67, 50, 16);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -8475,6 +9011,14 @@ public:
     }
 
 private:
+    void clearClipOnPlaybackStart()
+    {
+        const bool playing = owner.playbackStateProvider && owner.playbackStateProvider();
+        if (playing && ! playbackWasPlaying)
+            meter.clearClipIndicators();
+        playbackWasPlaying = playing;
+    }
+
     void showTrackMenu()
     {
         juce::PopupMenu menu;
@@ -8523,17 +9067,17 @@ private:
 
     ProjectModel& project;
     ArrangementView& owner;
-    StereoLevelMeter meter { StereoLevelMeter::Density::Compact, false,
-                             StereoLevelMeter::Orientation::Horizontal };
+    StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
     juce::Label name, peakDbLabel, masterVolumeDbLabel, panLabel, panValue;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Master" };
     MixerKnobSlider volume;
     MixerKnobSlider pan;
     juce::Rectangle<int> volumeLabelBounds;
+    juce::Rectangle<int> typeIconBounds;
     float peakDisplayDb = -60.0f;
     double peakHoldUntilMs = 0.0, lastPeakUpdateMs = 0.0;
     float leftPeak = 0.0f, rightPeak = 0.0f, leftRms = 0.0f, rightRms = 0.0f;
-    bool pluginDragOver = false;
+    bool pluginDragOver = false, playbackWasPlaying = false;
 };
 
 class ArrangementView::Overview final : public juce::Component, public juce::SettableTooltipClient
@@ -8738,7 +9282,6 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     addAndMakeVisible (addTrackButton);
     addAndMakeVisible (addAudioTrackButton);
     addAndMakeVisible (addReturnTrackButton);
-    addAndMakeVisible (gridBox);
     addAndMakeVisible (locatorPreviousButton);
     addAndMakeVisible (locatorSetButton);
     addAndMakeVisible (locatorNextButton);
@@ -8760,7 +9303,6 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     headerToggleButton.setColour (juce::TextButton::textColourOffId, theme::text());
     headerToggleButton.setTooltip ("Hide track headers");
     headerToggleButton.setIcon (icons::IconId::ChevronRight);
-    gridBox.setMouseClickGrabsKeyboardFocus (false);
     locatorPreviousButton.setMouseClickGrabsKeyboardFocus (false);
     locatorSetButton.setMouseClickGrabsKeyboardFocus (false);
     locatorNextButton.setMouseClickGrabsKeyboardFocus (false);
@@ -8780,7 +9322,7 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     locatorSetButton.setTooltip ("Add a locator at the playhead (Ctrl+Shift+M)");
     locatorNextButton.setTooltip ("Go to Next Locator");
     locatorDeleteButton.setTooltip ("Remove the selected locator");
-    locatorOverflowButton.setTooltip ("Locators e automacao");
+    locatorOverflowButton.setTooltip ("Locator and automation actions");
     automationModeButton.setTooltip ("Toggle Automation Mode (A)");
     automationTargetButton.setTooltip ("Select a parameter to view and edit");
     locatorPreviousButton.onClick = [this] { navigateLocator (false); };
@@ -8803,35 +9345,12 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     addTrackButton.onClick = [this] { project.addTrack(); };
     addAudioTrackButton.onClick = [this] { project.addTrack (roll::TrackType::Audio); };
     addReturnTrackButton.onClick = [this] { project.addTrack (roll::TrackType::Return); };
-    static constexpr double gridValues[] { 1.0, 0.5, 0.25, 0.125, 0.0625,
-                                           2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0,
-                                           1.0 / 12.0, 4.0 };
-    static constexpr const char* gridLabels[] { "1/4", "1/8", "1/16", "1/32", "1/64",
-                                                "1/4T", "1/8T", "1/16T", "1/32T", "1 bar" };
-    for (int i = 0; i < 10; ++i)
-        gridBox.addItem (gridLabels[i], i + 1);
-    gridBox.addItem ("No Grid", 11);
-    gridBox.addItem ("Adaptive", 12);
-    gridBox.setSelectedId (3, juce::dontSendNotification);
-    gridBox.setTooltip ("Ctrl+1 Narrow (finer grid), Ctrl+2 Widen (coarser grid), "
-                        "Ctrl+4 toggles snap and Ctrl+5 toggles the adaptive grid");
-    gridBox.onChange = [this]
-    {
-        const int id = gridBox.getSelectedId();
-        if (id >= 1 && id <= 10)
-            setGridBeat (gridValues[id - 1]);
-        else if (id == 11)
-            setGridBeat (0.0);
-        else if (id == 12)
-            setAdaptiveGrid (true);
-    };
-
     project.addChangeListener (this);
     setAdaptiveGrid (true);
     refresh();
     updateLocatorControls();
     updateAutomationTargetButton();
-    startTimerHz (30);
+    startTimerHz (60);
 }
 
 ArrangementView::~ArrangementView()
@@ -8934,7 +9453,6 @@ double ArrangementView::snapBeat (double beat) const
 void ArrangementView::toggleTripletGrid()
 {
     tripletGridEnabled = ! tripletGridEnabled;
-    updateGridSelection();
     if (onGridChanged)
         onGridChanged();
 }
@@ -9038,7 +9556,6 @@ void ArrangementView::setAdaptiveGrid (bool enabled)
         return;
     }
 
-    updateGridSelection();
     lanes->repaint();
 }
 
@@ -9525,33 +10042,12 @@ void ArrangementView::updateAdaptiveGrid()
     const double previousGrid = gridBeat;
     gridBeat = roll::adaptiveGridBeat (pixelsPerBeat);
     lastGridBeat = gridBeat;
-    updateGridSelection();
     if (std::abs (previousGrid - gridBeat) > 1.0e-9)
     {
         lanes->repaint();
         if (onGridChanged)
             onGridChanged();
     }
-}
-
-void ArrangementView::updateGridSelection()
-{
-    if (adaptiveGridEnabled)
-    {
-        gridBox.setSelectedId (12, juce::dontSendNotification);
-        return;
-    }
-
-    static constexpr double values[] { 1.0, 0.5, 0.25, 0.125, 0.0625,
-                                       2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0,
-                                       1.0 / 12.0, 4.0 };
-    int selectedId = 0;
-    for (int i = 0; i < 10; ++i)
-        if (std::abs (gridBeats() - values[i]) < 1.0e-9)
-            selectedId = i + 1;
-    if (gridBeats() <= 0.0)
-        selectedId = 11;
-    gridBox.setSelectedId (selectedId, juce::dontSendNotification);
 }
 
 void ArrangementView::setGridBeat (double beats)
@@ -9561,7 +10057,6 @@ void ArrangementView::setGridBeat (double beats)
     gridBeat = std::max (0.0, beats);
     if (gridBeat > 0.0)
         lastGridBeat = gridBeat;
-    updateGridSelection();
     lanes->repaint();
     if (onGridChanged) onGridChanged();
 }
@@ -9665,6 +10160,7 @@ void ArrangementView::refresh()
     }
     updateSizes();
     resized();
+    repaint();
 }
 
 void ArrangementView::setTopControlsHeight (int height)
@@ -9884,11 +10380,14 @@ void ArrangementView::timerCallback()
         for (auto& header : headers)
         {
             const auto [left, right] = trackStereoPeakProvider (header->id());
-            header->setStereoPeaks (left, right);
             if (trackStereoRmsProvider)
             {
                 const auto [leftRms, rightRms] = trackStereoRmsProvider (header->id());
-                header->setStereoRms (leftRms, rightRms);
+                header->setStereoLevels (left, right, leftRms, rightRms);
+            }
+            else
+            {
+                header->setStereoPeaks (left, right);
             }
         }
     }
@@ -9913,11 +10412,14 @@ void ArrangementView::timerCallback()
     if (masterStereoPeakProvider && masterHeader != nullptr)
     {
         const auto [left, right] = masterStereoPeakProvider();
-        masterHeader->setStereoPeaks (left, right);
         if (trackStereoRmsProvider)
         {
             const auto [leftRms, rightRms] = trackStereoRmsProvider (0);
-            masterHeader->setStereoRms (leftRms, rightRms);
+            masterHeader->setStereoLevels (left, right, leftRms, rightRms);
+        }
+        else
+        {
+            masterHeader->setStereoPeaks (left, right);
         }
     }
     if (liveMixerProvider)
@@ -9932,7 +10434,42 @@ void ArrangementView::timerCallback()
 
 void ArrangementView::paint (juce::Graphics& g)
 {
-    juce::ignoreUnused (g);
+    auto area = getLocalBounds();
+    area.removeFromTop (std::min (topControlsHeight, area.getHeight()));
+    if (topControlsHeight > 0)
+        area.removeFromTop (std::min (4, area.getHeight()));
+
+    const int paneWidth = trackPaneWidth();
+    const int paneX = area.getRight() - paneWidth;
+    auto topHeaderBar = juce::Rectangle<int> (
+        paneX, area.getY(), paneWidth, overviewHeight + rulerHeight);
+    if (! topHeaderBar.isEmpty())
+    {
+        g.setColour (theme::panel().darker (0.14f));
+        g.fillRect (topHeaderBar);
+        if (trackHeadersVisible)
+        {
+            auto capArea = topHeaderBar.withHeight (overviewHeight);
+            g.setColour (theme::background().withAlpha (0.28f));
+            g.fillRect (capArea);
+            g.setColour (theme::ThemeColors::border_subtle.withAlpha (0.65f));
+            g.drawHorizontalLine (capArea.getBottom() - 1,
+                                  static_cast<float> (capArea.getX()),
+                                  static_cast<float> (capArea.getRight()));
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::label (9.5f));
+            const auto trackCount = static_cast<int> (project.tracks.size());
+            g.drawText ("CHANNELS (" + juce::String (trackCount) + ")",
+                        capArea.reduced (10, 0), juce::Justification::centredLeft, false);
+        }
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (topHeaderBar.getBottom() - 1,
+                              static_cast<float> (topHeaderBar.getX()),
+                              static_cast<float> (topHeaderBar.getRight()));
+        g.drawVerticalLine (topHeaderBar.getX(),
+                            static_cast<float> (topHeaderBar.getY()),
+                            static_cast<float> (area.getBottom()));
+    }
 }
 
 void ArrangementView::resized()
@@ -9947,29 +10484,32 @@ void ArrangementView::resized()
     overview->setBounds (overviewArea);
     auto top = area.removeFromTop (rulerHeight);
     auto addTrackArea = top.removeFromRight (paneWidth).reduced (4);
-    headerToggleButton.setBounds (addTrackArea.removeFromLeft (24));
+    constexpr int buttonHeight = 24;
+    headerToggleButton.setBounds (addTrackArea.removeFromLeft (24)
+                                      .withSizeKeepingCentre (24, buttonHeight));
     if (trackHeadersVisible)
     {
         addTrackArea.removeFromLeft (3);
-        addTrackButton.setBounds (addTrackArea.removeFromLeft (56));
-        addTrackArea.removeFromLeft (3);
-        addAudioTrackButton.setBounds (addTrackArea.removeFromLeft (64));
-        addTrackArea.removeFromLeft (3);
-        addReturnTrackButton.setBounds (addTrackArea.removeFromLeft (70));
-        addTrackArea.removeFromLeft (3);
-        gridBox.setBounds (addTrackArea);
+        constexpr int buttonGap = 3;
+        const int buttonWidth = (addTrackArea.getWidth() - buttonGap * 2) / 3;
+        addReturnTrackButton.setBounds (addTrackArea.removeFromLeft (buttonWidth)
+                                            .withSizeKeepingCentre (buttonWidth, buttonHeight));
+        addTrackArea.removeFromLeft (buttonGap);
+        addAudioTrackButton.setBounds (addTrackArea.removeFromLeft (buttonWidth)
+                                           .withSizeKeepingCentre (buttonWidth, buttonHeight));
+        addTrackArea.removeFromLeft (buttonGap);
+        addTrackButton.setBounds (addTrackArea.withSizeKeepingCentre (
+            addTrackArea.getWidth(), buttonHeight));
     }
     else
     {
         addTrackButton.setBounds ({});
         addAudioTrackButton.setBounds ({});
         addReturnTrackButton.setBounds ({});
-        gridBox.setBounds ({});
     }
     addTrackButton.setVisible (trackHeadersVisible);
     addAudioTrackButton.setVisible (trackHeadersVisible);
     addReturnTrackButton.setVisible (trackHeadersVisible);
-    gridBox.setVisible (trackHeadersVisible);
     headerHolder.setVisible (trackHeadersVisible);
     timeReadout.setVisible (trackHeadersVisible);
     rulerHolder.setBounds (top);

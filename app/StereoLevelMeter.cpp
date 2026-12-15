@@ -11,9 +11,10 @@ namespace
 {
 constexpr float meterMinDb = -60.0f;
 constexpr float meterMaxDb = 0.0f;
-constexpr float meterAttackSeconds = 0.06f;
-constexpr float meterReleaseSeconds = 0.32f;
+constexpr float meterAttackSeconds = 0.004f;
+constexpr float meterReleaseSeconds = 0.30f;
 constexpr double peakHoldDurationMs = 1500.0;
+constexpr double clipHoldDurationMs = 2500.0;
 
 }
 
@@ -51,6 +52,10 @@ void StereoLevelMeter::setLevels (float left, float right, float leftRms, float 
         auto& channel = channels[i];
         channel.targetDb = toDb (levels[i]);
         channel.rmsDb = toDb (rmsLevels[i]);
+        if (levels[i] > 1.0f)
+        {
+            channel.clipTriggerPending = true;
+        }
     }
 }
 
@@ -96,8 +101,29 @@ void StereoLevelMeter::resetPeakHold()
     {
         channel.holdDb = channel.levelDb;
         channel.holdUntilMs = juce::Time::getMillisecondCounterHiRes() + peakHoldDurationMs;
+        channel.clipHoldUntilMs = 0.0;
+        channel.clipTriggerPending = false;
+        channel.clipped = false;
+        channel.lastPaintedHoldDb = channel.holdDb;
+        channel.lastPaintedClipped = false;
     }
     repaint();
+}
+
+void StereoLevelMeter::clearClipIndicators()
+{
+    bool changed = false;
+    for (auto& channel : channels)
+    {
+        changed |= channel.clipped || channel.clipTriggerPending;
+        channel.clipped = false;
+        channel.clipTriggerPending = false;
+        channel.clipHoldUntilMs = 0.0;
+        channel.lastPaintedClipped = false;
+    }
+
+    if (changed)
+        repaint();
 }
 
 void StereoLevelMeter::paint (juce::Graphics& g)
@@ -118,13 +144,13 @@ void StereoLevelMeter::paint (juce::Graphics& g)
             const auto& channel = channels[index];
             const float y = bounds.getY() + static_cast<float> (i) * (rowHeight + rowGap);
             g.setColour (skin.meterScale);
-            g.setFont (theme::fontOptions (6.5f));
+            g.setFont (theme::fontOptions (7.5f));
             g.drawText (channelLabels[index], juce::roundToInt (bounds.getX()),
-                        juce::roundToInt (y - 1.0f), 9, juce::roundToInt (rowHeight + 2.0f),
+                        juce::roundToInt (y - 1.0f), 12, juce::roundToInt (rowHeight + 2.0f),
                         juce::Justification::centred, false);
 
-            const juce::Rectangle<float> rail (bounds.getX() + 10.0f, y,
-                                                std::max (0.0f, bounds.getWidth() - 11.0f),
+            const juce::Rectangle<float> rail (bounds.getX() + 13.0f, y,
+                                                std::max (0.0f, bounds.getWidth() - 14.0f),
                                                 rowHeight);
             g.setColour (skin.meterWell);
             g.fillRect (rail);
@@ -150,7 +176,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
                 g.fillRect (fill);
             }
 
-            if (channel.holdDb > meterMinDb)
+            if (channel.holdDb > meterMinDb + 0.05f)
             {
                 const float holdAmount = std::clamp ((channel.holdDb - meterMinDb)
                     / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
@@ -171,7 +197,7 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     const bool scope = density == Density::Scope;
     const bool detailed = density != Density::Compact;
     const float topInset = detailed ? 1.0f : 0.0f;
-    const float clipHeight = detailed ? 4.0f : 3.0f;
+    const float clipHeight = detailed ? 6.0f : 3.0f;
     const float labelHeight = 12.0f;
     const float labelsY = topInset + clipHeight;
     const float meterTop = labelsY + labelHeight;
@@ -184,40 +210,71 @@ void StereoLevelMeter::paint (juce::Graphics& g)
     if (detailed && showScale)
     {
         const float scaleWidth = scope ? std::min (42.0f, bounds.getWidth() * 0.34f)
-                                       : std::min (24.0f, bounds.getWidth() * 0.52f);
+                                       : std::min (24.0f, bounds.getWidth() * 0.60f);
         leftX = scaleWidth + 2.0f;
-        const auto channelGap = detailed ? 3.0f : 2.0f;
-        channelWidth = std::min (5.0f, std::max (
+        constexpr float channelGap = 2.0f;
+        channelWidth = std::min (6.0f, std::max (
             1.0f, (bounds.getWidth() - leftX - channelGap
                    * static_cast<float> (channelCount - 1))
                     / static_cast<float> (channelCount)));
         rightX = leftX + channelWidth + channelGap;
 
         const float scaleLabelWidth = std::max (1.0f, scaleWidth - 3.0f);
-        const float scaleFontHeight = std::clamp (
-            scaleLabelWidth * 0.52f, 5.5f, Fonts::TextTokens::valueText);
+        const float scaleFontHeight = std::max (11.0f,
+            std::min (Fonts::TextTokens::valueText, scaleLabelWidth * 0.6f));
         g.setFont (Fonts::mono (Fonts::TextTokens::valueText).withHeight (scaleFontHeight));
         g.setColour (skin.meterScale);
         constexpr std::array<int, 11> scaleDb {
             0, -6, -12, -18, -24, -30,
             -36, -42, -48, -54, -60
         };
-        for (const int db : scaleDb)
+        constexpr int scaleLabelHeight = 11;
+        std::array<int, scaleDb.size()> labelY {};
+        std::array<bool, scaleDb.size()> showLabel {};
+        for (std::size_t i = 0; i < scaleDb.size(); ++i)
         {
+            const float y = dbToY (static_cast<float> (scaleDb[i]), meterTop, meterHeight);
+            labelY[i] = juce::jlimit (
+                0, juce::jmax (0, getHeight() - scaleLabelHeight),
+                juce::roundToInt (y - static_cast<float> (scaleLabelHeight) * 0.5f));
+            showLabel[i] = scaleDb[i] == 0 || scaleDb[i] == static_cast<int> (meterMinDb);
+        }
+        if (std::abs (labelY.front() - labelY.back()) < 14)
+        {
+            labelY.front() = 0;
+            labelY.back() = juce::jmax (0, getHeight() - scaleLabelHeight);
+        }
+        for (std::size_t i = 0; i < scaleDb.size(); ++i)
+        {
+            if (showLabel[i])
+                continue;
+            bool spaced = true;
+            for (std::size_t previous = 0; previous < scaleDb.size(); ++previous)
+                if (showLabel[previous])
+                    spaced = spaced
+                        && std::abs (labelY[i] - labelY[previous]) >= 14;
+            if (spaced)
+                showLabel[i] = true;
+        }
+
+        for (std::size_t i = 0; i < scaleDb.size(); ++i)
+        {
+            const int db = scaleDb[i];
             const float y = dbToY (static_cast<float> (db), meterTop, meterHeight);
-            const auto label = db == 0 ? juce::String ("0") : juce::String (db);
-            const auto labelY = juce::jlimit (
-                0, juce::jmax (0, getHeight() - 12), juce::roundToInt (y - 6.0f));
-            g.drawText (label, 0, labelY,
-                        juce::roundToInt (scaleWidth - 3.0f), 12,
+            if (showLabel[i])
+            {
+                const auto label = db == 0 ? juce::String ("0") : juce::String (db);
+                g.drawText (label, 0, labelY[i],
+                        juce::roundToInt (scaleWidth - 3.0f), scaleLabelHeight,
                         juce::Justification::centredRight, false);
+            }
             g.fillRect (scaleWidth - 2.0f, std::round (y), 2.0f, 1.0f);
         }
     }
     else
     {
-        const float gap = detailed ? 3.0f : 2.0f;
-        channelWidth = std::min (5.0f, std::max (
+        constexpr float gap = 2.0f;
+        channelWidth = std::min (6.0f, std::max (
             1.0f, (bounds.getWidth() - gap * static_cast<float> (channelCount - 1))
                     / static_cast<float> (channelCount)));
         const float totalWidth = channelWidth * static_cast<float> (channelCount)
@@ -226,24 +283,19 @@ void StereoLevelMeter::paint (juce::Graphics& g)
         rightX = leftX + channelWidth + gap;
     }
 
-    const float clipWidth = scope ? channelWidth : std::min (5.0f, channelWidth);
+    const float clipWidth = scope ? channelWidth : std::min (6.0f, channelWidth);
     for (int i = 0; i < channelCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
         const float x = i == 0 ? leftX : rightX
-            + static_cast<float> (i - 1) * (channelWidth + (detailed ? 3.0f : 2.0f));
+            + static_cast<float> (i - 1) * (channelWidth + 2.0f);
         const auto& channel = channels[index];
-        g.setColour (channel.clipped ? skin.meterRed : skin.meterWell);
+        g.setColour (channel.clipped ? skin.meterRed : skin.meterSegmentOff);
         g.fillRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
                     clipWidth, clipHeight);
-        if (channel.clipped)
-        {
-            g.setColour (skin.meterRed.withAlpha (0.22f));
-            g.fillRect (x - 1.0f, topInset - 1.0f, channelWidth + 2.0f, clipHeight + 2.0f);
-            g.setColour (skin.meterRed);
-            g.fillRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
-                        clipWidth, clipHeight);
-        }
+        g.setColour (skin.rimDark);
+        g.drawRect (x + (channelWidth - clipWidth) * 0.5f, topInset,
+                    clipWidth, clipHeight, 0.75f);
 
         if (! (showInputLabel && ! detailed) && channelLabels[index].isNotEmpty())
         {
@@ -290,14 +342,16 @@ void StereoLevelMeter::timerCallback()
 
     for (auto& channel : channels)
     {
-        const float previousLevel = channel.levelDb;
-        const float previousHold = channel.holdDb;
-        const float currentGain = std::pow (10.0f, channel.levelDb / 20.0f);
-        const float targetGain = std::pow (10.0f, channel.targetDb / 20.0f);
+        const float currentGain = channel.levelDb <= meterMinDb
+            ? 0.0f : std::pow (10.0f, channel.levelDb / 20.0f);
+        const float targetGain = channel.targetDb <= meterMinDb
+            ? 0.0f : std::pow (10.0f, channel.targetDb / 20.0f);
         const float timeConstant = targetGain > currentGain
             ? meterAttackSeconds : meterReleaseSeconds;
         const float smoothing = 1.0f - std::exp (-elapsedSeconds / timeConstant);
         channel.levelDb = toDb (currentGain + (targetGain - currentGain) * smoothing);
+        if (channel.targetDb <= meterMinDb && channel.levelDb <= meterMinDb + 0.05f)
+            channel.levelDb = meterMinDb;
 
         if (channel.targetDb > channel.holdDb)
         {
@@ -308,16 +362,40 @@ void StereoLevelMeter::timerCallback()
         {
             channel.holdDb = std::max (channel.levelDb,
                 channel.holdDb - 26.0f * elapsedSeconds);
+            if (channel.levelDb <= meterMinDb && channel.holdDb <= meterMinDb + 0.05f)
+                channel.holdDb = meterMinDb;
         }
-        const bool clippedNow = channel.targetDb >= 0.0f;
-        changed |= channel.clipped != clippedNow;
-        channel.clipped = clippedNow;
-        changed |= std::abs (channel.levelDb - previousLevel) >= 0.25f
-                || std::abs (channel.holdDb - previousHold) >= 0.25f;
+        if (channel.clipTriggerPending)
+        {
+            channel.clipped = true;
+            channel.clipTriggerPending = false;
+            channel.clipHoldUntilMs = now + clipHoldDurationMs;
+        }
+        else if (channel.clipped && now >= channel.clipHoldUntilMs)
+        {
+            channel.clipped = false;
+        }
+
+        const bool levelCleared = channel.levelDb <= meterMinDb
+            && channel.lastPaintedLevelDb > meterMinDb;
+        const bool holdCleared = channel.holdDb <= meterMinDb
+            && channel.lastPaintedHoldDb > meterMinDb;
+        changed |= std::abs (channel.levelDb - channel.lastPaintedLevelDb) >= 0.25f
+                || std::abs (channel.holdDb - channel.lastPaintedHoldDb) >= 0.25f
+                || levelCleared || holdCleared
+                || channel.clipped != channel.lastPaintedClipped;
     }
 
     if (changed)
+    {
+        for (auto& channel : channels)
+        {
+            channel.lastPaintedLevelDb = channel.levelDb;
+            channel.lastPaintedHoldDb = channel.holdDb;
+            channel.lastPaintedClipped = channel.clipped;
+        }
         repaint();
+    }
 }
 
 float StereoLevelMeter::toDb (float gain)
@@ -342,32 +420,70 @@ void StereoLevelMeter::drawChannel (juce::Graphics& g, const Channel& channel, f
     g.setColour (skin.rimDark);
     g.drawRect (rail, 1.0f);
 
-    const float innerWidth = std::max (0.0f, width - 2.0f);
-    if (innerWidth > 0.0f)
-    {
-        const auto levelY = dbToY (channel.levelDb, top, height);
-        if (levelY < top + height)
-        {
-            const float rmsContribution = std::clamp (
-                (channel.rmsDb - meterMinDb)
-                    / std::max (1.0f, channel.levelDb - meterMinDb),
-                0.0f, 1.0f);
-            const float opacity = 0.72f + 0.18f * rmsContribution;
-            const auto gradient = mx::meterFillGradient (
-                skin, { x + width * 0.5f, top + height },
-                { x + width * 0.5f, top }, opacity);
-            const juce::Rectangle<float> fill (
-                x + 1.0f, levelY, innerWidth, top + height - levelY);
-            g.setGradientFill (gradient);
-            g.fillRoundedRectangle (fill, std::min (1.0f, innerWidth * 0.5f));
-        }
-    }
+    if (height < 3.0f)
+        return;
 
-    const float holdY = dbToY (channel.holdDb, top, height);
-    if (channel.holdDb > meterMinDb)
+    constexpr float segmentHeight = 3.0f;
+    constexpr float segmentGap = 1.0f;
+    constexpr float segmentStep = segmentHeight + segmentGap;
+    const int segmentCount = std::max (1, static_cast<int> (
+        std::floor ((height + segmentGap) / segmentStep)));
+    const float levelAmount = std::clamp (
+        (channel.levelDb - meterMinDb) / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
+    const int litSegmentCount = juce::jlimit (0, segmentCount,
+        static_cast<int> (std::floor (levelAmount * static_cast<float> (segmentCount))));
+    const float rmsContribution = std::clamp (
+        (channel.rmsDb - meterMinDb)
+            / std::max (1.0f, channel.levelDb - meterMinDb),
+        0.0f, 1.0f);
+    const float litOpacity = 0.72f + 0.18f * rmsContribution;
+    const float holdAmount = std::clamp (
+        (channel.holdDb - meterMinDb) / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
+    const int holdSegment = juce::jlimit (0, segmentCount - 1,
+        static_cast<int> (std::floor (holdAmount * static_cast<float> (segmentCount))));
+    const float segmentWidth = std::max (0.0f, width - 1.0f);
+    const float segmentX = x + (width - segmentWidth) * 0.5f;
+
+    for (int segment = 0; segment < segmentCount; ++segment)
     {
-        const float widthPx = std::min (1.0f, width - 1.0f);
-        g.setColour (skin.meterScale.withAlpha (0.52f));
-        g.fillRect (x + (width - widthPx) * 0.5f, holdY - 0.5f, widthPx, 1.0f);
+        const float segmentY = top + height - segmentHeight
+                             - static_cast<float> (segment) * segmentStep;
+        const juce::Rectangle<float> segmentBounds (
+            segmentX, segmentY, segmentWidth, segmentHeight);
+        g.setColour (skin.meterSegmentOff);
+        g.fillRect (segmentBounds);
+
+        if (segment < litSegmentCount)
+        {
+            const float segmentDb = meterMinDb
+                + (static_cast<float> (segment) + 1.0f)
+                    * (meterMaxDb - meterMinDb) / static_cast<float> (segmentCount);
+            juce::Colour segmentColour;
+            if (segmentDb <= -12.0f)
+                segmentColour = skin.meterGreen;
+            else if (segmentDb <= -3.0f)
+                segmentColour = skin.meterGreen.interpolatedWith (
+                    skin.meterYellow, (segmentDb + 12.0f) / 9.0f);
+            else
+                segmentColour = skin.meterYellow.interpolatedWith (
+                    skin.meterRed, (segmentDb + 3.0f) / 3.0f);
+            g.setColour (segmentColour.withMultipliedAlpha (litOpacity));
+            g.fillRect (segmentBounds);
+        }
+
+        if (channel.holdDb > meterMinDb + 0.05f && segment == holdSegment)
+        {
+            const float segmentDb = meterMinDb
+                + (static_cast<float> (segment) + 1.0f)
+                    * (meterMaxDb - meterMinDb) / static_cast<float> (segmentCount);
+            auto holdColour = segmentDb <= -12.0f ? skin.meterGreen
+                : segmentDb <= -3.0f
+                    ? skin.meterGreen.interpolatedWith (skin.meterYellow,
+                        (segmentDb + 12.0f) / 9.0f)
+                    : skin.meterYellow.interpolatedWith (skin.meterRed,
+                        (segmentDb + 3.0f) / 3.0f);
+            g.setColour (holdColour.brighter (0.25f));
+            g.fillRect (segmentBounds);
+        }
     }
 }
