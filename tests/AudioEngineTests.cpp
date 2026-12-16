@@ -3650,6 +3650,157 @@ TEST_CASE ("Cancelling an offline WAV export removes the partial file")
     REQUIRE_FALSE (output.file.existsAsFile());
 }
 
+TEST_CASE ("Offline master export writes valid FLAC and MP3 files")
+{
+    struct TempExportFile
+    {
+        explicit TempExportFile (const juce::String& ext)
+            : file (juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getNonexistentChildFile ("maxxx_tudio_export_test", ext, false))
+        {
+        }
+        ~TempExportFile() { file.deleteFile(); }
+        juce::File file;
+    };
+
+    auto makeEngineWithTone = [] (AudioEngine& engine)
+    {
+        engine.addTrack (1, roll::TrackType::Audio);
+        auto source = std::make_shared<AudioFileData>();
+        source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int sample = 0; sample < 44100; ++sample)
+                source->samples->setSample (channel, sample,
+                    0.25f * std::sin (2.0f * juce::MathConstants<float>::pi * 440.0f
+                                      * static_cast<float> (sample) / 44100.0f));
+        source->sampleRate = 44100.0;
+        source->durationSeconds = 1.0;
+
+        AudioClipPlayback clip;
+        clip.lengthBeats = 2.0;
+        clip.sourceBpm = 120.0;
+        clip.source = std::move (source);
+        clip.warpEnabled = false;
+        engine.publishAudioClips (1, { clip });
+    };
+
+    SECTION ("FLAC 24-bit export")
+    {
+        AudioEngine engine;
+        makeEngineWithTone (engine);
+
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error, 48000.0));
+        TempExportFile output (".flac");
+        AudioExportOptions opts;
+        opts.format = AudioExportFormat::Flac;
+        opts.bitsPerSample = 24;
+        const auto result = engine.renderMaster (output.file, 0.8, opts, {}, {});
+        engine.finishOfflineRender();
+
+        REQUIRE (result.wasOk());
+        REQUIRE (output.file.existsAsFile());
+
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+        REQUIRE (reader != nullptr);
+        CHECK (reader->sampleRate == 48000.0);
+        CHECK (reader->numChannels == 2);
+        CHECK (reader->bitsPerSample == 24);
+        CHECK (reader->lengthInSamples >= 38000);
+
+        juce::AudioBuffer<float> rendered (2, 2048);
+        REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+        CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) > 0.1f);
+    }
+
+    SECTION ("MP3 320 kbps export and resampling fallback")
+    {
+        AudioEngine engine;
+        makeEngineWithTone (engine);
+
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error, 96000.0));
+        TempExportFile output (".mp3");
+        AudioExportOptions opts;
+        opts.format = AudioExportFormat::Mp3;
+        opts.mp3BitrateKbps = 320;
+        const auto result = engine.renderMaster (output.file, 0.8, opts, {}, {});
+        engine.finishOfflineRender();
+
+        REQUIRE (result.wasOk());
+        REQUIRE (output.file.existsAsFile());
+        REQUIRE (output.file.getSize() > 4096);
+
+        juce::MemoryBlock bytes;
+        REQUIRE (output.file.loadFileAsData (bytes));
+        const auto* raw = static_cast<const std::uint8_t*> (bytes.getData());
+        REQUIRE (bytes.getSize() >= 4);
+        CHECK (raw[0] == 0xff);
+        CHECK ((raw[1] & 0xe0) == 0xe0);
+
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+        if (reader != nullptr)
+        {
+            CHECK (reader->numChannels == 2);
+            CHECK (reader->lengthInSamples > 10000);
+            juce::AudioBuffer<float> rendered (2, 4096);
+            REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+            CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) > 0.05f);
+        }
+    }
+
+    SECTION ("Normalized 32-bit float WAV export")
+    {
+        AudioEngine engine;
+        makeEngineWithTone (engine);
+
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error, 44100.0));
+        TempExportFile output (".wav");
+        AudioExportOptions opts;
+        opts.format = AudioExportFormat::Wav;
+        opts.bitsPerSample = 32;
+        opts.normalize = true;
+        const auto result = engine.renderMaster (output.file, 0.5, opts, {}, {});
+        engine.finishOfflineRender();
+
+        REQUIRE (result.wasOk());
+        REQUIRE (output.file.existsAsFile());
+
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+        REQUIRE (reader != nullptr);
+        CHECK (reader->bitsPerSample == 32);
+        CHECK (reader->usesFloatingPointData);
+        juce::AudioBuffer<float> rendered (2, static_cast<int> (reader->lengthInSamples));
+        REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+        const float peak = rendered.getMagnitude (0, rendered.getNumSamples());
+        const float expectedPeak = std::pow (10.0f, -0.1f / 20.0f);
+        CHECK (std::abs (peak - expectedPeak) < 0.01f);
+    }
+
+    SECTION ("Cancelling MP3 export cleans up partial file")
+    {
+        AudioEngine engine;
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error, 44100.0));
+        TempExportFile output (".mp3");
+        AudioExportOptions opts;
+        opts.format = AudioExportFormat::Mp3;
+        opts.mp3BitrateKbps = 192;
+        const auto result = engine.renderMaster (output.file, 0.2, opts, {}, [] { return true; });
+        engine.finishOfflineRender();
+
+        REQUIRE (result.failed());
+        REQUIRE_FALSE (output.file.existsAsFile());
+    }
+}
+
 TEST_CASE ("Sequencer graph publishes transport timing to its plugin nodes")
 {
     SequencerGraph graph;

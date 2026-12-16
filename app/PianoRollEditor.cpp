@@ -1047,8 +1047,10 @@ juce::Rectangle<float> PianoRollOverview::visibleRangeBounds() const
     const double beatsPerPixel = length / std::max (1, getWidth());
     const double startBeat = viewport.getViewPositionX() / model.pixelsPerBeat;
     const double visibleBeats = viewport.getMaximumVisibleWidth() / model.pixelsPerBeat;
-    const float x = static_cast<float> (startBeat / beatsPerPixel);
-    const float width = static_cast<float> (visibleBeats / beatsPerPixel);
+    const float rawWidth = static_cast<float> (visibleBeats / beatsPerPixel);
+    const float width = std::min (static_cast<float> (getWidth()), std::max (2.0f, rawWidth));
+    const float x = std::clamp (static_cast<float> (startBeat / beatsPerPixel),
+                                0.0f, std::max (0.0f, static_cast<float> (getWidth()) - width));
     return juce::Rectangle<float> (x, 0.0f, width, static_cast<float> (getHeight()))
         .getIntersection (getLocalBounds().toFloat());
 }
@@ -1120,16 +1122,29 @@ void PianoRollOverview::mouseDown (const juce::MouseEvent& e)
     setMouseCursor (ui::zoomCursor());
 }
 
+void PianoRollOverview::mouseEnter (const juce::MouseEvent& e)
+{
+    mouseMove (e);
+}
+
 void PianoRollOverview::mouseMove (const juce::MouseEvent& e)
 {
     juce::ignoreUnused (e);
-    hovered = true;
+    if (! hovered)
+    {
+        hovered = true;
+        repaint();
+    }
     setMouseCursor (ui::zoomCursor());
 }
 
 void PianoRollOverview::mouseExit (const juce::MouseEvent&)
 {
-    hovered = false;
+    if (hovered)
+    {
+        hovered = false;
+        repaint();
+    }
     setMouseCursor (dragging ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
 }
 
@@ -1138,25 +1153,26 @@ void PianoRollOverview::mouseDrag (const juce::MouseEvent& e)
     if (! dragging)
         return;
 
+    const double length = std::max (0.001, model.clip().length());
+    const double panBeats = getWidth() > 0
+        ? (e.position.x - startPosition.x) * length / getWidth()
+        : 0.0;
+    const double targetAnchorBeat = std::clamp (anchorBeat + panBeats, 0.0, length);
     const double deltaY = e.position.y - startPosition.y;
     if (onZoomAt)
-        onZoomAt (zoomStart * std::exp (deltaY * 0.012), anchorBeat, anchorScreenX);
+        onZoomAt (zoomStart * std::exp (deltaY * 0.012), targetAnchorBeat, anchorScreenX);
 
-    if (getWidth() > 0)
-    {
-        const double startBeat = startViewX / zoomStart;
-        const double panBeats = (e.position.x - startPosition.x)
-            * std::max (0.001, model.clip().length()) / getWidth();
-        const int viewX = std::max (0, static_cast<int> (std::lround (
-            (startBeat + panBeats) * model.pixelsPerBeat)));
-        viewport.setViewPosition (viewX, viewport.getViewPositionY());
-    }
+    const int targetViewX = std::max (0, static_cast<int> (std::lround (
+        targetAnchorBeat * model.pixelsPerBeat - anchorScreenX)));
+    if (viewport.getViewPositionX() != targetViewX)
+        viewport.setViewPosition (targetViewX, viewport.getViewPositionY());
 }
 
 void PianoRollOverview::mouseUp (const juce::MouseEvent&)
 {
     dragging = false;
     setMouseCursor (hovered ? ui::zoomCursor() : juce::MouseCursor::NormalCursor);
+    repaint();
 }
 
 void PianoRollOverview::mouseDoubleClick (const juce::MouseEvent&)

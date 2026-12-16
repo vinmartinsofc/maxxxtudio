@@ -16,6 +16,23 @@
 #include <utility>
 #include <vector>
 
+enum class AudioExportFormat
+{
+    Wav,
+    Flac,
+    Mp3
+};
+
+struct AudioExportOptions
+{
+    AudioExportFormat format = AudioExportFormat::Wav;
+    int bitsPerSample = 24;
+    int mp3BitrateKbps = 320;
+    int flacCompressionLevel = 5;
+    double startBeat = 0.0;
+    bool normalize = false;
+};
+
 // Current block data, written by the graph and read by tracks (same audio thread).
 struct BlockShared
 {
@@ -490,7 +507,13 @@ public:
     bool isAudioPreviewPlaying() const;
     void setAudioPreviewGain (float gain);
     bool beginOfflineRender (juce::String& error);
+    bool beginOfflineRender (juce::String& error, double requestedSampleRate);
     bool beginOfflineTrackRender (int trackId, juce::String& error);
+    juce::Result renderMaster (const juce::File&,
+                               double durationSeconds,
+                               const AudioExportOptions&,
+                               std::function<void (double)> onProgress,
+                               std::function<bool()> shouldCancel);
     juce::Result renderMasterToWav (const juce::File&,
                                    double durationSeconds,
                                    std::function<void (double)> onProgress,
@@ -572,7 +595,8 @@ private:
     TrackNodes* find (int trackId);
     const TrackNodes* find (int trackId) const;
     juce::String failedPluginName() const;
-    bool beginOfflineRenderInternal (juce::String& error, int captureTrackId);
+    bool beginOfflineRenderInternal (juce::String& error, int captureTrackId,
+                                     double requestedSampleRate = 0.0);
     void rewire (TrackNodes&);
     void rewireSends (TrackNodes&);
     void updateFeedbackInputs();

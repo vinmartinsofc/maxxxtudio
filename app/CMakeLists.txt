@@ -268,6 +268,7 @@ target_sources(MaXXXtudio PRIVATE
     Icons.cpp
     IconActionButton.cpp
     AppModalDialog.cpp
+    AudioExportDialog.cpp
     ProjectModel.cpp
     ArrangementView.cpp
     DeviceView.cpp
@@ -334,6 +335,7 @@ target_compile_definitions(MaXXXtudio PRIVATE
 target_link_libraries(MaXXXtudio
     PRIVATE
         roll_core
+        shine
         MaXXXtudioIcons
         MaXXXtudioTypography
         MxUi
@@ -638,6 +640,7 @@ if(ROLL_BUILD_TESTS)
     target_link_libraries(audio_engine_tests
         PRIVATE
             roll_core
+            shine
             Catch2::Catch2WithMain
             MaXXXtudioIcons
             MaXXXtudioTypography

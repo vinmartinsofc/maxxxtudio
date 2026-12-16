@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "AudioEngine.h"
+#include "AudioExportDialog.h"
 #include "AudioClipEditor.h"
 #include "AudioFileBrowser.h"
 #include "ArrangementView.h"
@@ -132,10 +133,11 @@ private:
     void setBoostedWaveforms (bool enabled);
     void showMixer();
     void chooseProjectFile (bool open, std::function<void (bool)> onSaveComplete = {});
-    void chooseWavExportFile();
+    double enabledArrangementEndBeat() const;
+    void openAudioExportDialog();
+    void chooseAudioExportFile (const AudioExportDialog::Result&);
     void chooseMidiClipExportFile (int trackId, int clipId);
-    void showWavRenderOptions (const juce::File&);
-    void startWavRender (const juce::File&, double tailSeconds);
+    void startAudioRender (const juce::File&, const AudioExportDialog::Result&);
     void setAudioRenderUiEnabled (bool);
     void saveProject (const juce::File&, std::function<void (bool)> onComplete = {});
     void saveRecoverySnapshot();

@@ -172,3 +172,54 @@ TEST_CASE ("Shift arrow transposes every selected MIDI note by an octave")
     CHECK (clip.notes()[1].pitch == 64);
     CHECK (clip.notes()[2].pitch == 67);
 }
+
+TEST_CASE ("PianoRollOverview clears hover state on mouse exit and preserves anchor during vertical zoom")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    roll::Clip clip (32.0);
+    RollModel model;
+    model.setClip (&clip);
+    model.pixelsPerBeat = 25.0;
+
+    SyncViewport viewport;
+    juce::Component viewed;
+    viewed.setSize (800, 200);
+    viewport.setViewedComponent (&viewed, false);
+    viewport.setSize (800, 200);
+
+    PianoRollOverview overview (model, viewport);
+    overview.setSize (800, 22);
+    overview.onZoomAt = [&] (double requested, double anchorBeat, int anchorScreenX)
+    {
+        model.pixelsPerBeat = std::clamp (requested, 25.0, 320.0);
+        viewed.setSize (static_cast<int> (std::ceil (clip.length() * model.pixelsPerBeat)), 200);
+        const int viewX = std::max (0, static_cast<int> (std::lround (
+            anchorBeat * model.pixelsPerBeat - anchorScreenX)));
+        viewport.setViewPosition (viewX, 0);
+    };
+
+    const auto makeMouseEvent = [&] (juce::Point<float> pos)
+    {
+        return juce::MouseEvent (
+            juce::Desktop::getInstance().getMainMouseSource(),
+            pos, juce::ModifierKeys::leftButtonModifier,
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+            &overview, &overview, juce::Time::getCurrentTime(),
+            pos, juce::Time::getCurrentTime(), 1, false);
+    };
+
+    REQUIRE_FALSE (overview.isHovered());
+    overview.mouseEnter (makeMouseEvent ({ 560.0f, 11.0f }));
+    CHECK (overview.isHovered());
+    overview.mouseExit (makeMouseEvent ({ -10.0f, 11.0f }));
+    CHECK_FALSE (overview.isHovered());
+
+    // Vertical zoom drag at x=560 (beat 22.4) should keep beat 22.4 anchored near x=560.
+    overview.mouseDown (makeMouseEvent ({ 560.0f, 8.0f }));
+    overview.mouseDrag (makeMouseEvent ({ 560.0f, 108.0f }));
+    overview.mouseUp (makeMouseEvent ({ 560.0f, 108.0f }));
+
+    CHECK (model.pixelsPerBeat > 50.0);
+    const double visibleBeatAtAnchor = (viewport.getViewPositionX() + 560.0) / model.pixelsPerBeat;
+    CHECK (std::abs (visibleBeatAtAnchor - 22.4) < 0.5);
+}

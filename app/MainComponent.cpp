@@ -11,6 +11,7 @@
 #include "StereoLevelMeter.h"
 #include "IconActionButton.h"
 #include "AppModalDialog.h"
+#include "AudioExportDialog.h"
 #include "OptionsWindow.h"
 #include "WindowPlacement.h"
 #include "DrumRackEditor.h"
@@ -6846,7 +6847,7 @@ void MainComponent::showProjectMenu()
     if (currentProjectFile.existsAsFile())
         actions.push_back ({ "Save", 2, AppModalDialog::ButtonStyle::Primary });
     actions.push_back ({ "Save As", 3, AppModalDialog::ButtonStyle::Secondary });
-    actions.push_back ({ "Export WAV", 5, AppModalDialog::ButtonStyle::Secondary });
+    actions.push_back ({ "Export Audio...", 5, AppModalDialog::ButtonStyle::Secondary });
     actions.push_back ({ "Preferences", 6, AppModalDialog::ButtonStyle::Secondary });
     actions.push_back ({ "Cancel", 0, AppModalDialog::ButtonStyle::Tertiary });
 
@@ -6862,7 +6863,7 @@ void MainComponent::showProjectMenu()
             else if (result == 2) safeThis->saveProject (safeThis->currentProjectFile);
             else if (result == 3) safeThis->chooseProjectFile (false);
             else if (result == 7) safeThis->confirmCreateNewProject();
-            else if (result == 5) safeThis->chooseWavExportFile();
+            else if (result == 5) safeThis->openAudioExportDialog();
             else if (result == 6) safeThis->showOptionsWindow();
         });
 }
@@ -6992,7 +6993,68 @@ void MainComponent::applyPluginThemeVariant (mx::MxTheme::PluginVariant variant)
         onPluginThemeChanged (variant);
 }
 
-void MainComponent::chooseWavExportFile()
+double MainComponent::enabledArrangementEndBeat() const
+{
+    double endBeat = 0.0;
+    for (const auto& track : project.tracks)
+    {
+        if (track->type == roll::TrackType::Audio)
+        {
+            for (const auto& clip : track->audioClips)
+                if (clip->enabled)
+                    endBeat = std::max (endBeat, clip->end());
+        }
+        else
+        {
+            for (const auto& clip : track->clips)
+                if (clip->enabled)
+                    endBeat = std::max (endBeat, clip->end());
+        }
+    }
+    return endBeat;
+}
+
+void MainComponent::openAudioExportDialog()
+{
+    if (audioRenderInProgress || projectFileOperationInProgress
+        || ! taskRegistry.tasksForTarget ("track").empty() || restoringProjectPlugins
+        || pendingAudioLoads > 0 || scanningPlugins)
+    {
+        setProjectStatus ("Wait for current loads and operations to finish before exporting.");
+        return;
+    }
+
+    const double endBeat = enabledArrangementEndBeat();
+    const bool hasLoop = project.loopEnd > project.loopStart;
+    const double bpm = engine.graph().getBpm();
+    if ((endBeat <= 0.0 && ! hasLoop) || ! std::isfinite (bpm) || bpm <= 0.0)
+    {
+        setProjectStatus ("The project has no audio or clips to export.");
+        return;
+    }
+
+    auto* device = engine.audioDeviceManager().getCurrentAudioDevice();
+    const double currentRate = device != nullptr && device->getCurrentSampleRate() > 0.0
+        ? device->getCurrentSampleRate()
+        : (engine.graph().getSampleRate() > 0.0 ? engine.graph().getSampleRate() : 44100.0);
+
+    AudioExportDialog::Context context;
+    context.projectSampleRate = currentRate;
+    context.bpm = bpm;
+    context.arrangementEndBeat = endBeat;
+    context.loopStartBeat = project.loopStart;
+    context.loopEndBeat = project.loopEnd;
+
+    const juce::Component::SafePointer<MainComponent> safeThis (this);
+    AudioExportDialog::show (*this, context,
+        [safeThis] (const AudioExportDialog::Result& request)
+        {
+            if (safeThis != nullptr)
+                safeThis->chooseAudioExportFile (request);
+        });
+}
+
+void MainComponent::chooseAudioExportFile (const AudioExportDialog::Result& request)
 {
     if (audioRenderInProgress || projectFileOperationInProgress)
     {
@@ -7000,18 +7062,25 @@ void MainComponent::chooseWavExportFile()
         return;
     }
 
+    const juce::String extension = request.exportOptions.format == AudioExportFormat::Flac ? ".flac"
+                                 : request.exportOptions.format == AudioExportFormat::Mp3  ? ".mp3"
+                                                                                           : ".wav";
+    const juce::String formatLabel = request.exportOptions.format == AudioExportFormat::Flac ? "FLAC"
+                                   : request.exportOptions.format == AudioExportFormat::Mp3  ? "MP3"
+                                                                                             : "WAV";
     const auto suggestedFile = currentProjectFile.existsAsFile()
-        ? currentProjectFile.withFileExtension (".wav")
+        ? currentProjectFile.withFileExtension (extension)
         : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-              .getChildFile ("MaXXXtudio.wav");
+              .getChildFile ("MaXXXtudio" + extension);
+
     audioExportChooser = std::make_unique<juce::FileChooser> (
-        "Export Master as WAV", suggestedFile, "*.wav");
+        "Export Master as " + formatLabel, suggestedFile, "*" + extension);
     const std::weak_ptr<std::atomic<bool>> token = lifetimeToken;
     audioExportChooser->launchAsync (
         juce::FileBrowserComponent::saveMode
             | juce::FileBrowserComponent::canSelectFiles
             | juce::FileBrowserComponent::warnAboutOverwriting,
-        [this, token] (const juce::FileChooser& chooser)
+        [this, token, request, extension] (const juce::FileChooser& chooser)
         {
             const auto alive = token.lock();
             if (alive == nullptr || ! alive->load())
@@ -7022,7 +7091,7 @@ void MainComponent::chooseWavExportFile()
             if (result == juce::File())
                 return;
 
-            showWavRenderOptions (result.withFileExtension (".wav"));
+            startAudioRender (result.withFileExtension (extension), request);
         });
 }
 
@@ -7089,41 +7158,7 @@ void MainComponent::chooseMidiClipExportFile (int trackId, int clipId)
         });
 }
 
-void MainComponent::showWavRenderOptions (const juce::File& file)
-{
-    juce::Component::SafePointer<MainComponent> safeThis (this);
-    AppModalDialog::showInput (
-        *this, "Export Master as WAV",
-        "Tail after the end of the Arrangement (seconds):", "2.0", "Segundos",
-        { { "Export", 1, AppModalDialog::ButtonStyle::Primary },
-          { "Cancel", 0, AppModalDialog::ButtonStyle::Tertiary } },
-        [safeThis, file] (int result, juce::String tailText)
-        {
-            if (safeThis == nullptr || result != 1)
-                return;
-
-            tailText = tailText.trim().replaceCharacter (',', '.');
-            bool hasDigit = false;
-            for (int index = 0; index < tailText.length(); ++index)
-            {
-                if (juce::CharacterFunctions::isDigit (tailText[index]))
-                {
-                    hasDigit = true;
-                    break;
-                }
-            }
-            const double tailSeconds = tailText.getDoubleValue();
-            if (! hasDigit || ! std::isfinite (tailSeconds) || tailSeconds < 0.0 || tailSeconds > 60.0)
-            {
-                safeThis->setProjectStatus ("The tail must be between 0 and 60 seconds.");
-                return;
-            }
-
-            safeThis->startWavRender (file, tailSeconds);
-        });
-}
-
-void MainComponent::startWavRender (const juce::File& file, double tailSeconds)
+void MainComponent::startAudioRender (const juce::File& file, const AudioExportDialog::Result& request)
 {
     if (audioRenderInProgress || projectFileOperationInProgress
         || ! taskRegistry.tasksForTarget ("track").empty() || restoringProjectPlugins
@@ -7133,25 +7168,10 @@ void MainComponent::startWavRender (const juce::File& file, double tailSeconds)
         return;
     }
 
-    double endBeat = 0.0;
-    for (const auto& track : project.tracks)
-    {
-        if (track->type == roll::TrackType::Audio)
-        {
-            for (const auto& clip : track->audioClips)
-                if (clip->enabled)
-                    endBeat = std::max (endBeat, clip->end());
-        }
-        else
-        {
-            for (const auto& clip : track->clips)
-                if (clip->enabled)
-                    endBeat = std::max (endBeat, clip->end());
-        }
-    }
-
+    const double endBeat = request.useLoopRange ? project.loopEnd : enabledArrangementEndBeat();
+    const double startBeat = request.useLoopRange ? std::max (0.0, project.loopStart) : 0.0;
     const double bpm = engine.graph().getBpm();
-    if (endBeat <= 0.0 || ! std::isfinite (bpm) || bpm <= 0.0)
+    if (endBeat <= startBeat || ! std::isfinite (bpm) || bpm <= 0.0)
     {
         setProjectStatus ("The project has no audio or clips to export.");
         return;
@@ -7159,7 +7179,7 @@ void MainComponent::startWavRender (const juce::File& file, double tailSeconds)
 
     releaseComputerMidiNotes();
     juce::String error;
-    if (! engine.beginOfflineRender (error))
+    if (! engine.beginOfflineRender (error, request.sampleRate))
     {
         setProjectStatus ("Could not start export: " + error);
         return;
@@ -7171,17 +7191,23 @@ void MainComponent::startWavRender (const juce::File& file, double tailSeconds)
     auto task = std::make_shared<TaskScope> (
         taskRegistry, "Renderizando Master: " + file.getFileName(), "global", 0.0, true,
         [cancelled] { cancelled->store (true, std::memory_order_release); });
-    const auto durationSeconds = endBeat * 60.0 / bpm + tailSeconds;
+
+    auto exportOptions = request.exportOptions;
+    exportOptions.startBeat = startBeat;
+    const auto durationSeconds = (endBeat - startBeat) * 60.0 / bpm + request.tailSeconds;
+    const juce::String formatLabel = exportOptions.format == AudioExportFormat::Flac ? "FLAC"
+                                   : exportOptions.format == AudioExportFormat::Mp3  ? "MP3"
+                                                                                     : "WAV";
     const std::weak_ptr<std::atomic<bool>> token = lifetimeToken;
 
-    projectFilePool.addJob ([this, token, task, cancelled, file, durationSeconds]
+    projectFilePool.addJob ([this, token, task, cancelled, file, durationSeconds, exportOptions, formatLabel]
     {
-        const auto result = engine.renderMasterToWav (
-            file, durationSeconds,
+        const auto result = engine.renderMaster (
+            file, durationSeconds, exportOptions,
             [task] (double progress) { task->setProgress (progress); },
             [cancelled] { return cancelled->load (std::memory_order_acquire); });
 
-        juce::MessageManager::callAsync ([this, token, task, cancelled, file, result]
+        juce::MessageManager::callAsync ([this, token, task, cancelled, file, result, formatLabel]
         {
             const auto alive = token.lock();
             if (alive == nullptr || ! alive->load())
@@ -7195,7 +7221,7 @@ void MainComponent::startWavRender (const juce::File& file, double tailSeconds)
             if (cancelled->load (std::memory_order_acquire))
                 setProjectStatus ("Audio export cancelled.");
             else if (result.failed())
-                setProjectStatus ("WAV export failed: " + result.getErrorMessage());
+                setProjectStatus (formatLabel + " export failed: " + result.getErrorMessage());
             else
                 setProjectStatus ("Master exported: " + file.getFullPathName());
         });

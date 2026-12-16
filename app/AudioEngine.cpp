@@ -11,6 +11,7 @@
 #include "FilterMasterProcessor.h"
 #include "MeterMasterProcessor.h"
 #include <juce_dsp/juce_dsp.h>
+#include <shine.h>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -3174,15 +3175,21 @@ void AudioEngine::setAudioPreviewGain (float gain)
 
 bool AudioEngine::beginOfflineRender (juce::String& error)
 {
-    return beginOfflineRenderInternal (error, -1);
+    return beginOfflineRenderInternal (error, -1, 0.0);
+}
+
+bool AudioEngine::beginOfflineRender (juce::String& error, double requestedSampleRate)
+{
+    return beginOfflineRenderInternal (error, -1, requestedSampleRate);
 }
 
 bool AudioEngine::beginOfflineTrackRender (int trackId, juce::String& error)
 {
-    return beginOfflineRenderInternal (error, trackId);
+    return beginOfflineRenderInternal (error, trackId, 0.0);
 }
 
-bool AudioEngine::beginOfflineRenderInternal (juce::String& error, int captureTrackId)
+bool AudioEngine::beginOfflineRenderInternal (juce::String& error, int captureTrackId,
+                                              double requestedSampleRate)
 {
     jassert (juce::MessageManager::getInstance()->isThisTheMessageThread());
     if (offlineRenderActive)
@@ -3209,7 +3216,9 @@ bool AudioEngine::beginOfflineRenderInternal (juce::String& error, int captureTr
     }
 
     auto* device = deviceManager.getCurrentAudioDevice();
-    offlineRenderRate = device != nullptr ? device->getCurrentSampleRate() : seqGraph.getSampleRate();
+    offlineRenderRate = (std::isfinite (requestedSampleRate) && requestedSampleRate > 0.0)
+        ? requestedSampleRate
+        : (device != nullptr ? device->getCurrentSampleRate() : seqGraph.getSampleRate());
     offlineRenderBlockSize = device != nullptr ? device->getCurrentBufferSizeSamples() : seqGraph.getBlockSize();
     if (! std::isfinite (offlineRenderRate) || offlineRenderRate <= 0.0
         || offlineRenderBlockSize <= 0)
@@ -3282,10 +3291,401 @@ bool AudioEngine::beginOfflineRenderInternal (juce::String& error, int captureTr
     return true;
 }
 
-juce::Result AudioEngine::renderMasterToWav (const juce::File& file,
-                                             double durationSeconds,
-                                             std::function<void (double)> onProgress,
-                                             std::function<bool()> shouldCancel)
+namespace
+{
+class MasterAudioFileWriter
+{
+public:
+    virtual ~MasterAudioFileWriter() = default;
+    virtual bool writeBlock (const juce::AudioBuffer<float>& buffer, int numFrames) = 0;
+    virtual bool finalise (juce::String& error) = 0;
+    virtual void abort() = 0;
+};
+
+class JuceFormatMasterWriter final : public MasterAudioFileWriter
+{
+public:
+    static std::unique_ptr<MasterAudioFileWriter> create (
+        const juce::File& file, double sampleRate, const AudioExportOptions& options,
+        std::uint64_t totalFrames, juce::String& error)
+    {
+        const bool isFlac = options.format == AudioExportFormat::Flac;
+        const int bitsPerSample = isFlac
+            ? (options.bitsPerSample == 16 ? 16 : 24)
+            : (options.bitsPerSample == 16 ? 16 : (options.bitsPerSample == 32 ? 32 : 24));
+
+        if (! isFlac)
+        {
+            constexpr std::uint64_t maxWavDataBytes = 0xffffffffULL - 4096;
+            const auto bytesPerStereoFrame = static_cast<std::uint64_t> (2 * (bitsPerSample / 8));
+            const auto maxFrames = maxWavDataBytes / std::max<std::uint64_t> (1, bytesPerStereoFrame);
+            if (totalFrames > maxFrames)
+            {
+                error = "The render is too long for a standard WAV file.";
+                return {};
+            }
+        }
+
+        auto fileStream = std::make_unique<juce::FileOutputStream> (file);
+        if (! fileStream->openedOk())
+        {
+            error = juce::String ("Could not create the ") + (isFlac ? "FLAC" : "WAV") + " file.";
+            return {};
+        }
+
+        std::unique_ptr<juce::OutputStream> outputStream (std::move (fileStream));
+        std::unique_ptr<juce::AudioFormat> format;
+        if (isFlac)
+            format = std::make_unique<juce::FlacAudioFormat>();
+        else
+            format = std::make_unique<juce::WavAudioFormat>();
+
+        auto writerOptions = juce::AudioFormatWriterOptions{}
+            .withSampleRate (sampleRate)
+            .withNumChannels (2)
+            .withBitsPerSample (bitsPerSample);
+        if (isFlac)
+            writerOptions = writerOptions.withQualityOptionIndex (
+                std::clamp (options.flacCompressionLevel, 0, 8));
+
+        auto writer = format->createWriterFor (outputStream, writerOptions);
+        if (writer == nullptr)
+        {
+            outputStream.reset();
+            file.deleteFile();
+            error = juce::String ("Could not initialise the ") + (isFlac ? "FLAC" : "WAV") + " writer.";
+            return {};
+        }
+
+        return std::unique_ptr<MasterAudioFileWriter> (
+            new JuceFormatMasterWriter (file, std::move (writer), isFlac ? "FLAC" : "WAV"));
+    }
+
+    bool writeBlock (const juce::AudioBuffer<float>& buffer, int numFrames) override
+    {
+        return writer != nullptr && writer->writeFromAudioSampleBuffer (buffer, 0, numFrames);
+    }
+
+    bool finalise (juce::String& error) override
+    {
+        if (writer == nullptr)
+        {
+            error = "Failed while finalising the " + formatLabel + " file.";
+            return false;
+        }
+        writer.reset();
+        return true;
+    }
+
+    void abort() override
+    {
+        writer.reset();
+        outputFile.deleteFile();
+    }
+
+private:
+    JuceFormatMasterWriter (const juce::File& file,
+                            std::unique_ptr<juce::AudioFormatWriter> w,
+                            juce::String label)
+        : outputFile (file), writer (std::move (w)), formatLabel (std::move (label))
+    {
+    }
+
+    juce::File outputFile;
+    std::unique_ptr<juce::AudioFormatWriter> writer;
+    juce::String formatLabel;
+};
+
+class ShineMp3MasterWriter final : public MasterAudioFileWriter
+{
+public:
+    ~ShineMp3MasterWriter() override
+    {
+        closeEncoder();
+    }
+
+    static std::unique_ptr<MasterAudioFileWriter> create (
+        const juce::File& file, double sourceSampleRate, const AudioExportOptions& options,
+        juce::String& error)
+    {
+        const int roundedRate = static_cast<int> (std::lround (sourceSampleRate));
+        int targetRate = roundedRate;
+        bool needsResample = false;
+        if (shine_find_samplerate_index (roundedRate) < 0)
+        {
+            targetRate = std::fmod (sourceSampleRate, 44100.0) < 1.0 ? 44100 : 48000;
+            needsResample = true;
+        }
+
+        int bitrate = options.mp3BitrateKbps;
+        if (shine_check_config (targetRate, bitrate) < 0)
+            bitrate = 320;
+        if (shine_check_config (targetRate, bitrate) < 0)
+        {
+            error = "The selected MP3 sample rate or bitrate is not supported.";
+            return {};
+        }
+
+        shine_config_t config {};
+        shine_set_config_mpeg_defaults (&config.mpeg);
+        config.wave.channels = 2;
+        config.wave.samplerate = targetRate;
+        config.mpeg.mode = SHINE_JOINT_STEREO;
+        config.mpeg.bitrate = bitrate;
+        config.mpeg.quality = SHINE_QUALITY_MAX;
+
+        auto* encoder = shine_initialise (&config);
+        if (encoder == nullptr)
+        {
+            error = "Could not initialise the MP3 encoder.";
+            return {};
+        }
+
+        auto stream = std::make_unique<juce::FileOutputStream> (file);
+        if (! stream->openedOk())
+        {
+            shine_close (encoder);
+            error = "Could not create the MP3 file.";
+            return {};
+        }
+
+        auto instance = std::unique_ptr<ShineMp3MasterWriter> (
+            new ShineMp3MasterWriter (file, std::move (stream), encoder,
+                                      sourceSampleRate, targetRate, needsResample));
+        if (! instance->writeInitialInfoFrame (error))
+        {
+            instance->abort();
+            return {};
+        }
+
+        return instance;
+    }
+
+    bool writeBlock (const juce::AudioBuffer<float>& buffer, int numFrames) override
+    {
+        if (encoder == nullptr || stream == nullptr || numFrames <= 0)
+            return encoder != nullptr && stream != nullptr && numFrames == 0;
+
+        const float* left = buffer.getReadPointer (0);
+        const float* right = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : left;
+
+        if (! needsResample)
+            return pushFloatSamples (left, right, numFrames);
+
+        pendingInput[0].insert (pendingInput[0].end(), left, left + numFrames);
+        pendingInput[1].insert (pendingInput[1].end(), right, right + numFrames);
+
+        constexpr int resampleChunk = 1024;
+        const auto requiredInput = static_cast<std::size_t> (
+            std::ceil (static_cast<double> (resampleChunk) * resampleRatio)) + 8;
+        while (pendingInput[0].size() >= requiredInput && pendingInput[1].size() >= requiredInput)
+        {
+            std::array<float, resampleChunk> outLeft {};
+            std::array<float, resampleChunk> outRight {};
+            const int usedLeft = resamplers[0].process (
+                resampleRatio, pendingInput[0].data(), outLeft.data(), resampleChunk);
+            const int usedRight = resamplers[1].process (
+                resampleRatio, pendingInput[1].data(), outRight.data(), resampleChunk);
+            pendingInput[0].erase (pendingInput[0].begin(), pendingInput[0].begin() + usedLeft);
+            pendingInput[1].erase (pendingInput[1].begin(), pendingInput[1].begin() + usedRight);
+            if (! pushFloatSamples (outLeft.data(), outRight.data(), resampleChunk))
+                return false;
+        }
+        return true;
+    }
+
+    bool finalise (juce::String& error) override
+    {
+        if (encoder == nullptr || stream == nullptr)
+        {
+            error = "MP3 encoder is not active.";
+            return false;
+        }
+
+        if (needsResample && ! pendingInput[0].empty())
+        {
+            const int available = static_cast<int> (std::min (pendingInput[0].size(), pendingInput[1].size()));
+            const int outCount = std::max (1, static_cast<int> (
+                std::ceil (static_cast<double> (available) / resampleRatio)));
+            std::vector<float> outLeft (static_cast<std::size_t> (outCount), 0.0f);
+            std::vector<float> outRight (static_cast<std::size_t> (outCount), 0.0f);
+            resamplers[0].process (resampleRatio, pendingInput[0].data(), outLeft.data(), outCount, available, 0);
+            resamplers[1].process (resampleRatio, pendingInput[1].data(), outRight.data(), outCount, available, 0);
+            pendingInput[0].clear();
+            pendingInput[1].clear();
+            if (! pushFloatSamples (outLeft.data(), outRight.data(), outCount))
+            {
+                error = "Failed while encoding final MP3 samples.";
+                return false;
+            }
+        }
+
+        if (stagedSamples > 0)
+        {
+            std::fill (stagingLeft.begin() + stagedSamples, stagingLeft.end(), static_cast<std::int16_t> (0));
+            std::fill (stagingRight.begin() + stagedSamples, stagingRight.end(), static_cast<std::int16_t> (0));
+            if (! encodeStagedFrame())
+            {
+                error = "Failed while writing the final MP3 frame.";
+                return false;
+            }
+            stagedSamples = 0;
+        }
+
+        int flushedBytes = 0;
+        if (auto* data = shine_flush (encoder, &flushedBytes); flushedBytes < 0)
+        {
+            error = "Failed while flushing the MP3 encoder.";
+            return false;
+        }
+        else if (flushedBytes > 0 && data != nullptr)
+        {
+            if (! stream->write (data, static_cast<std::size_t> (flushedBytes)))
+            {
+                error = "Failed while writing flushed MP3 frames.";
+                return false;
+            }
+        }
+
+        if (infoFrameBytes > 0)
+        {
+            int updatedBytes = 0;
+            auto* infoData = shine_info_frame (encoder, SHINE_INFO_FORMAT, totalInputSamples, &updatedBytes);
+            if (infoData != nullptr && updatedBytes == infoFrameBytes && stream->setPosition (0))
+                stream->write (infoData, static_cast<std::size_t> (updatedBytes));
+        }
+
+        stream->flush();
+        const bool ok = ! stream->getStatus().failed();
+        stream.reset();
+        closeEncoder();
+        if (! ok)
+            error = "Failed while flushing the MP3 file.";
+        return ok;
+    }
+
+    void abort() override
+    {
+        stream.reset();
+        closeEncoder();
+        outputFile.deleteFile();
+    }
+
+private:
+    ShineMp3MasterWriter (const juce::File& file,
+                          std::unique_ptr<juce::FileOutputStream> s,
+                          shine_t enc,
+                          double sourceSampleRate,
+                          int encodedSampleRate,
+                          bool resample)
+        : outputFile (file),
+          stream (std::move (s)),
+          encoder (enc),
+          needsResample (resample),
+          resampleRatio (sourceSampleRate / static_cast<double> (encodedSampleRate)),
+          passSamples (shine_samples_per_pass (enc)),
+          stagingLeft (static_cast<std::size_t> (passSamples), 0),
+          stagingRight (static_cast<std::size_t> (passSamples), 0)
+    {
+    }
+
+    bool writeInitialInfoFrame (juce::String& error)
+    {
+        int bytes = 0;
+        auto* frame = shine_info_frame (encoder, SHINE_INFO_FORMAT, 0, &bytes);
+        if (bytes < 0)
+        {
+            error = "Failed to generate MP3 header.";
+            return false;
+        }
+        if (bytes > 0 && frame != nullptr)
+        {
+            if (! stream->write (frame, static_cast<std::size_t> (bytes)))
+            {
+                error = "Failed to write MP3 header.";
+                return false;
+            }
+            infoFrameBytes = bytes;
+        }
+        return true;
+    }
+
+    bool pushFloatSamples (const float* left, const float* right, int numFrames)
+    {
+        for (int index = 0; index < numFrames; ++index)
+        {
+            const auto toInt16 = [] (float value) -> std::int16_t
+            {
+                const float clamped = std::clamp (value, -1.0f, 1.0f);
+                return static_cast<std::int16_t> (std::clamp (
+                    std::lround (clamped * 32767.0f), -32768L, 32767L));
+            };
+
+            stagingLeft[static_cast<std::size_t> (stagedSamples)] = toInt16 (left[index]);
+            stagingRight[static_cast<std::size_t> (stagedSamples)] = toInt16 (right[index]);
+            ++stagedSamples;
+            ++totalInputSamples;
+
+            if (stagedSamples == passSamples)
+            {
+                if (! encodeStagedFrame())
+                    return false;
+                stagedSamples = 0;
+            }
+        }
+        return true;
+    }
+
+    bool encodeStagedFrame()
+    {
+        std::int16_t* channels[2] { stagingLeft.data(), stagingRight.data() };
+        int written = 0;
+        auto* encoded = shine_encode_buffer (encoder, channels, &written);
+        if (written < 0)
+            return false;
+        if (written > 0 && encoded != nullptr)
+            return stream->write (encoded, static_cast<std::size_t> (written));
+        return true;
+    }
+
+    void closeEncoder()
+    {
+        if (encoder != nullptr)
+        {
+            shine_close (encoder);
+            encoder = nullptr;
+        }
+    }
+
+    juce::File outputFile;
+    std::unique_ptr<juce::FileOutputStream> stream;
+    shine_t encoder = nullptr;
+    bool needsResample = false;
+    double resampleRatio = 1.0;
+    int passSamples = 1152;
+    int stagedSamples = 0;
+    int infoFrameBytes = 0;
+    long totalInputSamples = 0;
+    std::vector<std::int16_t> stagingLeft, stagingRight;
+    std::array<std::vector<float>, 2> pendingInput;
+    std::array<juce::LagrangeInterpolator, 2> resamplers;
+};
+
+std::unique_ptr<MasterAudioFileWriter> createMasterWriter (
+    const juce::File& file, double sampleRate, const AudioExportOptions& options,
+    std::uint64_t totalFrames, juce::String& error)
+{
+    if (options.format == AudioExportFormat::Mp3)
+        return ShineMp3MasterWriter::create (file, sampleRate, options, error);
+    return JuceFormatMasterWriter::create (file, sampleRate, options, totalFrames, error);
+}
+} // namespace
+
+juce::Result AudioEngine::renderMaster (const juce::File& file,
+                                        double durationSeconds,
+                                        const AudioExportOptions& options,
+                                        std::function<void (double)> onProgress,
+                                        std::function<bool()> shouldCancel)
 {
     if (! offlineRenderActive)
         return juce::Result::fail ("Offline rendering was not prepared.");
@@ -3293,73 +3693,169 @@ juce::Result AudioEngine::renderMasterToWav (const juce::File& file,
         return juce::Result::fail ("The requested render duration is invalid.");
 
     const double frameCount = std::ceil (durationSeconds * offlineRenderRate);
-    constexpr std::uint64_t maxWavDataBytes = 0xffffffffULL - 4096;
-    constexpr std::uint64_t bytesPerStereoFrame = 2 * 3;
-    const auto maxFrames = maxWavDataBytes / bytesPerStereoFrame;
-    if (! std::isfinite (frameCount) || frameCount < 1.0
-        || frameCount > static_cast<double> (maxFrames))
-        return juce::Result::fail ("The render is too long for a standard WAV file.");
-
-    auto fileStream = std::make_unique<juce::FileOutputStream> (file);
-    if (! fileStream->openedOk())
-        return juce::Result::fail ("Could not create the WAV file.");
-
-    std::unique_ptr<juce::OutputStream> outputStream (std::move (fileStream));
-    juce::WavAudioFormat wavFormat;
-    const juce::AudioFormatWriterOptions writerOptions;
-    auto writer = wavFormat.createWriterFor (outputStream,
-        writerOptions.withSampleRate (offlineRenderRate)
-                     .withNumChannels (2)
-                     .withBitsPerSample (24));
-    if (writer == nullptr)
-    {
-        outputStream.reset();
-        file.deleteFile();
-        return juce::Result::fail ("Could not initialise the WAV writer.");
-    }
+    if (! std::isfinite (frameCount) || frameCount < 1.0)
+        return juce::Result::fail ("The requested render duration is invalid.");
 
     const auto totalFrames = static_cast<std::uint64_t> (frameCount);
-    juce::AudioBuffer<float> buffer (2, offlineRenderBlockSize);
-    juce::MidiBuffer midi;
-    std::uint64_t renderedFrames = 0;
-    while (renderedFrames < totalFrames)
+    if (options.startBeat > 0.0)
+        seqGraph.seek (options.startBeat);
+
+    if (! options.normalize)
     {
-        if (shouldCancel && shouldCancel())
+        juce::String writerError;
+        auto writer = createMasterWriter (file, offlineRenderRate, options, totalFrames, writerError);
+        if (writer == nullptr)
+            return juce::Result::fail (writerError);
+
+        juce::AudioBuffer<float> buffer (2, offlineRenderBlockSize);
+        juce::MidiBuffer midi;
+        std::uint64_t renderedFrames = 0;
+        while (renderedFrames < totalFrames)
         {
-            writer.reset();
-            outputStream.reset();
-            file.deleteFile();
-            return juce::Result::fail ("Audio export cancelled.");
+            if (shouldCancel && shouldCancel())
+            {
+                writer->abort();
+                return juce::Result::fail ("Audio export cancelled.");
+            }
+
+            buffer.clear();
+            midi.clear();
+            seqGraph.processBlock (buffer, midi);
+            if (const auto failedPlugin = failedPluginName(); failedPlugin.isNotEmpty())
+            {
+                writer->abort();
+                return juce::Result::fail ("Plugin failed during offline rendering: " + failedPlugin);
+            }
+
+            const int framesToWrite = static_cast<int> (std::min<std::uint64_t> (
+                static_cast<std::uint64_t> (offlineRenderBlockSize), totalFrames - renderedFrames));
+            if (! writer->writeBlock (buffer, framesToWrite))
+            {
+                writer->abort();
+                return juce::Result::fail ("Failed while writing the exported audio file.");
+            }
+
+            renderedFrames += static_cast<std::uint64_t> (framesToWrite);
+            if (onProgress)
+                onProgress (static_cast<double> (renderedFrames) / static_cast<double> (totalFrames));
         }
 
-        buffer.clear();
-        midi.clear();
-        seqGraph.processBlock (buffer, midi);
-        if (const auto failedPlugin = failedPluginName(); failedPlugin.isNotEmpty())
+        juce::String finaliseError;
+        if (! writer->finalise (finaliseError))
         {
-            writer.reset();
-            outputStream.reset();
-            file.deleteFile();
-            return juce::Result::fail ("Plugin failed during offline rendering: " + failedPlugin);
+            writer->abort();
+            return juce::Result::fail (finaliseError);
         }
-
-        const int framesToWrite = static_cast<int> (std::min<std::uint64_t> (
-            static_cast<std::uint64_t> (offlineRenderBlockSize), totalFrames - renderedFrames));
-        if (! writer->writeFromAudioSampleBuffer (buffer, 0, framesToWrite))
-        {
-            writer.reset();
-            outputStream.reset();
-            file.deleteFile();
-            return juce::Result::fail ("Failed while writing the WAV file.");
-        }
-
-        renderedFrames += static_cast<std::uint64_t> (framesToWrite);
-        if (onProgress)
-            onProgress (static_cast<double> (renderedFrames) / static_cast<double> (totalFrames));
+        return juce::Result::ok();
     }
 
-    writer.reset();
+    juce::TemporaryFile tempWav (".wav");
+    {
+        auto tempStream = std::make_unique<juce::FileOutputStream> (tempWav.getFile());
+        if (! tempStream->openedOk())
+            return juce::Result::fail ("Could not create temporary render buffer.");
+
+        std::unique_ptr<juce::OutputStream> outputStream (std::move (tempStream));
+        juce::WavAudioFormat wavFormat;
+        auto tempWriter = wavFormat.createWriterFor (outputStream,
+            juce::AudioFormatWriterOptions{}
+                .withSampleRate (offlineRenderRate)
+                .withNumChannels (2)
+                .withBitsPerSample (32));
+        if (tempWriter == nullptr)
+            return juce::Result::fail ("Could not initialise temporary render buffer.");
+
+        float peakMagnitude = 0.0f;
+        juce::AudioBuffer<float> buffer (2, offlineRenderBlockSize);
+        juce::MidiBuffer midi;
+        std::uint64_t renderedFrames = 0;
+        while (renderedFrames < totalFrames)
+        {
+            if (shouldCancel && shouldCancel())
+                return juce::Result::fail ("Audio export cancelled.");
+
+            buffer.clear();
+            midi.clear();
+            seqGraph.processBlock (buffer, midi);
+            if (const auto failedPlugin = failedPluginName(); failedPlugin.isNotEmpty())
+                return juce::Result::fail ("Plugin failed during offline rendering: " + failedPlugin);
+
+            const int framesToWrite = static_cast<int> (std::min<std::uint64_t> (
+                static_cast<std::uint64_t> (offlineRenderBlockSize), totalFrames - renderedFrames));
+            peakMagnitude = std::max (peakMagnitude, buffer.getMagnitude (0, framesToWrite));
+            if (! tempWriter->writeFromAudioSampleBuffer (buffer, 0, framesToWrite))
+                return juce::Result::fail ("Failed while buffering rendered audio.");
+
+            renderedFrames += static_cast<std::uint64_t> (framesToWrite);
+            if (onProgress)
+                onProgress (0.85 * static_cast<double> (renderedFrames) / static_cast<double> (totalFrames));
+        }
+        tempWriter.reset();
+
+        juce::String writerError;
+        auto writer = createMasterWriter (file, offlineRenderRate, options, totalFrames, writerError);
+        if (writer == nullptr)
+            return juce::Result::fail (writerError);
+
+        juce::WavAudioFormat readFormat;
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (
+            readFormat.createReaderFor (tempWav.getFile().createInputStream().release(), true));
+        if (reader == nullptr)
+        {
+            writer->abort();
+            return juce::Result::fail ("Could not read temporary render buffer.");
+        }
+
+        const float targetPeak = std::pow (10.0f, -0.1f / 20.0f);
+        const float gain = peakMagnitude > 1.0e-6f ? (targetPeak / peakMagnitude) : 1.0f;
+        std::uint64_t writtenFrames = 0;
+        while (writtenFrames < totalFrames)
+        {
+            if (shouldCancel && shouldCancel())
+            {
+                writer->abort();
+                return juce::Result::fail ("Audio export cancelled.");
+            }
+
+            const int framesToRead = static_cast<int> (std::min<std::uint64_t> (
+                static_cast<std::uint64_t> (offlineRenderBlockSize), totalFrames - writtenFrames));
+            buffer.clear();
+            if (! reader->read (&buffer, 0, framesToRead,
+                                static_cast<juce::int64> (writtenFrames), true, true))
+            {
+                writer->abort();
+                return juce::Result::fail ("Failed while reading temporary render buffer.");
+            }
+            buffer.applyGain (0, framesToRead, gain);
+            if (! writer->writeBlock (buffer, framesToRead))
+            {
+                writer->abort();
+                return juce::Result::fail ("Failed while writing the exported audio file.");
+            }
+
+            writtenFrames += static_cast<std::uint64_t> (framesToRead);
+            if (onProgress)
+                onProgress (0.85 + 0.15 * static_cast<double> (writtenFrames) / static_cast<double> (totalFrames));
+        }
+
+        juce::String finaliseError;
+        if (! writer->finalise (finaliseError))
+        {
+            writer->abort();
+            return juce::Result::fail (finaliseError);
+        }
+    }
+
     return juce::Result::ok();
+}
+
+juce::Result AudioEngine::renderMasterToWav (const juce::File& file,
+                                             double durationSeconds,
+                                             std::function<void (double)> onProgress,
+                                             std::function<bool()> shouldCancel)
+{
+    return renderMaster (file, durationSeconds, AudioExportOptions{},
+                         std::move (onProgress), std::move (shouldCancel));
 }
 
 juce::Result AudioEngine::renderTrackRange (double startBeat,

@@ -524,8 +524,33 @@ std::size_t audioClipWaveformSignature (
 juce::String formatTimelineTime (double seconds)
 {
     const int totalSeconds = std::max (0, juce::roundToInt (seconds));
-    return juce::String (totalSeconds / 60).paddedLeft ('0', 2)
-         + ":" + juce::String (totalSeconds % 60).paddedLeft ('0', 2);
+    const int hours = totalSeconds / 3600;
+    const int minutes = (totalSeconds % 3600) / 60;
+    const int secs = totalSeconds % 60;
+    if (hours > 0)
+        return juce::String (hours) + ":"
+             + juce::String (minutes).paddedLeft ('0', 2) + ":"
+             + juce::String (secs).paddedLeft ('0', 2);
+    return juce::String (minutes).paddedLeft ('0', 2)
+         + ":" + juce::String (secs).paddedLeft ('0', 2);
+}
+
+juce::String formatPlayheadTime (double seconds)
+{
+    const double clamped = std::max (0.0, std::isfinite (seconds) ? seconds : 0.0);
+    const auto totalCentiseconds = static_cast<juce::int64> (std::floor (clamped * 100.0 + 1.0e-6));
+    const auto totalSeconds = totalCentiseconds / 100;
+    const auto centiseconds = totalCentiseconds % 100;
+    const auto hours = totalSeconds / 3600;
+    const auto minutes = (totalSeconds % 3600) / 60;
+    const auto secs = totalSeconds % 60;
+    const auto csText = juce::String (centiseconds).paddedLeft ('0', 2);
+    if (hours > 0)
+        return juce::String (hours) + ":"
+             + juce::String (minutes).paddedLeft ('0', 2) + ":"
+             + juce::String (secs).paddedLeft ('0', 2) + "." + csText;
+    return juce::String (minutes).paddedLeft ('0', 2)
+         + ":" + juce::String (secs).paddedLeft ('0', 2) + "." + csText;
 }
 
 int arrangementBarStride (double pixelsPerBeat)
@@ -6563,15 +6588,30 @@ public:
             barsBeforeSegment += barsInSegment;
         }
 
+        int minorBarStride = 1;
+        while (minorBarStride < barsPerLabel && minorBarStride * 4.0 * ppb < 10.0)
+            minorBarStride *= 2;
+
+        const float rulerBottom = static_cast<float> (getHeight());
+        const float minorTickTop = std::max (12.0f, rulerBottom - 5.0f);
+        const float beatTickTop = std::max (12.0f, rulerBottom - 4.0f);
+
+        // Pass 1: bar ticks (major bars span the label band; minor bars sit at the bottom edge).
         for (const auto& [beat, barNumber] : visibleBars)
         {
             const int x = juce::roundToInt (beat * ppb);
-            g.setColour (theme::text());
-            g.drawVerticalLine (x, 15.0f, static_cast<float> (getHeight()));
-            if ((barNumber - 1) % barsPerLabel == 0)
-                g.drawText (juce::String (barNumber), x + 3, 15,
-                            std::clamp (juce::roundToInt (barsPerLabel * 4.0 * ppb) - 6, 32, 64),
-                            getHeight() - 15, juce::Justification::centredLeft, false);
+            const int zeroBasedBar = barNumber - 1;
+            const bool isMajor = (zeroBasedBar % barsPerLabel == 0);
+            if (isMajor)
+            {
+                g.setColour (theme::textDim());
+                g.drawVerticalLine (x, 12.0f, rulerBottom);
+            }
+            else if (zeroBasedBar % minorBarStride == 0)
+            {
+                g.setColour (theme::textDim().withAlpha (0.55f));
+                g.drawVerticalLine (x, minorTickTop, rulerBottom);
+            }
         }
 
         for (const auto& signature : project.timeSignatures)
@@ -6585,6 +6625,7 @@ public:
                         x + 3, 1, 38, 13, juce::Justification::centredLeft, true);
         }
 
+        // Pass 2: beat ticks along the bottom edge so they stay below bar labels.
         const int firstBeat = std::max (0, static_cast<int> (std::floor (visibleStartBeat)));
         const int lastBeat = static_cast<int> (std::ceil (visibleEndBeat));
         for (int beat = firstBeat; beat <= lastBeat; ++beat)
@@ -6594,8 +6635,21 @@ public:
             if (bar || ppb < 14.0)
                 continue;
             const int x = juce::roundToInt (beat * ppb);
-            g.setColour (theme::textDim());
-            g.drawVerticalLine (x, 23.0f, static_cast<float> (getHeight()));
+            g.setColour (theme::textDim().withAlpha (0.45f));
+            g.drawVerticalLine (x, beatTickTop, rulerBottom);
+        }
+
+        // Pass 3: bar numbers drawn after ticks in the band above minor/beat ticks.
+        g.setColour (theme::text());
+        const int labelHeight = std::max (10, getHeight() - 17);
+        for (const auto& [beat, barNumber] : visibleBars)
+        {
+            if ((barNumber - 1) % barsPerLabel != 0)
+                continue;
+            const int x = juce::roundToInt (beat * ppb);
+            g.drawText (juce::String (barNumber), x + 4, 12,
+                        std::clamp (juce::roundToInt (barsPerLabel * 4.0 * ppb) - 6, 32, 64),
+                        labelHeight, juce::Justification::centredLeft, false);
         }
 
         g.setColour (theme::playhead());
@@ -7104,15 +7158,20 @@ private:
     }
 };
 
-class ArrangementView::TimeRuler final : public juce::Component
+class ArrangementView::TimeRuler final : public juce::Component,
+                                         public juce::SettableTooltipClient
 {
 public:
-    explicit TimeRuler (ArrangementView& o) : owner (o) {}
+    explicit TimeRuler (ArrangementView& o) : owner (o)
+    {
+        setTooltip ("Time ruler (MM:SS) - click or drag to seek");
+    }
 
     void paint (juce::Graphics& g) override
     {
-        theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f,
-                                  theme::panelLight().darker (0.12f));
+        g.fillAll (theme::panel().darker (0.12f));
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
 
         const double pixelsPerSecond = owner.pixelsPerBeat * owner.bpm / 60.0;
         if (pixelsPerSecond <= 0.0)
@@ -7122,31 +7181,73 @@ public:
                                                 60.0, 120.0, 300.0, 600.0,
                                                 1200.0, 1800.0, 3600.0 };
         const auto interval = *std::find_if (std::begin (intervals), std::end (intervals),
-            [pixelsPerSecond] (double seconds) { return seconds * pixelsPerSecond >= 100.0; });
+            [pixelsPerSecond] (double seconds) { return seconds * pixelsPerSecond >= 92.0; });
+        const int subdivisions = (interval == 1.0 || interval == 5.0 || interval == 10.0) ? 5
+                               : (interval == 2.0 || interval == 60.0 || interval == 120.0) ? 4
+                               : (interval == 15.0 || interval == 30.0) ? 3
+                               : 4;
+        const double subInterval = interval / static_cast<double> (subdivisions);
+        const bool drawMinorTicks = subInterval * pixelsPerSecond >= 12.0;
+
         const auto clip = g.getClipBounds();
         const int firstTick = std::max (0, static_cast<int> (std::floor (
             clip.getX() / (interval * pixelsPerSecond))));
         const int lastTick = static_cast<int> (std::ceil (
             clip.getRight() / (interval * pixelsPerSecond)));
 
-        g.setFont (theme::fontOptions (11.5f));
+        g.setFont (Fonts::mono (10.5f));
         for (int tick = firstTick; tick <= lastTick; ++tick)
         {
             const double seconds = tick * interval;
             const int x = juce::roundToInt (seconds * pixelsPerSecond);
-            g.setColour (theme::border().brighter (0.25f));
-            g.drawVerticalLine (x, 5.0f, static_cast<float> (getHeight() - 1));
+            g.setColour (theme::border().brighter (0.28f));
+            g.drawVerticalLine (x, 2.0f, static_cast<float> (getHeight() - 1));
             g.setColour (theme::textDim());
-            g.drawText (formatTimelineTime (seconds), x + 5, 3, 52, getHeight() - 6,
+            g.drawText (formatTimelineTime (seconds), x + 5, 2, 64, getHeight() - 4,
                         juce::Justification::centredLeft, false);
+
+            if (drawMinorTicks && tick < lastTick)
+            {
+                g.setColour (theme::border().withAlpha (0.55f));
+                for (int sub = 1; sub < subdivisions; ++sub)
+                {
+                    const int subX = juce::roundToInt ((seconds + sub * subInterval) * pixelsPerSecond);
+                    g.drawVerticalLine (subX, 1.0f, 6.0f);
+                }
+            }
         }
 
         const int playheadX = juce::roundToInt (owner.playhead * owner.pixelsPerBeat);
-        g.setColour (theme::playhead().withAlpha (0.8f));
-        g.drawVerticalLine (playheadX, 2.0f, static_cast<float> (getHeight() - 1));
+        g.setColour (theme::playhead().withAlpha (0.85f));
+        g.drawVerticalLine (playheadX, 1.0f, static_cast<float> (getHeight() - 1));
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+            return;
+        seekToX (e.position.x);
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+            return;
+        seekToX (e.position.x);
     }
 
 private:
+    void seekToX (float x) const
+    {
+        if (owner.pixelsPerBeat <= 0.0)
+            return;
+        const double beat = std::max (0.0, static_cast<double> (x) / owner.pixelsPerBeat);
+        if (owner.onSeek)
+            owner.onSeek (beat);
+        if (owner.onArrangementSeekRequested)
+            owner.onArrangementSeekRequested (beat);
+    }
+
     ArrangementView& owner;
 };
 
@@ -9336,11 +9437,12 @@ ArrangementView::ArrangementView (ProjectModel& p) : project (p)
     };
     automationTargetButton.onClick = [this] { showAutomationTargetMenu(); };
     timeRulerHolder.addAndMakeVisible (*timeRuler);
-    timeReadout.setColour (juce::Label::backgroundColourId, theme::panelLight());
+    timeReadout.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
     timeReadout.setColour (juce::Label::textColourId, theme::text());
     timeReadout.setFont (Fonts::mono (11.5f));
     timeReadout.setJustificationType (juce::Justification::centred);
-    timeReadout.setTooltip ("Current project position");
+    timeReadout.setTooltip ("Current project time (MM:SS.ms)");
+    timeReadout.setText (formatPlayheadTime (0.0), juce::dontSendNotification);
     headerToggleButton.onClick = [this] { toggleTrackHeaders(); };
     addTrackButton.onClick = [this] { project.addTrack(); };
     addAudioTrackButton.onClick = [this] { project.addTrack (roll::TrackType::Audio); };
@@ -10083,7 +10185,7 @@ void ArrangementView::setPlayhead (double beats)
             timeRuler->repaint (newX - 2, 0, 5, timeRulerHeight);
         }
     }
-    timeReadout.setText (formatTimelineTime (playhead * 60.0 / bpm),
+    timeReadout.setText (formatPlayheadTime (playhead * 60.0 / bpm),
                          juce::dontSendNotification);
     overview->repaint();
     updateAutomationStatus();
@@ -10112,7 +10214,7 @@ void ArrangementView::setBpm (double beatsPerMinute)
         return;
 
     bpm = beatsPerMinute;
-    timeReadout.setText (formatTimelineTime (playhead * 60.0 / bpm),
+    timeReadout.setText (formatPlayheadTime (playhead * 60.0 / bpm),
                          juce::dontSendNotification);
     timeRuler->repaint();
 }
@@ -10469,6 +10571,29 @@ void ArrangementView::paint (juce::Graphics& g)
         g.drawVerticalLine (topHeaderBar.getX(),
                             static_cast<float> (topHeaderBar.getY()),
                             static_cast<float> (area.getBottom()));
+    }
+
+    if (timeRulerHeight > 0)
+    {
+        auto readoutBounds = juce::Rectangle<int> (
+            paneX, area.getBottom() - timeRulerHeight, paneWidth, timeRulerHeight);
+        g.setColour (theme::panel().darker (0.14f));
+        g.fillRect (readoutBounds);
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (readoutBounds.getY(),
+                              static_cast<float> (readoutBounds.getX()),
+                              static_cast<float> (readoutBounds.getRight()));
+        g.drawVerticalLine (readoutBounds.getX(),
+                            static_cast<float> (readoutBounds.getY()),
+                            static_cast<float> (readoutBounds.getBottom()));
+        if (trackHeadersVisible)
+        {
+            const auto pill = readoutBounds.reduced (12, 3).toFloat();
+            g.setColour (theme::ThemeColors::bg_surface);
+            g.fillRoundedRectangle (pill, 4.0f);
+            g.setColour (theme::border().withAlpha (0.55f));
+            g.drawRoundedRectangle (pill, 4.0f, 1.0f);
+        }
     }
 }
 

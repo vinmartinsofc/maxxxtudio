@@ -139,12 +139,14 @@ public:
     std::function<void (double, double, int)> onZoomAt;
     std::function<void()> onFit;
     void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent& e) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool isHovered() const noexcept { return hovered; }
 
 private:
     juce::Rectangle<float> visibleRangeBounds() const;
