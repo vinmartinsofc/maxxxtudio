@@ -107,6 +107,7 @@ public:
     std::function<void (float dx, float dy)> onDrag;    // arrastar: vertical = zoom, horizontal = rolar
     std::function<void (double)> onZoom;
     void setLocators (std::vector<std::pair<int, double>>, int selectedId);
+    void setPlayhead (double beats);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -126,6 +127,7 @@ private:
     bool locatorDragPending = false, locatorDragging = false;
     int draggedLocatorId = -1;
     double locatorGrabOffset = 0.0;
+    double playheadBeats = 0.0;
 };
 
 class PianoRollOverview : public juce::Component, public juce::SettableTooltipClient
@@ -147,13 +149,14 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool isHovered() const noexcept { return hovered; }
+    void setPlayhead (double beats);
 
 private:
     juce::Rectangle<float> visibleRangeBounds() const;
     RollModel& model;
     SyncViewport& viewport;
     int startViewX = 0, anchorScreenX = 0;
-    double zoomStart = 0.0, anchorBeat = 0.0;
+    double zoomStart = 0.0, anchorBeat = 0.0, playheadBeats = 0.0;
     juce::Point<float> startPosition;
     bool dragging = false, hovered = false;
 };
@@ -225,7 +228,7 @@ private:
     double constrainedHorizontalZoom (double requested) const;
     void setHorizontalZoomAt (double requested, double anchorBeat, int anchorScreenX);
 
-    static constexpr int keyWidth = 58, overviewHeight = 22, rulerHeight = 24, velocityHeight = 72;
+    static constexpr int keyWidth = 58, overviewHeight = 26, rulerHeight = 24, velocityHeight = 76;
 
     RollModel& model;
     NoteGrid grid { model };

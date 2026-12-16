@@ -70,34 +70,18 @@ void MxPanel::paint (juce::Graphics& g)
 
     auto header = getLocalBounds().reduced (12, 8);
     const auto titleBounds = header.removeFromTop (18).toFloat();
-    if (skin.isSilver)
-        drawEmbossedLabel (g, title.toUpperCase(), titleBounds,
-                           juce::Font (Fonts::strong (13.0f)),
-                           skin.labelText, skin.grooveLight,
-                           juce::Justification::centredLeft, 0.11f);
-    else
-    {
-        g.setColour (skin.textPrimary);
-        g.setFont (Fonts::strong (13.0f));
-        g.drawText (title, titleBounds.toNearestInt(),
-                    juce::Justification::centredLeft, true);
-    }
+    g.setColour (skin.textPrimary);
+    g.setFont (Fonts::strong (13.0f));
+    g.drawText (title, titleBounds.toNearestInt(),
+                juce::Justification::centredLeft, true);
 
     if (subtitle.isNotEmpty())
     {
         const auto subtitleBounds = header.removeFromTop (15).toFloat();
-        if (skin.isSilver)
-            drawEmbossedLabel (g, subtitle.toUpperCase(), subtitleBounds,
-                               juce::Font (Fonts::label (10.0f)),
-                               skin.textSecondary, skin.grooveLight,
-                               juce::Justification::centredLeft, 0.07f);
-        else
-        {
-            g.setColour (skin.textSecondary);
-            g.setFont (Fonts::label (10.0f));
-            g.drawText (subtitle, subtitleBounds.toNearestInt(),
-                        juce::Justification::centredLeft, true);
-        }
+        g.setColour (skin.textSecondary);
+        g.setFont (Fonts::label (10.0f));
+        g.drawText (subtitle, subtitleBounds.toNearestInt(),
+                    juce::Justification::centredLeft, true);
     }
 }
 
@@ -122,8 +106,7 @@ void MxPanel::parentHierarchyChanged()
 void MxPanel::drawBackground (juce::Graphics& g, juce::Rectangle<float> bounds,
                               juce::Point<int> textureAnchor) const
 {
-    drawMetalPlate (g, bounds, skin, skin.sectionTexture, textureAnchor,
-                    skin.isSilver, false);
+    drawMetalPlate (g, bounds, skin, skin.sectionTexture, textureAnchor, false);
 }
 
 juce::Point<int> MxPanel::getTextureOriginInRoot() const

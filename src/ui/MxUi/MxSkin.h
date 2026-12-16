@@ -27,7 +27,6 @@ struct MxSkin
     inline static constexpr std::array<float, 3> lavaArcGlowAlpha { 0.08f, 0.15f, 0.28f };
 
     juce::Image capImage;
-    juce::Image bezelImage;
     juce::Image lavaKnobBackplateImage;
     juce::Image lavaMeterFillImage;
     juce::Image lavaMeterWellImage;
@@ -114,8 +113,6 @@ struct MxSkin
     juce::Colour labelText;
     juce::Colour grooveDark;
     juce::Colour grooveLight;
-    juce::Colour screwHead;
-    juce::Colour screwSlot;
     juce::Colour meterWell;
     juce::Colour meterScale;
     juce::Colour meterGreen;
@@ -125,20 +122,18 @@ struct MxSkin
     juce::Colour valueFieldBackground;
     juce::Colour valueFieldBorderDark;
     juce::Colour valueFieldBorderLight;
-    bool isSilver = false;
     bool isLava = false;
-    bool showScrews = false;
     float smallKnobFaceContrast = 1.0f;
     float textureOpacity = 0.15f;
 
     juce::Colour inactiveButtonText() const noexcept
     {
-        return isSilver ? pillActiveFg : pillInactiveFg;
+        return pillInactiveFg;
     }
 
     juce::Colour inactiveTabText() const noexcept
     {
-        return isSilver ? textSecondary.darker (0.20f) : textSecondary;
+        return textSecondary;
     }
 
     static MxSkin current (int imageWidth = 256, int imageHeight = 256,

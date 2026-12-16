@@ -211,8 +211,8 @@ void ChorusMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         for (int channel = 0; channel < channels; ++channel)
         {
             const auto index = static_cast<std::size_t> (channel);
-            buffer.setSample (channel, sample,
-                              input[index] * dryGain + wet[index] * wetGain);
+            const float outSample = input[index] * dryGain + wet[index] * wetGain;
+            buffer.setSample (channel, sample, outSample);
             delayLines[index][writeIndex] = input[index] + wet[index] * feedbackAmount;
         }
 
@@ -221,6 +221,19 @@ void ChorusMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         lfoPhase += currentRate / sampleRate;
         if (lfoPhase >= 1.0)
             lfoPhase -= std::floor (lfoPhase);
+    }
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float peak = 0.0f;
+        if (ch < channels)
+        {
+            const float* data = buffer.getReadPointer (ch);
+            for (int i = 0; i < sampleCount; ++i)
+                peak = std::max (peak, std::abs (data[i]));
+        }
+        outputPeaks[static_cast<std::size_t> (ch)].store (
+            std::max (peak, outputPeaks[static_cast<std::size_t> (ch)].load (std::memory_order_relaxed) * 0.88f),
+            std::memory_order_relaxed);
     }
     displayPhase.store (static_cast<float> (lfoPhase), std::memory_order_relaxed);
 }

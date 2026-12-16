@@ -9,6 +9,7 @@
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
+#include "MxSkinManager.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 #include "NativePluginPresets.h"
@@ -263,6 +264,7 @@ private:
 };
 
 class HarmonicMasterEditor final : public juce::AudioProcessorEditor,
+                                   private juce::ChangeListener,
                                    private juce::Timer
 {
 public:
@@ -276,7 +278,8 @@ public:
           controls (state, effect),
           footer (state)
     {
-        uiSkin.textureOpacity = 0.12f;
+        uiSkin.textureOpacity = 0.04f;
+        mx::MxSkinManager::getInstance().addChangeListener (this);
         transferDisplay.setName ("transfer_display");
         transferDisplay.setSkin (uiSkin);
         transferDisplay.setContentPainter ([this] (
@@ -347,6 +350,17 @@ public:
     ~HarmonicMasterEditor() override
     {
         stopTimer();
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        uiSkin = mx::MxSkin::current();
+        uiSkin.textureOpacity = 0.04f;
+        transferDisplay.setSkin (uiSkin);
+        controls.setSkin (uiSkin);
+        footer.setSkin (uiSkin);
+        repaint();
     }
 
     void resized() override

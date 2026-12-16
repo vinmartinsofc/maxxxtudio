@@ -116,10 +116,8 @@ public:
     void setSkin (MxSkin newSkin)
     {
         skin = std::move (newSkin);
-        title.setColour (juce::Label::textColourId, skin.isSilver
-            ? juce::Colours::transparentBlack : skin.textPrimary);
-        subtitle.setColour (juce::Label::textColourId, skin.isSilver
-            ? juce::Colours::transparentBlack : skin.textSecondary);
+        title.setColour (juce::Label::textColourId, skin.textPrimary);
+        subtitle.setColour (juce::Label::textColourId, skin.textSecondary);
         resetButton.setSkin (skin);
         presetBar.setSkin (skin);
         resized();
@@ -132,27 +130,6 @@ public:
             drawNineSliceImage (
                 graphics, skin.lavaHeaderBarImage, getLocalBounds().toFloat(),
                 600.0f, 44.0f, { 14.0f, 14.0f, 14.0f, 14.0f });
-
-        if (! skin.isSilver)
-            return;
-
-        drawEmbossedLabel (graphics, title.getText(),
-                           title.getBounds().toFloat().translated (
-                               static_cast<float> (identity.getX()),
-                               static_cast<float> (identity.getY())),
-                           juce::Font (Fonts::heading (
-                               MxLayoutTokens::headerTitleFontSize)),
-                           skin.labelText, skin.grooveLight,
-                           juce::Justification::centredLeft, 0.18f);
-        if (subtitle.isVisible())
-            drawEmbossedLabel (graphics, subtitle.getText(),
-                               subtitle.getBounds().toFloat().translated (
-                                   static_cast<float> (identity.getX()),
-                                   static_cast<float> (identity.getY())),
-                               juce::Font (Fonts::label (
-                                   MxLayoutTokens::headerSubtitleFontSize)),
-                               skin.textSecondary, skin.grooveLight,
-                               juce::Justification::centredLeft, 0.11f);
     }
 
     void addAction (juce::Component& action, int width)
@@ -641,7 +618,7 @@ void MxPluginShell::paint (juce::Graphics& graphics)
     {
         graphics.fillAll (skin.windowBackground);
         drawMetalPlate (graphics, getLocalBounds().toFloat(), skin,
-                        skin.panelTexture, {}, false, true);
+                        skin.panelTexture, {}, false);
     }
 }
 
@@ -696,12 +673,6 @@ void MxPluginShell::layoutContent()
     if (hasFooter)
         grid.items.add (juce::GridItem (footer.getComponent()).withArea (row, 1));
     grid.performLayout (contentBounds);
-    if (skin.isSilver && skin.showScrews)
-    {
-        header->setBounds (header->getBounds().reduced (MxLayoutTokens::outerMargin, 0));
-        if (hasFooter)
-            footer->setBounds (footer->getBounds().reduced (MxLayoutTokens::outerMargin, 0));
-    }
     bodyBounds = body != nullptr ? body->getBounds() : juce::Rectangle<int>();
     displayBounds = hasDisplay ? display->getBounds() : juce::Rectangle<int>();
     if (display != nullptr)
@@ -724,7 +695,7 @@ void MxPluginShell::rebuildBackground()
     juce::Graphics graphics (backgroundCache);
     graphics.addTransform (juce::AffineTransform::scale (scale));
     graphics.fillAll (skin.windowBackground);
-    drawMetalPlate (graphics, bounds.toFloat(), skin, skin.panelTexture, {}, false, true);
+    drawMetalPlate (graphics, bounds.toFloat(), skin, skin.panelTexture, {}, false);
     if (sideFrameTexture.isValid() && sideFrameWidth > 0)
     {
         graphics.saveState();

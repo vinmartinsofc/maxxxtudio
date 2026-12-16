@@ -22,10 +22,6 @@
 #include <utility>
 #include <vector>
 
-#ifndef MX_SHOW_SILVER_DEMO
-#define MX_SHOW_SILVER_DEMO 0
-#endif
-
 namespace
 {
 class MxUiDemoProcessor final : public juce::AudioProcessor
@@ -170,26 +166,12 @@ public:
     {
         const auto modeLabel = juce::Rectangle<float> (0.0f, 104.0f, 160.0f, 14.0f);
         const auto valueLabel = juce::Rectangle<float> (174.0f, 104.0f, 164.0f, 14.0f);
-        if (skin.isSilver)
-        {
-            mx::drawEmbossedLabel (graphics, "MODE", modeLabel,
-                                   juce::Font (Fonts::label (9.0f)),
-                                   skin.labelText, skin.grooveLight,
-                                   juce::Justification::centredLeft, 0.11f);
-            mx::drawEmbossedLabel (graphics, "VALUE", valueLabel,
-                                   juce::Font (Fonts::label (9.0f)),
-                                   skin.labelText, skin.grooveLight,
-                                   juce::Justification::centredLeft, 0.11f);
-        }
-        else
-        {
-            graphics.setColour (skin.textSecondary);
-            graphics.setFont (Fonts::label (9.0f));
-            graphics.drawText ("MODE", modeLabel.toNearestInt(),
-                               juce::Justification::centredLeft);
-            graphics.drawText ("VALUE", valueLabel.toNearestInt(),
-                               juce::Justification::centredLeft);
-        }
+        graphics.setColour (skin.textSecondary);
+        graphics.setFont (Fonts::label (9.0f));
+        graphics.drawText ("MODE", modeLabel.toNearestInt(),
+                           juce::Justification::centredLeft);
+        graphics.drawText ("VALUE", valueLabel.toNearestInt(),
+                           juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -229,11 +211,7 @@ private:
 
 mx::MxSkin makeTokenShowcaseSkin()
 {
-    auto skin = mx::MxSkin::current();
-    if (! skin.isSilver)
-        skin.isLava = true;
-    skin.textureOpacity = skin.isLava ? 0.24f : 0.12f;
-    return skin;
+    return mx::MxSkin::current();
 }
 
 class DemoModePills final : public juce::Component
@@ -395,7 +373,7 @@ public:
     {
         graphics.fillAll (skin.windowBackground);
         mx::drawMetalPlate (graphics, getLocalBounds().toFloat(), skin,
-                            skin.panelTexture, {}, false, true);
+                            skin.panelTexture, {}, false);
         graphics.setColour (skin.textPrimary);
         graphics.setFont (Fonts::heading (18.0f));
         graphics.drawText (title, 20, 12, getWidth() - 40, 26,
@@ -471,20 +449,6 @@ public:
             bottomCards[index]->addAndMakeVisible (*bottomKnobs[index]);
             addAndMakeVisible (*bottomCards[index]);
         }
-
-#if MX_SHOW_SILVER_DEMO
-        silverToggle.setActionStyle (true);
-        silverToggle.setButtonText ("SILVER PREVIEW");
-        silverToggle.onClick = [this]
-        {
-            const auto nextVariant = showcaseSkin.isSilver
-                ? mx::MxTheme::PluginVariant::dark
-                : mx::MxTheme::PluginVariant::silver;
-            mx::MxTheme::setPluginVariant (nextVariant);
-            mx::MxSkinManager::getInstance().notifyThemeChanged();
-        };
-        addAndMakeVisible (silverToggle);
-#endif
 
         refreshSkin();
         mx::MxSkinManager::getInstance().addChangeListener (this);
@@ -610,51 +574,28 @@ public:
         if (! outputDirectory.isDirectory() && ! outputDirectory.createDirectory())
             return false;
 
-        constexpr std::array<mx::MxTheme::PluginVariant, 2> variants {
-            mx::MxTheme::PluginVariant::dark,
-            mx::MxTheme::PluginVariant::silver
-        };
-        constexpr std::array<const char*, 2> names { "lava", "silver" };
         constexpr int imageWidth = 1120;
         constexpr int imageHeight = 500;
 
         juce::PNGImageFormat png;
-        const auto originalVariant = mx::MxTheme::activePluginVariant;
-        for (std::size_t themeIndex = 0; themeIndex < variants.size(); ++themeIndex)
+        mx::MxSkinManager::getInstance().notifyThemeChanged();
+        const auto skin = mx::MxSkin::current();
+        ArcPaletteSheet sheet (processor.parameters, skin, "studio graphite");
+        sheet.setSize (imageWidth, imageHeight);
+        juce::Image image (juce::Image::ARGB, imageWidth, imageHeight, true);
         {
-            mx::MxTheme::setPluginVariant (variants[themeIndex]);
-            mx::MxSkinManager::getInstance().notifyThemeChanged();
-            const auto skin = mx::MxSkin::current();
-            ArcPaletteSheet sheet (
-                processor.parameters, skin, names[themeIndex]);
-            sheet.setSize (imageWidth, imageHeight);
-            juce::Image image (juce::Image::ARGB, imageWidth, imageHeight, true);
-            {
-                juce::Graphics graphics (image);
-                sheet.paintEntireComponent (graphics, false);
-            }
-
-            const auto destination = outputDirectory.getChildFile (
-                juce::String ("mxui-") + names[themeIndex] + "-knob-matrix.png");
-            auto output = destination.createOutputStream();
-            if (output == nullptr)
-            {
-                mx::MxTheme::setPluginVariant (originalVariant);
-                mx::MxSkinManager::getInstance().notifyThemeChanged();
-                return false;
-            }
-            output->setPosition (0);
-            if (! output->truncate() || ! png.writeImageToStream (image, *output))
-            {
-                mx::MxTheme::setPluginVariant (originalVariant);
-                mx::MxSkinManager::getInstance().notifyThemeChanged();
-                return false;
-            }
-            output->flush();
+            juce::Graphics graphics (image);
+            sheet.paintEntireComponent (graphics, false);
         }
 
-        mx::MxTheme::setPluginVariant (originalVariant);
-        mx::MxSkinManager::getInstance().notifyThemeChanged();
+        const auto destination = outputDirectory.getChildFile ("mxui-lava-knob-matrix.png");
+        auto output = destination.createOutputStream();
+        if (output == nullptr)
+            return false;
+        output->setPosition (0);
+        if (! output->truncate() || ! png.writeImageToStream (image, *output))
+            return false;
+        output->flush();
         return true;
     }
 
@@ -688,13 +629,12 @@ public:
                                 .removeFromTop (30).toFloat();
         g.setColour (showcaseSkin.textPrimary);
         g.setFont (Fonts::heading (16.0f));
-        g.drawText ("MXUI  /  LAVA COMPONENT LAB",
+        g.drawText ("MXUI  /  STUDIO GRAPHITE LAB",
                     headerBounds.removeFromLeft (360.0f).toNearestInt(),
                     juce::Justification::centredLeft, true);
         g.setColour (showcaseSkin.textSecondary);
         g.setFont (Fonts::label (10.0f));
-        g.drawText (showcaseSkin.isSilver ? "SILVER PREVIEW"
-                                          : "DARK  /  CARBON WEAVE",
+        g.drawText ("DARK  /  MATTE PRECISION",
                     headerBounds.toNearestInt(), juce::Justification::centredRight);
     }
 
@@ -728,10 +668,6 @@ public:
             bottomKnobs[index]->setBounds (
                 bottomCards[index]->getContentBounds());
         }
-
-#if MX_SHOW_SILVER_DEMO
-        silverToggle.setBounds (getWidth() - 140, 8, 120, 26);
-#endif
     }
 
 private:
@@ -754,11 +690,6 @@ private:
             bottomCards[index]->setSkin (showcaseSkin);
             bottomKnobs[index]->setSkin (showcaseSkin);
         }
-#if MX_SHOW_SILVER_DEMO
-        silverToggle.setSkin (showcaseSkin);
-        silverToggle.setToggleState (showcaseSkin.isSilver,
-                                     juce::dontSendNotification);
-#endif
     }
 
     void rebuildBackground()
@@ -775,8 +706,7 @@ private:
         const auto pixelHeight = juce::jmax (1, juce::roundToInt (bounds.getHeight() * scale));
         if (backgroundCache.isValid()
             && backgroundCache.getWidth() == pixelWidth
-            && backgroundCache.getHeight() == pixelHeight
-            && cachedBackgroundSilver == showcaseSkin.isSilver)
+            && backgroundCache.getHeight() == pixelHeight)
             return;
 
         backgroundCache = juce::Image (juce::Image::ARGB, pixelWidth, pixelHeight, true);
@@ -784,8 +714,7 @@ private:
         graphics.addTransform (juce::AffineTransform::scale (scale));
         graphics.fillAll (showcaseSkin.windowBackground);
         mx::drawMetalPlate (graphics, bounds.toFloat(), showcaseSkin,
-                            showcaseSkin.panelTexture, {}, false, true);
-        cachedBackgroundSilver = showcaseSkin.isSilver;
+                            showcaseSkin.panelTexture, {}, false);
     }
 
     MxUiDemoProcessor processor;
@@ -795,11 +724,7 @@ private:
     DemoDisplayStack displayStack;
     std::array<std::unique_ptr<mx::MxCard>, 4> bottomCards;
     std::array<std::unique_ptr<mx::MxLavaKnobControl>, 4> bottomKnobs;
-#if MX_SHOW_SILVER_DEMO
-    mx::MxButton silverToggle { "SILVER PREVIEW" };
-#endif
     juce::Image backgroundCache;
-    bool cachedBackgroundSilver = false;
 };
 
 class MainWindow final : public juce::DocumentWindow
@@ -869,20 +794,10 @@ public:
 
         theme::ThemeColors::setVariant (
             theme::ThemeColors::Variant::neutralStudioGraphite);
-        mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
-        if (commandLine.contains ("--silver"))
-        {
-            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
-        }
-        else if (commandLine.contains ("--dark"))
+        if (commandLine.contains ("--dark"))
         {
             theme::ThemeColors::setVariant (
                 theme::ThemeColors::Variant::neutralStudioGraphite);
-            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
-        }
-        else if (commandLine.contains ("--lava"))
-        {
-            mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
         }
 
         if (commandLine.contains ("--carbon-screenshot"))

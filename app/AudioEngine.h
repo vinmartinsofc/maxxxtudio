@@ -226,6 +226,39 @@ struct DeviceInfo
     std::vector<Parameter> automatableParameters;
 };
 
+struct DeviceTelemetry
+{
+    float outputLeft = 0.0f;
+    float outputRight = 0.0f;
+    float rmsLeft = 0.0f;
+    float rmsRight = 0.0f;
+    float dynamicRangeLeft = 0.0f;
+    float dynamicRangeRight = 0.0f;
+    float inputPeak = 0.0f;
+    float gainReductionDb = 0.0f;
+    float phase = 0.0f;
+    float correlation = 0.0f;
+    float balance = 0.0f;
+    bool over = false;
+    std::uint32_t drumLoadedMask = 0;
+    std::uint32_t drumTriggeredMask = 0;
+    std::array<std::uint32_t, 15> drumTriggerSeq {};
+    std::array<juce::String, 15> drumPadNames {};
+    std::array<float, 32> trace {};
+    int traceCount = 0;
+};
+
+struct DeviceParameterBridge
+{
+    std::function<bool (const juce::String& id)> hasParameter;
+    std::function<float (const juce::String& id, float fallback)> getNormalized;
+    std::function<float (const juce::String& id)> getDefaultNormalized;
+    std::function<juce::String (const juce::String& id)> getValueText;
+    std::function<void (const juce::String& id)> beginGesture;
+    std::function<void (const juce::String& id, float normalized)> setNormalized;
+    std::function<void (const juce::String& id)> endGesture;
+};
+
 struct PluginParameterGesture
 {
     int trackId = 0;
@@ -548,6 +581,12 @@ public:
                                                        int pad, int effectIndex,
                                                        int editorX = -1, int editorY = -1);
     std::unique_ptr<juce::AudioProcessorEditor> createDeviceEditor (int trackId, int deviceId);
+    juce::AudioProcessor* deviceProcessor (int trackId, int deviceId) const;
+    DeviceParameterBridge deviceParameterBridge (int trackId, int deviceId) const;
+    DeviceTelemetry deviceTelemetry (int trackId, int deviceId) const;
+    void triggerDrumRackPad (int trackId, int deviceId, int pad);
+    bool loadDrumRackPadSample (int trackId, int deviceId, int pad, const juce::File& file,
+                                juce::String& error);
     void saveAudioDeviceSettings();
 
 private:

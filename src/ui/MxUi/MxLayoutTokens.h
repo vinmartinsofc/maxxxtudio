@@ -138,8 +138,6 @@ struct MxLayoutTokens final
     static constexpr int demoViewLabelWidth = 44;
     static constexpr int demoViewSelectorWidth = 150;
     static constexpr int demoSizeButtonWidth = 30;
-    static constexpr int demoThemeDarkButtonWidth = 54;
-    static constexpr int demoThemeSilverButtonWidth = 64;
     static constexpr int outerMargin = 12;
     static constexpr int gap = 8;
     static constexpr int groupGap = 12;

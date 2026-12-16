@@ -600,6 +600,8 @@ void ScopeMasterProcessor::prepareToPlay (double newSampleRate, int)
         magnitude.store (0.0f, std::memory_order_relaxed);
     for (auto& level : peakLevels)
         level.store (0.0f, std::memory_order_relaxed);
+    for (auto& level : displayPeakLevels)
+        level.store (0.0f, std::memory_order_relaxed);
 }
 
 void ScopeMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -656,6 +658,10 @@ void ScopeMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         const auto previousPeak = peakLevels[channel].load (std::memory_order_relaxed);
         if (blockPeaks[channel] > previousPeak)
             peakLevels[channel].store (blockPeaks[channel], std::memory_order_relaxed);
+        displayPeakLevels[channel].store (
+            std::max (blockPeaks[channel],
+                      displayPeakLevels[channel].load (std::memory_order_relaxed) * 0.88f),
+            std::memory_order_relaxed);
     }
 }
 

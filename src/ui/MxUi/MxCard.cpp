@@ -62,21 +62,14 @@ void MxCard::paint (juce::Graphics& graphics)
     }
     else if (! skin.isLava)
     {
-        juce::Path headerBar;
-        headerBar.startNewSubPath (header.getX(), header.getY());
-        headerBar.lineTo (header.getRight() - 12.0f, header.getY());
-        headerBar.lineTo (header.getRight(), header.getY() + 10.0f);
-        headerBar.lineTo (header.getRight(), header.getBottom());
-        headerBar.lineTo (header.getX(), header.getBottom());
-        headerBar.closeSubPath();
         graphics.setGradientFill (juce::ColourGradient (
-            skin.headerGradientTop.withAlpha (0.72f),
+            skin.headerGradientTop.withAlpha (0.55f),
             header.getX(), header.getY(),
-            skin.headerGradientBottom.withAlpha (0.20f),
+            skin.headerGradientBottom.withAlpha (0.18f),
             header.getX(), header.getBottom(), false));
-        graphics.fillPath (headerBar);
-        graphics.setColour (skin.panelBorder.withAlpha (0.78f));
-        graphics.strokePath (headerBar, juce::PathStrokeType (1.0f));
+        graphics.fillRoundedRectangle (header, 5.0f);
+        graphics.setColour (skin.panelBorder.withAlpha (0.70f));
+        graphics.drawRoundedRectangle (header.reduced (0.5f), 5.0f, 1.0f);
     }
 
     auto titleBounds = header.reduced (10.0f, 0.0f);

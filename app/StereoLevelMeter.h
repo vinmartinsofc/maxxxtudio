@@ -25,6 +25,8 @@ public:
     }
     void setChannelCount (int);
     int getChannelCount() const noexcept { return channelCount; }
+    void setOrientation (Orientation);
+    Orientation getOrientation() const noexcept { return orientation; }
     void setChannelLabel (int channel, juce::String label);
     void setInputLabelVisible (bool);
     void resetPeakHold();

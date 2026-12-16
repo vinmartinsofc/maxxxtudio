@@ -310,6 +310,101 @@ void drawThemeKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
     g.fillEllipse (centre.x - 1.5f, centre.y - 1.5f, 3.0f, 3.0f);
 }
 
+void drawPrecisionMixerKnob (juce::Graphics& g, juce::Rectangle<float> bounds,
+                             float proportion, float originProportion,
+                             bool bipolar, bool enabled, bool highlighted,
+                             juce::Colour accentColour)
+{
+    const float diameter = std::min (bounds.getWidth(), bounds.getHeight()) - 1.0f;
+    if (diameter <= 4.0f)
+        return;
+
+    const float radius = diameter * 0.5f;
+    const auto centre = bounds.getCentre();
+    constexpr float startAngle = -juce::MathConstants<float>::pi * 0.75f;
+    constexpr float endAngle = juce::MathConstants<float>::pi * 0.75f;
+    const float clamped = std::clamp (proportion, 0.0f, 1.0f);
+    const float clampedOrigin = std::clamp (originProportion, 0.0f, 1.0f);
+    const float angle = startAngle + clamped * (endAngle - startAngle);
+    const float originAngle = startAngle + clampedOrigin * (endAngle - startAngle);
+
+    const float tickRadius = radius * 0.94f;
+    const float arcRadius = radius * 0.78f;
+    const float capRadius = std::max (4.5f, radius * 0.66f);
+
+    // Subtle recessed halo groove
+    juce::Path trackArc;
+    trackArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
+                            startAngle, endAngle, true);
+    g.setColour (juce::Colour (0xff121418));
+    g.strokePath (trackArc, juce::PathStrokeType (
+        1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    const auto precisionBlue = accentColour.getAlpha() > 0
+        ? accentColour : juce::Colour (0xff38bdf8);
+    const float activeMin = bipolar ? std::min (originAngle, angle) : startAngle;
+    const float activeMax = bipolar ? std::max (originAngle, angle) : angle;
+    const float minProp = bipolar ? std::min (clampedOrigin, clamped) : 0.0f;
+    const float maxProp = bipolar ? std::max (clampedOrigin, clamped) : clamped;
+
+    if (enabled && std::abs (activeMax - activeMin) >= 0.02f)
+    {
+        juce::Path valueArc;
+        valueArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
+                                activeMin, activeMax, true);
+        g.setColour (precisionBlue.withAlpha (highlighted ? 0.96f : 0.85f));
+        g.strokePath (valueArc, juce::PathStrokeType (
+            1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // 11-dot perimeter tick ring matching Matte Studio Graphite Precision
+    constexpr int tickCount = 11;
+    const auto litDotColour = precisionBlue.interpolatedWith (juce::Colours::white, 0.35f);
+    for (int i = 0; i < tickCount; ++i)
+    {
+        const float t = static_cast<float> (i) / static_cast<float> (tickCount - 1);
+        const bool lit = enabled && t >= minProp - 0.025f && t <= maxProp + 0.025f;
+        const float tickAngle = startAngle + t * (endAngle - startAngle);
+        const float tx = centre.x + std::sin (tickAngle) * tickRadius;
+        const float ty = centre.y - std::cos (tickAngle) * tickRadius;
+        const float dotSize = (i == 0 || i == 5 || i == 10)
+            ? std::clamp (diameter * 0.056f, 1.8f, 2.5f)
+            : std::clamp (diameter * 0.044f, 1.4f, 1.9f);
+        g.setColour (lit ? litDotColour.withAlpha (highlighted ? 1.0f : 0.95f)
+                         : theme::textDim().withAlpha (0.55f));
+        g.fillEllipse (tx - dotSize * 0.5f, ty - dotSize * 0.5f, dotSize, dotSize);
+    }
+
+    // Matte satin dark graphite knob cap
+    const juce::Rectangle<float> capRect (
+        centre.x - capRadius, centre.y - capRadius, capRadius * 2.0f, capRadius * 2.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillEllipse (capRect.translated (0.0f, 1.0f));
+    juce::ColourGradient capGrad (
+        juce::Colour (highlighted ? 0xff2d323b : 0xff272b33), capRect.getX(), capRect.getY(),
+        juce::Colour (0xff15171c), capRect.getX(), capRect.getBottom(), false);
+    g.setGradientFill (capGrad);
+    g.fillEllipse (capRect);
+    g.setColour (highlighted ? precisionBlue.withAlpha (0.85f)
+                             : theme::ThemeColors::border_subtle.brighter (0.42f));
+    g.drawEllipse (capRect, 1.0f);
+
+    juce::Path topHighlight;
+    topHighlight.addCentredArc (centre.x, centre.y, capRadius - 1.2f, capRadius - 1.2f, 0.0f,
+                                -juce::MathConstants<float>::pi * 0.42f,
+                                juce::MathConstants<float>::pi * 0.42f, true);
+    g.setColour (juce::Colours::white.withAlpha (0.14f));
+    g.strokePath (topHighlight, juce::PathStrokeType (0.9f));
+
+    // White pointer line
+    const float px = centre.x + std::sin (angle) * (capRadius - 2.0f);
+    const float py = centre.y - std::cos (angle) * (capRadius - 2.0f);
+    const float ix = centre.x + std::sin (angle) * (capRadius * 0.24f);
+    const float iy = centre.y - std::cos (angle) * (capRadius * 0.24f);
+    g.setColour (enabled ? juce::Colour (0xfff1f5f9) : theme::textDim());
+    g.drawLine (ix, iy, px, py, std::clamp (diameter * 0.042f, 1.3f, 1.8f));
+}
+
 void drawAppTickBox (juce::Graphics& g, juce::Rectangle<float> bounds,
                      bool ticked, bool enabled, bool highlighted, bool down)
 {
@@ -787,7 +882,8 @@ juce::Slider::SliderLayout MaxxLookAndFeel::getSliderLayout (juce::Slider& slide
             .withTrimmedBottom (knob->hasValueDisplay() ? 16 : 0);
     }
 
-    if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider))
+    if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider);
+        fader != nullptr && fader->getSliderStyle() == juce::Slider::LinearVertical)
     {
         const int inset = std::min (layout.sliderBounds.getHeight() / 2,
                                     juce::roundToInt (fader->getCapHeight() * 0.5f));
@@ -874,15 +970,63 @@ void MaxxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& but
     }
 
     const bool active = button.getToggleState() || down;
+    const bool isWorkspaceTab = componentId == "workspace-tab";
+    const bool isInspectorToggle = componentId == "inspector-toggle";
     auto fill = theme::ThemeColors::buttonBackground (active);
+    if (isWorkspaceTab && ! active)
+        fill = theme::panel();
     if (! button.isEnabled())
         fill = theme::ThemeColors::pill_inactive_bg.withAlpha (0.4f);
-    const float radius = theme::controlRadius;
-    g.setColour (fill);
+
+    const float radius = isWorkspaceTab ? 5.0f : theme::controlRadius;
+    const auto top = fill.brighter (highlighted && button.isEnabled() ? 0.10f : 0.04f);
+    const auto bottom = fill.darker (down ? 0.02f : 0.07f);
+    juce::ColourGradient face (top, bounds.getX(), bounds.getY(),
+                               bottom, bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill (face);
     g.fillRoundedRectangle (bounds, radius);
 
-    g.setColour (theme::ThemeColors::buttonBorder (active));
+    const auto borderColour = isInspectorToggle && active
+        ? theme::accent().withAlpha (0.80f)
+        : (highlighted && button.isEnabled()
+            ? theme::ThemeColors::buttonBorder (active).brighter (0.18f)
+            : theme::ThemeColors::buttonBorder (active));
+    g.setColour (borderColour);
     g.drawRoundedRectangle (bounds, radius, 1.0f);
+
+    if (button.isEnabled())
+    {
+        g.setColour (theme::text().withAlpha (active ? 0.14f : 0.06f));
+        g.drawHorizontalLine (juce::roundToInt (bounds.getY() + 1.0f),
+                              bounds.getX() + 3.0f, bounds.getRight() - 3.0f);
+    }
+
+    if (isWorkspaceTab && button.getToggleState())
+    {
+        g.setColour (theme::accent().withAlpha (0.95f));
+        g.fillRoundedRectangle (bounds.getX() + 5.0f, bounds.getBottom() - 2.5f,
+                                std::max (4.0f, bounds.getWidth() - 10.0f), 2.5f, 1.25f);
+    }
+    else if (isInspectorToggle)
+    {
+        const float ledSize = 6.5f;
+        const auto led = juce::Rectangle<float> (
+            bounds.getX() + 7.0f, bounds.getCentreY() - ledSize * 0.5f, ledSize, ledSize);
+        if (button.getToggleState() && button.isEnabled())
+        {
+            g.setColour (theme::accent().withAlpha (0.35f));
+            g.fillEllipse (led.expanded (2.2f));
+            g.setColour (theme::accent());
+            g.fillEllipse (led);
+        }
+        else
+        {
+            g.setColour (theme::background().darker (0.25f));
+            g.fillEllipse (led);
+            g.setColour (theme::border());
+            g.drawEllipse (led, 0.8f);
+        }
+    }
 }
 
 void MaxxLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button,
@@ -916,15 +1060,20 @@ void MaxxLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& butto
     const int yIndent = std::min (4, button.proportionOfHeight (0.3f));
     const int cornerSize = std::min (button.getHeight(), button.getWidth()) / 2;
     const int fontHeight = juce::roundToInt (font.getHeight() * 0.6f);
-    const int leftIndent = std::min (fontHeight,
-        2 + cornerSize / (button.isConnectedOnLeft() ? 4 : 2));
-    const int rightIndent = std::min (fontHeight,
-        2 + cornerSize / (button.isConnectedOnRight() ? 4 : 2));
+    const bool isInspectorToggle = componentId == "inspector-toggle";
+    const int leftIndent = isInspectorToggle
+        ? 16
+        : std::min (fontHeight, 2 + cornerSize / (button.isConnectedOnLeft() ? 4 : 2));
+    const int rightIndent = isInspectorToggle
+        ? 6
+        : std::min (fontHeight, 2 + cornerSize / (button.isConnectedOnRight() ? 4 : 2));
     const int textWidth = button.getWidth() - leftIndent - rightIndent;
 
     if (textWidth > 0)
         g.drawFittedText (button.getButtonText(), leftIndent, yIndent, textWidth,
-                          button.getHeight() - yIndent * 2, juce::Justification::centred, 2);
+                          button.getHeight() - yIndent * 2,
+                          isInspectorToggle ? juce::Justification::centredLeft : juce::Justification::centred,
+                          2);
 }
 
 void MaxxLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
@@ -1014,8 +1163,13 @@ void MaxxLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bo
 {
     const auto bounds = juce::Rectangle<float> (0.5f, 0.5f,
         static_cast<float> (width) - 1.0f, static_cast<float> (height) - 1.0f);
-    theme::drawChromeSurface (g, bounds, 4.0f, down ? theme::pressed() : theme::control());
     const bool highlighted = box.isMouseOverOrDragging();
+    theme::drawChromeSurface (g, bounds, 4.0f,
+        down ? theme::pressed() : (highlighted ? theme::hover() : theme::control()));
+    g.setColour (highlighted || down || box.hasKeyboardFocus (true)
+        ? theme::border().brighter (0.28f)
+        : theme::ThemeColors::border_subtle);
+    g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
     const auto chevronColour = ! box.isEnabled() ? theme::textTertiary()
         : highlighted || down || box.hasKeyboardFocus (true) ? theme::text()
                                                               : theme::textDim();
@@ -1033,7 +1187,8 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
 {
     const auto faderState = slider.isMouseButtonDown() ? MixerFaderState::Drag
         : slider.isMouseOver() ? MixerFaderState::Hover : MixerFaderState::Normal;
-    if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider))
+    auto* fader = dynamic_cast<MixerFaderSlider*> (&slider);
+    if (fader != nullptr && style == juce::Slider::LinearVertical)
     {
         fader->drawCachedScale (g);
         const float centreX = static_cast<float> (x) + static_cast<float> (width) * 0.68f;
@@ -1042,9 +1197,12 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
         return;
     }
 
+    auto* pan = dynamic_cast<MixerPanSlider*> (&slider);
     const auto componentId = slider.getComponentID();
-    const bool headerVolume = componentId == "header-fader-volume";
-    const bool headerPan = componentId == "header-fader-pan";
+    const bool headerVolume = componentId == "header-fader-volume"
+                           || (fader != nullptr && style == juce::Slider::LinearHorizontal);
+    const bool headerPan = componentId == "header-fader-pan"
+                        || (pan != nullptr && style == juce::Slider::LinearHorizontal);
     const bool headerSend = componentId == "header-fader-send";
     if (style == juce::Slider::LinearHorizontal
         && (headerVolume || headerPan || headerSend))
@@ -1057,7 +1215,9 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
             std::max (0.0f, trackRight - trackLeft), mixerHorizontalSlotHeight);
         drawMixerFaderSlot (g, slot);
 
-        const auto activeFill = slider.findColour (juce::Slider::trackColourId);
+        const auto activeFill = fader != nullptr ? fader->getTrackColour()
+                              : pan != nullptr   ? pan->getTrackColour()
+                                                 : slider.findColour (juce::Slider::trackColourId);
         if (activeFill.getAlpha() > 0 && slot.getWidth() > 2.0f)
         {
             const float fillLeft = headerPan
@@ -1082,7 +1242,7 @@ void MaxxLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int wid
             if (headerVolume && slider.getMinimum() >= 0.0)
                 referenceValue = 1.0;
             const double proportion = std::clamp (
-                (referenceValue - slider.getMinimum()) / range, 0.0, 1.0);
+                slider.valueToProportionOfLength (referenceValue), 0.0, 1.0);
             const float markerX = headerPan
                 ? (trackLeft + trackRight) * 0.5f
                 : trackLeft + static_cast<float> (proportion) * (trackRight - trackLeft);
@@ -1253,13 +1413,37 @@ void MaxxLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y,
                                              int width, int height, float,
                                              float, float, juce::Slider& slider)
 {
+    const juce::Rectangle<float> knobBounds (
+        static_cast<float> (x), static_cast<float> (y),
+        static_cast<float> (width), static_cast<float> (height));
+
+    if (auto* fader = dynamic_cast<MixerFaderSlider*> (&slider))
+    {
+        const auto prop = static_cast<float> (
+            fader->valueToProportionOfLength (fader->getValue()));
+        drawPrecisionMixerKnob (g, knobBounds, prop, 0.0f, false,
+                                slider.isEnabled(), slider.isMouseOverOrDragging(),
+                                fader->getTrackColour());
+        return;
+    }
+
     if (auto* pan = dynamic_cast<MixerPanSlider*> (&slider))
     {
-        drawThemeKnob (g, { static_cast<float> (x), static_cast<float> (y),
-                            static_cast<float> (width), static_cast<float> (height) },
-                       pan->getMinimum(), pan->getMaximum(), pan->getValue(), 0.0,
-                       true, slider.isEnabled(), slider.isMouseOverOrDragging(),
-                       pan->getTrackColour(), std::numeric_limits<double>::quiet_NaN());
+        const auto prop = static_cast<float> (
+            pan->valueToProportionOfLength (pan->getValue()));
+        drawPrecisionMixerKnob (g, knobBounds, prop, 0.5f, true,
+                                slider.isEnabled(), slider.isMouseOverOrDragging(),
+                                pan->getTrackColour());
+        return;
+    }
+
+    if (slider.getComponentID() == "mixer-send-knob")
+    {
+        const auto prop = static_cast<float> (
+            slider.valueToProportionOfLength (slider.getValue()));
+        drawPrecisionMixerKnob (g, knobBounds, prop, 0.0f, false,
+                                slider.isEnabled(), slider.isMouseOverOrDragging(),
+                                slider.findColour (juce::Slider::rotarySliderFillColourId));
         return;
     }
 

@@ -190,13 +190,234 @@ private:
     BrowserPanel& owner;
 };
 
+void BrowserPanel::NativeToolCard::drawBadgeIcon (juce::Graphics& g, juce::Rectangle<float> box,
+                                                  juce::Colour strokeColour) const
+{
+    g.setColour (strokeColour);
+    const auto inner = box.reduced (5.0f);
+    const float x = inner.getX();
+    const float y = inner.getY();
+    const float w = inner.getWidth();
+    const float h = inner.getHeight();
+    const float cy = inner.getCentreY();
+
+    switch (icon)
+    {
+        case NativeIconKind::Drum:
+        {
+            const float gap = 2.0f;
+            const float cw = (w - gap * 2.0f) / 3.0f;
+            const float ch = (h - gap * 2.0f) / 3.0f;
+            for (int r = 0; r < 3; ++r)
+            {
+                for (int c = 0; c < 3; ++c)
+                {
+                    const bool lit = (r == 0 && c == 0) || (r == 1 && c == 2) || (r == 2 && c == 1);
+                    g.setColour (strokeColour.withAlpha (lit ? 0.95f : 0.42f));
+                    g.fillRoundedRectangle (x + static_cast<float> (c) * (cw + gap),
+                                            y + static_cast<float> (r) * (ch + gap),
+                                            cw, ch, 1.0f);
+                }
+            }
+            break;
+        }
+        case NativeIconKind::Volume:
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                const float fx = x + 2.0f + static_cast<float> (i) * ((w - 4.0f) * 0.5f);
+                g.setColour (strokeColour.withAlpha (0.45f));
+                g.drawLine (fx, y + 1.0f, fx, y + h - 1.0f, 1.1f);
+                const float ky = y + h * (i == 0 ? 0.35f : i == 1 ? 0.65f : 0.25f);
+                g.setColour (strokeColour);
+                g.fillRoundedRectangle (fx - 2.0f, ky - 1.5f, 4.0f, 3.0f, 1.0f);
+            }
+            break;
+        }
+        case NativeIconKind::Harmonic:
+        {
+            juce::Path p;
+            for (int i = 0; i <= 16; ++i)
+            {
+                const float t = static_cast<float> (i) / 16.0f;
+                const float v = std::tanh ((t * 2.0f - 1.0f) * 2.1f);
+                const float px = x + t * w;
+                const float py = cy - v * (h * 0.44f);
+                if (i == 0) p.startNewSubPath (px, py);
+                else        p.lineTo (px, py);
+            }
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            break;
+        }
+        case NativeIconKind::Comp:
+        {
+            juce::Path p;
+            p.startNewSubPath (x + 1.0f, y + h - 2.0f);
+            p.lineTo (x + w * 0.45f, y + h * 0.35f);
+            p.lineTo (x + w - 1.0f, y + h * 0.22f);
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (strokeColour.withAlpha (0.45f));
+            g.fillEllipse (x + w * 0.45f - 1.5f, y + h * 0.35f - 1.5f, 3.0f, 3.0f);
+            break;
+        }
+        case NativeIconKind::Chain:
+        {
+            juce::Path p;
+            p.startNewSubPath (x + 1.0f, y + 2.0f);
+            p.quadraticTo (x + w * 0.25f, y + h - 1.0f, x + w * 0.55f, y + h * 0.35f);
+            p.lineTo (x + w - 1.0f, y + 2.0f);
+            g.strokePath (p, juce::PathStrokeType (1.45f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            break;
+        }
+        case NativeIconKind::Chorus:
+        {
+            juce::Path p1, p2;
+            for (int i = 0; i <= 18; ++i)
+            {
+                const float t = static_cast<float> (i) / 18.0f;
+                const float px = x + t * w;
+                const float py1 = cy - std::sin (t * juce::MathConstants<float>::twoPi * 1.5f) * (h * 0.34f);
+                const float py2 = cy - std::sin (t * juce::MathConstants<float>::twoPi * 1.5f + 0.85f) * (h * 0.26f);
+                if (i == 0) { p1.startNewSubPath (px, py1); p2.startNewSubPath (px, py2); }
+                else        { p1.lineTo (px, py1); p2.lineTo (px, py2); }
+            }
+            g.setColour (strokeColour.withAlpha (0.45f));
+            g.strokePath (p2, juce::PathStrokeType (1.1f));
+            g.setColour (strokeColour);
+            g.strokePath (p1, juce::PathStrokeType (1.45f));
+            break;
+        }
+        case NativeIconKind::Eq:
+        {
+            juce::Path p;
+            for (int i = 0; i <= 18; ++i)
+            {
+                const float t = static_cast<float> (i) / 18.0f;
+                const float bell = std::exp (-std::pow ((t - 0.52f) * 5.0f, 2.0f));
+                const float px = x + t * w;
+                const float py = y + h * 0.72f - bell * (h * 0.52f);
+                if (i == 0) p.startNewSubPath (px, py);
+                else        p.lineTo (px, py);
+            }
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            break;
+        }
+        case NativeIconKind::Delay:
+        case NativeIconKind::Echo:
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const float amp = 1.0f - static_cast<float> (i) * 0.22f;
+                const float bx = x + 1.5f + static_cast<float> (i) * ((w - 4.0f) / 3.0f);
+                const float bh = h * amp;
+                g.setColour (strokeColour.withAlpha (1.0f - static_cast<float> (i) * 0.18f));
+                g.fillRoundedRectangle (bx, y + (h - bh), 2.2f, bh, 1.0f);
+            }
+            break;
+        }
+        case NativeIconKind::Reverb:
+        {
+            juce::Path p;
+            for (int i = 0; i <= 16; ++i)
+            {
+                const float t = static_cast<float> (i) / 16.0f;
+                const float amp = std::exp (-t * 2.6f);
+                const float px = x + t * w;
+                const float py = y + h - 1.5f - amp * (h - 3.0f);
+                if (i == 0) p.startNewSubPath (px, py);
+                else        p.lineTo (px, py);
+            }
+            g.strokePath (p, juce::PathStrokeType (1.5f));
+            break;
+        }
+        case NativeIconKind::Filter:
+        {
+            juce::Path p;
+            for (int i = 0; i <= 16; ++i)
+            {
+                const float t = static_cast<float> (i) / 16.0f;
+                const float pass = t < 0.5f ? 0.6f : 0.6f * std::exp (-(t - 0.5f) * 8.0f);
+                const float peak = 0.35f * std::exp (-std::pow ((t - 0.5f) * 10.0f, 2.0f));
+                const float px = x + t * w;
+                const float py = y + h - 1.5f - std::clamp (pass + peak, 0.05f, 0.95f) * (h - 3.0f);
+                if (i == 0) p.startNewSubPath (px, py);
+                else        p.lineTo (px, py);
+            }
+            g.strokePath (p, juce::PathStrokeType (1.5f));
+            break;
+        }
+        case NativeIconKind::Meter:
+        {
+            const std::array<float, 3> heights { 0.85f, 0.72f, 0.48f };
+            for (int i = 0; i < 3; ++i)
+            {
+                const float bx = x + 2.0f + static_cast<float> (i) * ((w - 6.0f) / 2.0f);
+                const float bh = h * heights[static_cast<std::size_t> (i)];
+                g.setColour (strokeColour.withAlpha (i == 2 ? 0.55f : 0.90f));
+                g.fillRoundedRectangle (bx, y + h - bh, 2.5f, bh, 1.0f);
+            }
+            break;
+        }
+        case NativeIconKind::Scope:
+        {
+            juce::Path p;
+            for (int i = 0; i <= 18; ++i)
+            {
+                const float t = static_cast<float> (i) / 18.0f;
+                const float px = x + t * w;
+                const float py = cy - std::sin (t * juce::MathConstants<float>::twoPi * 2.0f) * (h * 0.38f);
+                if (i == 0) p.startNewSubPath (px, py);
+                else        p.lineTo (px, py);
+            }
+            g.strokePath (p, juce::PathStrokeType (1.4f));
+            break;
+        }
+        case NativeIconKind::Reference:
+        {
+            g.drawEllipse (inner.reduced (1.5f), 1.3f);
+            g.fillEllipse (inner.getCentreX() - 2.0f, inner.getCentreY() - 2.0f, 4.0f, 4.0f);
+            break;
+        }
+    }
+}
+
+void BrowserPanel::CategoryPillButton::paintButton (juce::Graphics& g,
+                                                    bool isMouseOverButton,
+                                                    bool isButtonDown)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool active = getToggleState();
+    const float radius = r.getHeight() * 0.5f;
+
+    const auto fill = active
+        ? theme::accent().withAlpha (isButtonDown ? 0.34f : 0.24f)
+        : (isButtonDown ? theme::pressed()
+                        : isMouseOverButton ? theme::hover() : theme::background().darker (0.14f));
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, radius);
+
+    g.setColour (active ? theme::accent().withAlpha (0.85f)
+                        : (isMouseOverButton ? theme::border().brighter (0.25f)
+                                             : theme::ThemeColors::border_subtle));
+    g.drawRoundedRectangle (r, radius, 1.0f);
+
+    g.setColour (active ? theme::text()
+                        : (isMouseOverButton ? theme::text() : theme::textDim()));
+    g.setFont (theme::fontOptions (10.5f, active ? juce::Font::bold : juce::Font::plain));
+    g.drawText (getButtonText(), r.toNearestInt(), juce::Justification::centred, true);
+}
+
 BrowserPanel::NativeToolCard::NativeToolCard (const juce::String& name,
                                                const juce::String& description,
-                                               const juce::String& sourceDescription)
-    : juce::TextButton (name), detail (description), dragDescription (sourceDescription)
+                                               const juce::String& sourceDescription,
+                                               NativeCategory cardCategory,
+                                               juce::String badgeText,
+                                               NativeIconKind iconKind)
+    : juce::TextButton (name), detail (description), dragDescription (sourceDescription),
+      category (cardCategory), badge (std::move (badgeText)), icon (iconKind)
 {
     setMouseClickGrabsKeyboardFocus (false);
-    setTooltip ("Click to add to the selected channel or drag to a MIDI channel.");
+    setTooltip ("Click to add to the selected channel or drag to a track.");
 }
 
 void BrowserPanel::NativeToolCard::mouseDown (const juce::MouseEvent& event)
@@ -238,77 +459,115 @@ void BrowserPanel::NativeToolCard::paintButton (juce::Graphics& graphics,
 {
     const auto bounds = getLocalBounds().toFloat();
     const bool enabled = isEnabled();
-    const auto fill = isButtonDown ? theme::ThemeColors::pill_active_bg
-                                   : theme::ThemeColors::pill_inactive_bg;
-    const auto foreground = isButtonDown ? theme::ThemeColors::pill_active_fg
-                                         : theme::ThemeColors::pill_inactive_fg;
-    graphics.setColour (fill.withMultipliedAlpha (enabled ? 1.0f : 0.4f));
-    graphics.fillRoundedRectangle (bounds, 4.0f);
-    graphics.setColour ((isButtonDown ? theme::ThemeColors::pill_active_border
-                                      : theme::ThemeColors::pill_inactive_border)
-                            .withMultipliedAlpha (enabled ? 1.0f : 0.4f));
-    graphics.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+    const float alpha = enabled ? 1.0f : 0.4f;
 
-    juce::Path ribbon;
-    ribbon.startNewSubPath (bounds.getRight() * 0.62f, bounds.getY());
-    ribbon.cubicTo (bounds.getRight() * 0.78f, bounds.getY() + 8.0f,
-                    bounds.getRight() * 0.58f, bounds.getBottom() - 8.0f,
-                    bounds.getRight() * 0.78f, bounds.getBottom());
-    graphics.setColour (theme::ThemeColors::accent_neutral.withAlpha (
-        (isButtonDown ? 0.80f : 0.55f) * (enabled ? 1.0f : 0.4f)));
-    graphics.strokePath (ribbon, juce::PathStrokeType (2.0f));
-    graphics.setColour (theme::ThemeColors::text_secondary.withAlpha (
-        0.7f * (enabled ? 1.0f : 0.4f)));
-    graphics.drawLine (bounds.getRight() * 0.81f, bounds.getY() + 5.0f,
-                       bounds.getRight() * 0.98f, bounds.getBottom() - 5.0f, 2.0f);
+    auto baseFill = isButtonDown ? theme::pressed()
+                  : isMouseOverButton ? theme::hover()
+                                      : theme::panelLight().darker (0.04f);
+    juce::ColourGradient grad (baseFill.brighter (0.03f), bounds.getX(), bounds.getY(),
+                               baseFill.darker (0.07f), bounds.getX(), bounds.getBottom(), false);
+    graphics.setGradientFill (grad);
+    graphics.fillRoundedRectangle (bounds, 5.0f);
 
-    if (isMouseOverButton && ! isButtonDown)
-    {
-        graphics.setColour (foreground.withAlpha (0.08f));
-        graphics.fillRoundedRectangle (bounds, 4.0f);
-    }
+    graphics.setColour ((isMouseOverButton ? theme::accent().withAlpha (0.75f)
+                                           : theme::ThemeColors::border_subtle)
+                            .withMultipliedAlpha (alpha));
+    graphics.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f, 1.0f);
 
-    auto textArea = getLocalBounds().reduced (14, 8);
-    graphics.setColour (foreground.withMultipliedAlpha (enabled ? 1.0f : 0.4f));
-    graphics.setFont (theme::fontOptions (17.0f, juce::Font::bold));
-    graphics.drawText (getButtonText(), textArea.removeFromTop (28),
+    // Left 28x28 dark icon badge
+    const float iconSize = 28.0f;
+    const auto iconRect = juce::Rectangle<float> (
+        bounds.getX() + 8.0f, bounds.getCentreY() - iconSize * 0.5f, iconSize, iconSize);
+    graphics.setColour (theme::background().darker (0.22f).withMultipliedAlpha (alpha));
+    graphics.fillRoundedRectangle (iconRect, 4.5f);
+    graphics.setColour (theme::ThemeColors::border_subtle.withAlpha (0.9f * alpha));
+    graphics.drawRoundedRectangle (iconRect, 4.5f, 1.0f);
+    drawBadgeIcon (graphics, iconRect,
+                   (isMouseOverButton ? theme::accent().brighter (0.30f)
+                                      : theme::accent().brighter (0.10f)).withMultipliedAlpha (alpha));
+
+    // Subtle 6-dot drag grip on far right
+    const float gripX = bounds.getRight() - 13.0f;
+    const float gripY = bounds.getCentreY() - 5.0f;
+    graphics.setColour (theme::textDim().withAlpha ((isMouseOverButton ? 0.78f : 0.38f) * alpha));
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 2; ++col)
+            graphics.fillEllipse (gripX + static_cast<float> (col) * 3.5f,
+                                  gripY + static_cast<float> (row) * 3.8f, 1.7f, 1.7f);
+
+    // Category tag badge pill next to drag grip
+    const int badgeW = std::clamp (badge.length() * 6 + 10, 26, 56);
+    const auto badgeRect = juce::Rectangle<float> (
+        gripX - 6.0f - static_cast<float> (badgeW),
+        bounds.getCentreY() - 8.5f,
+        static_cast<float> (badgeW), 17.0f);
+    graphics.setColour (theme::background().darker (0.24f).withMultipliedAlpha (alpha));
+    graphics.fillRoundedRectangle (badgeRect, 3.0f);
+    graphics.setColour (theme::ThemeColors::border_subtle.withAlpha (0.85f * alpha));
+    graphics.drawRoundedRectangle (badgeRect, 3.0f, 0.8f);
+    graphics.setColour (theme::textDim().withAlpha (0.90f * alpha));
+    graphics.setFont (Fonts::mono (8.5f));
+    graphics.drawText (badge, badgeRect.toNearestInt(), juce::Justification::centred, false);
+
+    // Title and crisp single-line subtitle
+    auto textArea = juce::Rectangle<int> (
+        juce::roundToInt (iconRect.getRight()) + 9,
+        6,
+        std::max (20, juce::roundToInt (badgeRect.getX()) - (juce::roundToInt (iconRect.getRight()) + 15)),
+        getHeight() - 12);
+    graphics.setColour (theme::text().withMultipliedAlpha (alpha));
+    graphics.setFont (theme::fontOptions (12.8f, juce::Font::bold));
+    graphics.drawText (getButtonText(), textArea.removeFromTop (16),
                        juce::Justification::centredLeft, true);
-    graphics.setColour (theme::textDim());
-    graphics.setFont (theme::fontOptions (11.5f));
+    graphics.setColour (theme::textDim().withMultipliedAlpha (alpha));
+    graphics.setFont (theme::fontOptions (10.5f));
     graphics.drawText (detail, textArea, juce::Justification::centredLeft, true);
 }
 
 BrowserPanel::BrowserPanel (PluginScanner& s)
     : scanner (s), tree (std::make_unique<PluginTree> (*this)),
-      drumRackCard ("Drum Master", "Drag to the desired MIDI channel",
-                    "plugin:" + juce::String (DrumRackProcessor::pluginIdentifier)),
-      utilityCard ("Volume Master", theme::ui ("Volume, stereo, mono, phase, and modulation"),
-                   "plugin:" + juce::String ("MaXXXtudio.Utility")),
-      harmonicMasterCard ("Harmonic Master", "Loudness density, curve shaping, and band split",
-                          "plugin:MaXXXtudio.HarmonicMaster"),
-      compMasterCard ("Comp Master", "Compressor, gain reduction, and stereo meters",
-                      "plugin:MaXXXtudio.CompMaster"),
-      chainMasterCard ("Chain Master", "Editable envelope shaping, triggers, and sidechain",
-                       "plugin:MaXXXtudio.ChainMaster"),
-      chorusMasterCard ("Chorus Master", "Stereo modulation, ensemble depth, and vibrato",
-                        "plugin:MaXXXtudio.ChorusMaster"),
-      eqMasterCard ("EQ Master", "Eight-band parametric equalizer",
-                    "plugin:MaXXXtudio.EqMaster"),
-      delayMasterCard ("Delay Master", "Tempo, stereo echoes, modulation, and tone",
-                       "plugin:MaXXXtudio.DelayMaster"),
-      echoMasterCard ("Echo Master", "Single, dual, ping-pong, and editable rhythm echoes",
-                      "plugin:MaXXXtudio.EchoMaster"),
-      reverbMasterCard ("Reverb Master", "Room, plate, and hall reverberation",
-                        "plugin:MaXXXtudio.ReverbMaster"),
-      scopeMasterCard ("Scope Master", "Real-time waveform display with freeze control",
-                       "plugin:MaXXXtudio.ScopeMaster"),
-      filterMasterCard ("Filter Master", "Four filters, spectrum display, and modulation",
-                        "plugin:MaXXXtudio.FilterMaster"),
-      meterMasterCard ("Meter Master", "Peak, RMS, dynamic range, balance, and correlation",
-                       "plugin:MaXXXtudio.MeterMaster"),
-      referenceCard ("Reference Master",
-                     "Reference deck: BPM, key, waveform, and spectrum",
-                     "tool:reference-master")
+      drumRackCard ("Drum Master", "Drag to MIDI channel",
+                    "plugin:" + juce::String (DrumRackProcessor::pluginIdentifier),
+                    NativeCategory::Inst, "INST", NativeIconKind::Drum),
+      utilityCard ("Volume Master", "Gain, stereo & phase",
+                   "plugin:" + juce::String ("MaXXXtudio.Utility"),
+                   NativeCategory::Meter, "UTIL", NativeIconKind::Volume),
+      harmonicMasterCard ("Harmonic Master", "Warmth, curve & split",
+                          "plugin:MaXXXtudio.HarmonicMaster",
+                          NativeCategory::Dyn, "SAT", NativeIconKind::Harmonic),
+      compMasterCard ("Comp Master", "Compressor & GR meter",
+                      "plugin:MaXXXtudio.CompMaster",
+                      NativeCategory::Dyn, "DYN", NativeIconKind::Comp),
+      chainMasterCard ("Chain Master", "Sidechain & envelope",
+                       "plugin:MaXXXtudio.ChainMaster",
+                       NativeCategory::Dyn, "DYN", NativeIconKind::Chain),
+      chorusMasterCard ("Chorus Master", "Ensemble & vibrato",
+                        "plugin:MaXXXtudio.ChorusMaster",
+                        NativeCategory::Space, "MOD", NativeIconKind::Chorus),
+      eqMasterCard ("EQ Master", "8-band parametric EQ",
+                    "plugin:MaXXXtudio.EqMaster",
+                    NativeCategory::Eq, "EQ", NativeIconKind::Eq),
+      delayMasterCard ("Delay Master", "Tempo & stereo delay",
+                       "plugin:MaXXXtudio.DelayMaster",
+                       NativeCategory::Space, "TIME", NativeIconKind::Delay),
+      echoMasterCard ("Echo Master", "Ping-pong rhythm echo",
+                      "plugin:MaXXXtudio.EchoMaster",
+                      NativeCategory::Space, "TIME", NativeIconKind::Echo),
+      reverbMasterCard ("Reverb Master", "Room, plate & hall space",
+                        "plugin:MaXXXtudio.ReverbMaster",
+                        NativeCategory::Space, "TIME", NativeIconKind::Reverb),
+      scopeMasterCard ("Scope Master", "Real-time waveform",
+                       "plugin:MaXXXtudio.ScopeMaster",
+                       NativeCategory::Meter, "SCOPE", NativeIconKind::Scope),
+      filterMasterCard ("Filter Master", "4 filters & spectrum",
+                        "plugin:MaXXXtudio.FilterMaster",
+                        NativeCategory::Eq, "FILTER", NativeIconKind::Filter),
+      meterMasterCard ("Meter Master", "Peak, RMS, DR & corr",
+                       "plugin:MaXXXtudio.MeterMaster",
+                       NativeCategory::Meter, "METER", NativeIconKind::Meter),
+      referenceCard ("Reference Master", "Reference A/B & spectrum",
+                     "tool:reference-master",
+                     NativeCategory::Meter, "REF", NativeIconKind::Reference)
 {
     juce::PropertiesFile::Options options;
     options.applicationName = "MaXXXtudioPluginFavorites";
@@ -322,29 +581,51 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     title.setFont (theme::fontOptions (14.5f, juce::Font::bold));
     title.setColour (juce::Label::textColourId, theme::text());
     title.setJustificationType (juce::Justification::centredLeft);
-    addAndMakeVisible (title);
+    addChildComponent (title);
 
     for (auto* tab : std::array<juce::TextButton*, 2> { &vstTab, &maXXXtudioTab })
     {
         tab->setClickingTogglesState (true);
         tab->setRadioGroupId (4710);
+        tab->setComponentID ("workspace-tab");
         tab->setColour (juce::TextButton::buttonOnColourId, theme::accent());
         tab->setColour (juce::TextButton::textColourOnId, theme::text());
         tab->setColour (juce::TextButton::buttonColourId, theme::control());
         tab->setColour (juce::TextButton::textColourOffId, theme::text());
-        addAndMakeVisible (tab);
+        addChildComponent (tab);
     }
     vstTab.setToggleState (true, juce::dontSendNotification);
     vstTab.onClick = [this] { setMaXXXtudioTab (false); };
     maXXXtudioTab.onClick = [this] { setMaXXXtudioTab (true); };
 
     search.setTextToShowWhenEmpty ("Search (name or vendor)", theme::textDim());
-    search.setColour (juce::TextEditor::backgroundColourId, theme::control());
+    search.setColour (juce::TextEditor::backgroundColourId, theme::background().darker (0.15f));
     search.setColour (juce::TextEditor::textColourId, theme::text());
-    search.setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::transparent);
-    search.onTextChange = [this] { refresh(); };
+    search.setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::border_subtle);
+    search.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+    search.onTextChange = [this]
+    {
+        if (showingMaXXXtudioTools)
+            layoutNativeCards();
+        else
+            refresh();
+    };
     search.addKeyListener (this);
     addAndMakeVisible (search);
+
+    for (auto* b : { &nativeFilterAll, &nativeFilterInst, &nativeFilterDyn,
+                     &nativeFilterEq, &nativeFilterSpace, &nativeFilterMeter })
+    {
+        b->setRadioGroupId (4712);
+        addAndMakeVisible (b);
+    }
+    nativeFilterAll.setToggleState (true, juce::dontSendNotification);
+    nativeFilterAll.onClick   = [this] { setNativeCategory (NativeCategory::All); };
+    nativeFilterInst.onClick  = [this] { setNativeCategory (NativeCategory::Inst); };
+    nativeFilterDyn.onClick   = [this] { setNativeCategory (NativeCategory::Dyn); };
+    nativeFilterEq.onClick    = [this] { setNativeCategory (NativeCategory::Eq); };
+    nativeFilterSpace.onClick = [this] { setNativeCategory (NativeCategory::Space); };
+    nativeFilterMeter.onClick = [this] { setNativeCategory (NativeCategory::Meter); };
 
     tree->setColour (juce::TreeView::backgroundColourId, theme::panel());
     tree->setRootItemVisible (true);
@@ -383,10 +664,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     status.setColour (juce::Label::textColourId, theme::textDim());
     addAndMakeVisible (status);
 
-    maXXXtudioDescription.setText ("Native instruments and effects.", juce::dontSendNotification);
-    maXXXtudioDescription.setFont (theme::fontOptions (14.0f, juce::Font::bold));
-    maXXXtudioDescription.setColour (juce::Label::textColourId, theme::text());
-    addAndMakeVisible (maXXXtudioDescription);
+    maXXXtudioDescription.setVisible (false);
     drumRackCard.onClick = [this]
     {
         if (onAddDrumRackRequested)
@@ -479,8 +757,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         card->addKeyListener (this);
         toolsContent.addAndMakeVisible (*card);
     }
-    maXXXtudioDescription.addKeyListener (this);
-    toolsContent.addAndMakeVisible (maXXXtudioDescription);
+    maXXXtudioDescription.setVisible (false);
     setMaXXXtudioTab (false);
 
     scanner.list().addChangeListener (this);
@@ -542,31 +819,28 @@ void BrowserPanel::setMaXXXtudioTab (bool showTools)
     maXXXtudioTab.setToggleState (showTools, juce::dontSendNotification);
     title.setText (showTools ? "MaXXXtudio Tools" : "VST Plugins",
                    juce::dontSendNotification);
-    search.setVisible (! showTools);
+    search.setVisible (true);
+    search.setTextToShowWhenEmpty (showTools ? "Search native tools" : "Search (name or vendor)",
+                                   theme::textDim());
     allButton.setVisible (! showTools);
     instrumentsButton.setVisible (! showTools);
     effectsButton.setVisible (! showTools);
     favoritesButton.setVisible (! showTools);
+    for (auto* b : { &nativeFilterAll, &nativeFilterInst, &nativeFilterDyn,
+                     &nativeFilterEq, &nativeFilterSpace, &nativeFilterMeter })
+        b->setVisible (showTools);
     tree->setVisible (! showTools);
     toolsViewport.setVisible (showTools);
-    maXXXtudioDescription.setVisible (showTools);
-    drumRackCard.setVisible (showTools);
-    utilityCard.setVisible (showTools);
-    harmonicMasterCard.setVisible (showTools);
-    compMasterCard.setVisible (showTools);
-    chainMasterCard.setVisible (showTools);
-    chorusMasterCard.setVisible (showTools);
-    eqMasterCard.setVisible (showTools);
-    delayMasterCard.setVisible (showTools);
-    echoMasterCard.setVisible (showTools);
-    reverbMasterCard.setVisible (showTools);
-    scopeMasterCard.setVisible (showTools);
-    filterMasterCard.setVisible (showTools);
-    meterMasterCard.setVisible (showTools);
-    referenceCard.setVisible (showTools);
+    maXXXtudioDescription.setVisible (false);
     resized();
     if (showTools)
         drumRackCard.grabKeyboardFocus();
+}
+
+void BrowserPanel::setNativeCategory (NativeCategory category)
+{
+    selectedNativeCategory = category;
+    layoutNativeCards();
 }
 
 juce::File BrowserPanel::treeStateFile (Filter stateFilter) const
@@ -1049,44 +1323,76 @@ void BrowserPanel::paint (juce::Graphics& g)
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
 }
 
+void BrowserPanel::layoutNativeCards()
+{
+    const int contentWidth = std::max (1, toolsViewport.getWidth() - toolsViewport.getScrollBarThickness());
+    const auto query = search.getText().trim();
+    int y = 2;
+    maXXXtudioDescription.setBounds ({});
+    int visibleCount = 0;
+    for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
+                        &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
+                        &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
+                        &filterMasterCard, &meterMasterCard, &referenceCard })
+    {
+        const bool categoryMatch = selectedNativeCategory == NativeCategory::All
+            || card->nativeCategory() == selectedNativeCategory;
+        const bool textMatch = query.isEmpty()
+            || card->getButtonText().containsIgnoreCase (query)
+            || card->cardDetail().containsIgnoreCase (query)
+            || card->cardBadge().containsIgnoreCase (query);
+        const bool visible = showingMaXXXtudioTools && categoryMatch && textMatch;
+        card->setVisible (visible);
+        if (categoryMatch && textMatch)
+        {
+            card->setBounds (0, y, contentWidth, 44);
+            y += 49;
+            ++visibleCount;
+        }
+    }
+    toolsContent.setSize (contentWidth, std::max (y, 1));
+    if (showingMaXXXtudioTools)
+    {
+        const int totalPlugins = scanner.list().getTypes().size();
+        status.setText (query.isEmpty() && selectedNativeCategory == NativeCategory::All
+                            ? (juce::String (totalPlugins) + " plugins found")
+                            : (juce::String (visibleCount) + " native tools found"),
+                        juce::dontSendNotification);
+    }
+}
+
 void BrowserPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    auto head = area.removeFromTop (24);
-    title.setBounds (head);
+    search.setBounds (area.removeFromTop (28));
     area.removeFromTop (6);
-    auto tabs = area.removeFromTop (26);
-    vstTab.setBounds (tabs.removeFromLeft (80));
-    tabs.removeFromLeft (4);
-    maXXXtudioTab.setBounds (tabs.removeFromLeft (144));
+    auto tabs = area.removeFromTop (22);
 
     if (showingMaXXXtudioTools)
     {
+        const std::array<CategoryPillButton*, 6> pills {
+            &nativeFilterAll, &nativeFilterInst, &nativeFilterDyn,
+            &nativeFilterEq, &nativeFilterSpace, &nativeFilterMeter
+        };
+        const int gap = 4;
+        const int totalGap = gap * 5;
+        const int availW = std::max (60, tabs.getWidth() - totalGap);
+        const std::array<int, 6> weights { 14, 16, 15, 13, 21, 21 };
+        int x = tabs.getX();
+        for (int i = 0; i < 6; ++i)
+        {
+            const int pw = (i == 5) ? (tabs.getRight() - x) : (availW * weights[static_cast<std::size_t> (i)]) / 100;
+            pills[static_cast<std::size_t> (i)]->setBounds (x, tabs.getY(), pw, tabs.getHeight());
+            x += pw + gap;
+        }
         area.removeFromTop (6);
         status.setBounds (area.removeFromBottom (20));
         toolsViewport.setBounds (area);
-
-        const int contentWidth = std::max (1, toolsViewport.getWidth() - toolsViewport.getScrollBarThickness());
-        int y = 12;
-        maXXXtudioDescription.setBounds (0, y, contentWidth, 24);
-        y += 32;
-        for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
-                            &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
-                            &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
-                            &filterMasterCard, &meterMasterCard, &referenceCard })
-        {
-            card->setBounds (0, y, contentWidth, 68);
-            y += 74;
-        }
-        toolsContent.setSize (contentWidth, y);
+        layoutNativeCards();
     }
     else
     {
         toolsViewport.setBounds ({});
-        area.removeFromTop (6);
-        search.setBounds (area.removeFromTop (26));
-        area.removeFromTop (6);
-        tabs = area.removeFromTop (24);
         const bool compactFilters = tabs.getWidth() < 360;
         instrumentsButton.setButtonText (compactFilters ? "Inst." : "Instruments");
         effectsButton.setButtonText (compactFilters ? "FX" : "Effects");
@@ -1100,16 +1406,11 @@ void BrowserPanel::resized()
         effectsButton.setBounds (tabs.removeFromLeft (buttonWidth));
         tabs.removeFromLeft (gap);
         favoritesButton.setBounds (tabs);
-    }
-
-    area.removeFromTop (6);
-    if (! showingMaXXXtudioTools)
-    {
+        area.removeFromTop (6);
         status.setBounds (area.removeFromBottom (20));
         tree->setBounds (area);
     }
-    else
-    {
+
+    if (showingMaXXXtudioTools)
         tree->setBounds ({});
-    }
 }

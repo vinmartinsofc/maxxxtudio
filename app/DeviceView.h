@@ -12,8 +12,9 @@
 
 // Device chain (plugins) for the selected track: instrument first, then effects.
 class DeviceView : public juce::Component, public juce::DragAndDropTarget,
+                   public juce::FileDragAndDropTarget,
                    public juce::KeyListener, private TaskRegistry::Listener,
-                   private juce::ScrollBar::Listener
+                   private juce::ScrollBar::Listener, private juce::Timer
 {
 public:
     explicit DeviceView (TaskRegistry&);
@@ -33,6 +34,12 @@ public:
                         int insertionIndex, bool copy)> onDeviceTransferRequested;
     std::function<bool (int trackId, const juce::String& pluginIdentifier)> canAcceptPluginDrop;
     std::function<void (int trackId, const juce::String& pluginIdentifier, int insertionIndex)> onPluginDropped;
+    std::function<DeviceParameterBridge (int trackId, int deviceId)> parameterBridgeProvider;
+    std::function<DeviceTelemetry (int trackId, int deviceId)> telemetryProvider;
+    std::function<void (int trackId, int deviceId, int pad)> onTriggerDrumPad;
+    std::function<bool (int trackId, int deviceId, int pad, const juce::File&)> onLoadDrumPadSample;
+    std::function<bool (const juce::File&, juce::Point<int> screenPosition)> onAudioDropIntercept;
+    std::function<bool (const juce::File&, juce::Point<int> screenPosition, bool active)> onAudioDropHover;
 
     void setDevices (int trackId, const juce::String& trackName, const std::vector<DeviceInfo>& devices);
     bool keyPressed (const juce::KeyPress&) override;
@@ -42,6 +49,11 @@ public:
     void itemDragMove (const SourceDetails&) override;
     void itemDragExit (const SourceDetails&) override;
     void itemDropped (const SourceDetails&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int x, int y) override;
+    void fileDragMove (const juce::StringArray&, int x, int y) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int x, int y) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void paint (juce::Graphics&) override;
@@ -65,6 +77,7 @@ private:
     void refreshLoadingIndicators();
     void positionLoadingIndicators();
     void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;
+    void timerCallback() override;
 
     struct LoadingIndicator
     {
@@ -80,6 +93,7 @@ private:
     int horizontalScrollOffset = 0;
     std::map<std::string, LoadingIndicator> loadingIndicators;
     std::set<int> selectedDeviceIds, collapsedGroupIds;
+    int anchorDeviceId = -1;
     bool pluginDragOver = false, popupMenuRequested = false;
     int pluginDropIndex = -1;
 };

@@ -17,6 +17,11 @@ public:
     void setParameterValue (const juce::String&, float);
     float getParameterValue (const juce::String&) const noexcept;
     bool copySpectrumSnapshot (float* destination, int capacity) const noexcept;
+    float getOutputPeak (int channel) const noexcept
+    {
+        return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+            .load (std::memory_order_relaxed);
+    }
 
     const juce::String getName() const override { return "Filter Master"; }
     void prepareToPlay (double, int) override;
@@ -62,6 +67,7 @@ private:
     juce::AudioProcessorValueTreeState parameters;
     std::array<FilterState, filterCount> filters;
     std::array<std::atomic<float>, spectrumBufferSize> spectrumSamples {};
+    std::array<std::atomic<float>, 2> outputPeaks {};
     std::atomic<int> spectrumWritePosition { 0 };
     double sampleRate = 44100.0;
     double lfoPhase = 0.0;

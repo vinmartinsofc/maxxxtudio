@@ -34,8 +34,7 @@ class MainComponent : public juce::Component, public juce::DragAndDropContainer,
 {
 public:
     explicit MainComponent (
-        std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged = {},
-        std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged = {});
+        std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged = {});
     ~MainComponent() override;
 
     void paint (juce::Graphics&) override;
@@ -82,7 +81,6 @@ private:
 
     void startSimulatedTask();
     void applyThemeVariant (theme::ThemeColors::Variant);
-    void applyPluginThemeVariant (mx::MxTheme::PluginVariant);
     void loadDevice (const juce::PluginDescription&, int trackId = -1, int insertionIndex = -1);
     void addNativeDrumRackToTrack (int trackId);
     juce::String addNativeEffectToTrack (
@@ -220,14 +218,14 @@ private:
     juce::TextButton focusAudioTab { "Audio Files" }, focusFavoritesTab { "Favorites" },
                      focusPluginsTab { "Plugins" }, focusNativeTab { "MaXXXtudio" },
                      focusRestoreButton { "Restore layout" };
-    juce::Label scaleCaption { {}, "Scale" }, lengthCaption { {}, "Size" }, gridCaption { {}, "Grid" };
-    juce::ComboBox rootBox, modeBox, lengthBox;
+    juce::Label scaleCaption { {}, "SCALE" }, lengthCaption { {}, "CLIP LENGTH" }, gridCaption { {}, "GRID & QUANTIZE" };
+    juce::ComboBox rootBox, modeBox, lengthBox, gridBox;
     juce::TextButton scaleButton { "Scale" }, highlightButton { "Highlight (K)" }, foldButton { "Fold" }, foldScaleButton { "Scale Fold" },
-                     drawButton { "Draw (B)" }, snapButton { "Snap" }, previewButton { "Preview" },
+                     tripletsButton { "Triplets (R)" }, drawButton { "Draw (B)" }, snapButton { "Snap" }, previewButton { "Preview" },
                      groovesButton { "Grooves..." };
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
-    juce::Label gridLabel;
     std::vector<juce::Component*> clipControls;
+    juce::Rectangle<int> scaleCardBounds, lengthCardBounds, gridCardBounds;
 
     juce::TopLevelWindow* mainWindow = nullptr;
     std::map<int, std::unique_ptr<PluginWindow>> windows;
@@ -250,7 +248,6 @@ private:
     std::unique_ptr<juce::FileChooser> midiExportChooser;
     std::unique_ptr<class OptionsWindow> optionsWindow;
     std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged;
-    std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged;
     std::unique_ptr<GrooveBrowserWindow> grooveBrowserWindow;
     std::unique_ptr<ReferenceMasterWindow> referenceMasterWindow;
     juce::File currentProjectFile;

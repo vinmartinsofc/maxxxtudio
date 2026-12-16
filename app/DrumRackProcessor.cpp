@@ -889,6 +889,7 @@ void DrumRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         if (pad < 0 || pad >= numPads || buffer.getNumSamples() <= 0)
             continue;
         triggeredPadMask.fetch_or (std::uint32_t { 1 } << pad, std::memory_order_relaxed);
+        padTriggerSeq[static_cast<std::size_t> (pad)].fetch_add (1, std::memory_order_relaxed);
         const auto index = static_cast<std::size_t> (pad);
         const auto& samples = audioSamples[index];
         if (samples == nullptr || samples->getNumSamples() == 0)
@@ -1064,6 +1065,20 @@ void DrumRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
         for (int channel = 0; channel < std::min (2, buffer.getNumChannels()); ++channel)
             buffer.addFrom (channel, 0, padBuffer, channel, 0, buffer.getNumSamples());
+    }
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float peak = 0.0f;
+        if (ch < buffer.getNumChannels())
+        {
+            const float* data = buffer.getReadPointer (ch);
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                peak = std::max (peak, std::abs (data[i]));
+        }
+        outputPeaks[static_cast<std::size_t> (ch)].store (
+            std::max (peak, outputPeaks[static_cast<std::size_t> (ch)].load (std::memory_order_relaxed) * 0.88f),
+            std::memory_order_relaxed);
     }
 }
 

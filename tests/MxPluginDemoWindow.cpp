@@ -320,6 +320,8 @@ public:
           onSizeChangedCallback (std::move (onSizeChanged)),
           onThemeChangedCallback (std::move (onThemeChanged))
     {
+        viewLabel.setTransparentBackground (true);
+        viewLabel.setBorderSize (juce::BorderSize<int> (0));
         viewLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
         viewLabel.setFont (juce::Font (
             juce::FontOptions (mx::MxLayoutTokens::labelFontSize)));
@@ -353,23 +355,7 @@ public:
             button->setPluginStandardStyle (true);
             addAndMakeVisible (*button);
         }
-        for (auto* button : { &darkTheme, &silverTheme })
-        {
-            button->setClickingTogglesState (true);
-            button->setActionStyle (true);
-            button->setPluginStandardStyle (true);
-            addAndMakeVisible (*button);
-        }
-        darkTheme.onClick = [this]
-        {
-            setPluginThemeVariant (mx::MxTheme::PluginVariant::dark);
-        };
-        silverTheme.onClick = [this]
-        {
-            setPluginThemeVariant (mx::MxTheme::PluginVariant::silver);
-        };
         theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
-        setPluginThemeVariant (mx::MxTheme::PluginVariant::dark);
         viewLabel.setSkin (mx::MxSkin::currentAppTheme());
 
         chainEditor.reset (chainProcessor.createEditor());
@@ -473,15 +459,6 @@ public:
                     mx::MxLayoutTokens::controlHeight));
             toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
         }
-        darkTheme.setBounds (toolbar.removeFromLeft (
-            mx::MxLayoutTokens::demoThemeDarkButtonWidth).withSizeKeepingCentre (
-                mx::MxLayoutTokens::demoThemeDarkButtonWidth,
-                mx::MxLayoutTokens::controlHeight));
-        toolbar.removeFromLeft (mx::MxLayoutTokens::gap);
-        silverTheme.setBounds (toolbar.removeFromLeft (
-            mx::MxLayoutTokens::demoThemeSilverButtonWidth).withSizeKeepingCentre (
-                mx::MxLayoutTokens::demoThemeSilverButtonWidth,
-                mx::MxLayoutTokens::controlHeight));
 
         shell.setBounds (bounds);
         if (chainEditor != nullptr)
@@ -503,21 +480,6 @@ private:
             onSizeChangedCallback (windowSize);
     }
 
-    void setPluginThemeVariant (mx::MxTheme::PluginVariant variant)
-    {
-        mx::MxTheme::setPluginVariant (variant);
-        mx::MxSkinManager::getInstance().notifyThemeChanged();
-        viewLabel.setSkin (mx::MxSkin::currentAppTheme());
-        darkTheme.setToggleState (
-            variant == mx::MxTheme::PluginVariant::dark,
-            juce::dontSendNotification);
-        silverTheme.setToggleState (
-            variant == mx::MxTheme::PluginVariant::silver,
-            juce::dontSendNotification);
-        if (onThemeChangedCallback)
-            onThemeChangedCallback (theme::ThemeColors::background());
-    }
-
     void setSizeClassButtons (mx::MxSizeClass newSizeClass)
     {
         sizeS.setToggleState (newSizeClass == mx::MxSizeClass::S, juce::dontSendNotification);
@@ -529,8 +491,6 @@ private:
     DemoControls controls;
     DemoDisplay display;
     mx::MxTabBar tabs;
-    mx::MxButton darkTheme { "DARK" };
-    mx::MxButton silverTheme { "SILVER" };
     mx::MxButton sizeS { "S" };
     mx::MxButton sizeM { "M" };
     mx::MxButton sizeL { "L" };

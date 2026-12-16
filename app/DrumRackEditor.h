@@ -118,6 +118,9 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::array<double, DrumRackProcessor::numPads> padFlashUntil {};
     std::array<float, DrumRackProcessor::numPads> padFlashAlpha {};
+    std::array<int, DrumRackProcessor::numPads> knownPadSampleLengths {};
+    std::array<juce::String, DrumRackProcessor::numPads> knownPadNames {};
+    bool knownPadStateInitialised = false;
     juce::String dropPreviewFile, dropPreviewError;
     juce::Point<float> dropCursorPosition;
     double dropCursorPulseStartMs = 0.0;

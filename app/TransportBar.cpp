@@ -382,6 +382,7 @@ void TransportBar::cancelCountIn()
     lastPosition = -1.0;
     updateRecordControls();
     updateButtons();
+    resized();
 }
 
 void TransportBar::updateRecordControls()
@@ -419,6 +420,7 @@ void TransportBar::beginCountIn (bool wasPlaying)
     updateCountInDisplay (countInRemainingBeats);
     graph.setPlaying (false);
     updateButtons();
+    resized();
 }
 
 void TransportBar::restoreCountInMetronome()
@@ -453,6 +455,7 @@ void TransportBar::finishCountIn()
     }
     lastPosition = -1.0;
     updateButtons();
+    resized();
 }
 
 void TransportBar::updateCountInDisplay (double remainingBeats)
@@ -566,11 +569,13 @@ void TransportBar::timerCallback()
 
     const double safeBpm = std::isfinite (bpm) && bpm > 0.0 ? bpm : 120.0;
     const double seconds = std::max (0.0, pos) * 60.0 / safeBpm;
-    const auto totalSeconds = static_cast<juce::int64> (std::floor (seconds));
-    const auto minutes = totalSeconds / 60;
-    const auto displaySeconds = totalSeconds % 60;
+    const auto totalCentiseconds = static_cast<juce::int64> (std::floor (seconds * 100.0 + 0.5));
+    const auto minutes = totalCentiseconds / 6000;
+    const auto displaySeconds = (totalCentiseconds / 100) % 60;
+    const auto centiseconds = totalCentiseconds % 100;
     const auto timecode = juce::String (minutes).paddedLeft ('0', 2) + ":"
-        + juce::String (displaySeconds).paddedLeft ('0', 2);
+        + juce::String (displaySeconds).paddedLeft ('0', 2) + "."
+        + juce::String (centiseconds).paddedLeft ('0', 2);
     if (! countInActive)
         positionLabel.setText (timecode, juce::dontSendNotification);
 
@@ -581,66 +586,71 @@ void TransportBar::timerCallback()
 void TransportBar::paint (juce::Graphics& g)
 {
     theme::drawChromeSurface (g, getLocalBounds().toFloat(), theme::cardRadius, theme::panel());
+
+    const auto drawBay = [&g] (int leftX, int rightX, int topY, int bottomY)
+    {
+        if (rightX <= leftX)
+            return;
+        const auto bay = juce::Rectangle<float> (
+            static_cast<float> (leftX), static_cast<float> (topY),
+            static_cast<float> (rightX - leftX), static_cast<float> (bottomY - topY));
+        g.setColour (theme::panel().darker (0.14f));
+        g.fillRoundedRectangle (bay, 6.0f);
+        g.setColour (theme::ThemeColors::border_subtle.withAlpha (0.85f));
+        g.drawRoundedRectangle (bay.reduced (0.5f), 6.0f, 1.0f);
+    };
+
+    const int bayTop = 3;
+    const int bayBottom = getHeight() - 3;
+    drawBay (startButton.getX() - 4, endButton.getRight() + 4, bayTop, bayBottom);
+    drawBay (loopButton.getX() - 4, metronomeVolumeSlider.getRight() + 6, bayTop, bayBottom);
+    drawBay (projectButton.getX() - 4, browserButton.getRight() + 4, bayTop, bayBottom);
+
     if (positionLabel.isVisible())
     {
         const auto clock = positionLabel.getBounds().toFloat().reduced (0.5f);
-        g.setColour (theme::ThemeColors::bg_surface);
-        g.fillRoundedRectangle (clock, 4.0f);
-        g.setColour (theme::border().withAlpha (0.55f));
-        g.drawRoundedRectangle (clock, 4.0f, 1.0f);
+        g.setColour (theme::background().darker (0.20f));
+        g.fillRoundedRectangle (clock, 5.0f);
+        g.setColour (theme::border().withAlpha (0.85f));
+        g.drawRoundedRectangle (clock, 5.0f, 1.0f);
+        g.setColour (theme::text().withAlpha (0.05f));
+        g.drawHorizontalLine (juce::roundToInt (clock.getY() + 1.0f),
+                              clock.getX() + 4.0f, clock.getRight() - 4.0f);
     }
 
     if (! bpmDisplayBounds.isEmpty())
     {
-        const auto display = bpmDisplayBounds.toFloat();
-        g.setColour (theme::ThemeColors::bg_surface);
-        g.fillRoundedRectangle (display, 4.0f);
+        const auto display = bpmDisplayBounds.toFloat().reduced (0.5f);
+        g.setColour (theme::background().darker (0.18f));
+        g.fillRoundedRectangle (display, 5.0f);
+        g.setColour (theme::border().withAlpha (0.85f));
+        g.drawRoundedRectangle (display, 5.0f, 1.0f);
     }
 
     if (! cpuMeterBounds.isEmpty())
     {
         const auto meter = cpuMeterBounds.toFloat().reduced (1.0f);
-        const auto bar = meter.withTrimmedLeft (3.0f).withTrimmedRight (3.0f)
-                             .withY (meter.getBottom() - 5.0f).withHeight (3.0f);
-        const auto loadColour = displayedCpuAverage >= 1.0 ? theme::ThemeColors::text_primary
-                               : displayedCpuAverage >= 0.75 ? theme::ThemeColors::text_secondary
-                                                             : theme::ThemeColors::accent_neutral;
+        const auto bar = meter.withTrimmedLeft (5.0f).withTrimmedRight (5.0f)
+                              .withY (meter.getBottom() - 8.0f).withHeight (4.5f);
 
-        g.setColour (theme::control());
-        g.fillRoundedRectangle (meter, 4.0f);
+        g.setColour (theme::background().darker (0.18f));
+        g.fillRoundedRectangle (meter, 5.0f);
+        g.setColour (theme::border().withAlpha (0.85f));
+        g.drawRoundedRectangle (meter, 5.0f, 1.0f);
         icons::draw (g, icons::IconId::Cpu,
-                     juce::Rectangle<float> (meter.getX() + 4.0f, meter.getY() + 4.0f,
-                                             16.0f, 16.0f),
+                     juce::Rectangle<float> (meter.getX() + 5.0f, meter.getY() + 4.0f,
+                                             14.0f, 14.0f),
                      theme::textDim(), theme::accent(), false);
         g.setColour (theme::text());
         g.setFont (Fonts::mono (theme::toolbarCpuFontSize));
         const auto cpuText = juce::String (
             static_cast<int> (std::lround (displayedCpuAverage * 100.0))) + "%";
         g.drawText (cpuText,
-                    meter.toNearestInt().withTrimmedLeft (18).withTrimmedBottom (5),
+                    meter.toNearestInt().withTrimmedLeft (18).withTrimmedBottom (8),
                     juce::Justification::centred, true);
-        g.setColour (theme::border());
-        g.fillRoundedRectangle (bar, 1.5f);
-        g.setColour (loadColour);
-        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * static_cast<float> (std::min (displayedCpuAverage, 1.0))),
-                                1.5f);
+        theme::drawMeter (g, bar, static_cast<float> (std::clamp (displayedCpuAverage, 0.0, 1.0)),
+                          false, true);
     }
-
-    const auto drawSeparator = [&g, this] (int x)
-    {
-        if (x > 0 && x < getWidth())
-        {
-            g.setColour (theme::ThemeColors::border_subtle);
-            g.drawVerticalLine (x, 7.0f, static_cast<float> (getHeight() - 7));
-        }
-    };
-    drawSeparator (bpmDisplayBounds.getRight() + 8);
-    drawSeparator (endButton.getRight() + 8);
-    drawSeparator (metronomeVolumeSlider.getRight() + 8);
-    if (! cpuMeterBounds.isEmpty())
-        drawSeparator (cpuMeterBounds.getRight() + 6);
-    drawSeparator (followButton.getX() - 4);
-
 }
 
 void TransportBar::resized()
@@ -699,8 +709,8 @@ void TransportBar::resized()
     const int clockAreaWidth = std::max (0, area.getWidth() - rightControlsWidth);
     constexpr int statusWidth = 128;
     constexpr int statusGap = 6;
-    constexpr int minimumClockWidth = 72;
-    constexpr int preferredClockWidth = 88;
+    constexpr int minimumClockWidth = 84;
+    constexpr int preferredClockWidth = 104;
     const int reservedStatusWidth = clockAreaWidth >= statusWidth + statusGap + minimumClockWidth
         ? statusWidth + statusGap : 0;
     const int availableClockWidth = clockAreaWidth - reservedStatusWidth;
@@ -708,8 +718,9 @@ void TransportBar::resized()
     midiStatusBounds = reservedStatusWidth > 0
         ? juce::Rectangle<int> (area.getX(), 4, statusWidth, getHeight() - 8)
         : juce::Rectangle<int>();
-    positionLabel.setVisible (clockWidth >= minimumClockWidth);
-    positionLabel.setBounds (clockWidth >= minimumClockWidth
+    const bool showClock = countInActive && clockWidth >= minimumClockWidth;
+    positionLabel.setVisible (showClock);
+    positionLabel.setBounds (showClock
         ? juce::Rectangle<int> (area.getX() + reservedStatusWidth
                                   + (availableClockWidth - clockWidth) / 2,
                                 displayY, clockWidth, theme::toolbarDisplayHeight)

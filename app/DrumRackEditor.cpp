@@ -844,24 +844,45 @@ void DrumRackEditor::timerCallback()
     const auto now = juce::Time::getMillisecondCounterHiRes();
     const auto triggeredPads = processor.consumeTriggeredPads();
     bool changed = false;
+    bool sampleMetadataChanged = false;
+    bool selectedPadMetadataChanged = false;
     constexpr double flashDurationMs = 260.0;
     for (int pad = 0; pad < DrumRackProcessor::numPads; ++pad)
     {
+        const auto idx = static_cast<std::size_t> (pad);
+        const int currentLength = processor.padSampleLength (pad);
+        const auto currentName = processor.padName (pad);
+        if (! knownPadStateInitialised
+            || knownPadSampleLengths[idx] != currentLength
+            || knownPadNames[idx] != currentName)
+        {
+            if (knownPadStateInitialised)
+            {
+                sampleMetadataChanged = true;
+                if (pad == selectedPad)
+                    selectedPadMetadataChanged = true;
+            }
+            knownPadSampleLengths[idx] = currentLength;
+            knownPadNames[idx] = currentName;
+        }
         const auto mask = std::uint32_t { 1 } << pad;
         if ((triggeredPads & mask) != 0)
-            padFlashUntil[static_cast<std::size_t> (pad)] = now + flashDurationMs;
-        const double remaining = padFlashUntil[static_cast<std::size_t> (pad)] - now;
+            padFlashUntil[idx] = now + flashDurationMs;
+        const double remaining = padFlashUntil[idx] - now;
         const double progress = std::clamp (1.0 - remaining / flashDurationMs, 0.0, 1.0);
         const float alpha = remaining > 0.0
             ? static_cast<float> (0.72 * std::sin (progress * juce::MathConstants<double>::pi))
             : 0.0f;
-        if (std::abs (padFlashAlpha[static_cast<std::size_t> (pad)] - alpha) > 0.01f)
+        if (std::abs (padFlashAlpha[idx] - alpha) > 0.01f)
         {
-            padFlashAlpha[static_cast<std::size_t> (pad)] = alpha;
+            padFlashAlpha[idx] = alpha;
             changed = true;
         }
     }
-    if (changed)
+    knownPadStateInitialised = true;
+    if (selectedPadMetadataChanged)
+        refreshPadControls();
+    if (changed || sampleMetadataChanged)
         refreshPadLabels();
     refreshHistoryButtons();
     if (dropCursorActive)

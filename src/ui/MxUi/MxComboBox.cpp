@@ -119,23 +119,6 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
         drawNineSliceImage (g, image, bounds, 164.0f, 30.0f,
                             { 6.0f, 8.0f, 6.0f, 8.0f });
     }
-    else if (skin.isSilver)
-    {
-        const auto fill = isButtonDown || isHovering
-            ? skin.valueFieldBackground : skin.pillInactiveBg;
-        g.setColour (skin.grooveDark.withAlpha (0.32f));
-        g.fillRoundedRectangle (bounds.translated (0.0f, 1.0f), 4.0f);
-        g.setColour (fill);
-        g.fillRoundedRectangle (bounds, 4.0f);
-        g.setColour (skin.grooveLight);
-        g.drawLine (bounds.getX() + 4.0f, bounds.getY() + 0.5f,
-                    bounds.getRight() - 4.0f, bounds.getY() + 0.5f, 1.0f);
-        g.setColour (skin.grooveDark.withAlpha (0.7f));
-        g.drawLine (bounds.getX() + 4.0f, bounds.getBottom() - 0.5f,
-                    bounds.getRight() - 4.0f, bounds.getBottom() - 0.5f, 1.0f);
-        g.setColour (skin.pillInactiveBorder);
-        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
-    }
     else
     {
         g.setColour (isButtonDown || isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
@@ -143,7 +126,7 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
         g.setColour (skin.pillInactiveBorder);
         g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
     }
-    if (! skin.isSilver && box.hasKeyboardFocus (true))
+    if (box.hasKeyboardFocus (true))
     {
         g.setColour (skin.accent.withAlpha (0.20f));
         g.drawRoundedRectangle (bounds.expanded (1.5f), 5.5f, 3.0f);
@@ -157,7 +140,7 @@ void MxComboBox::ComboBoxLookAndFeel::drawComboBox (
     chevron.startNewSubPath (centreX - 4.0f, centreY - 2.0f);
     chevron.lineTo (centreX, centreY + 2.0f);
     chevron.lineTo (centreX + 4.0f, centreY - 2.0f);
-    g.setColour (skin.isSilver ? skin.labelText : skin.textSecondary);
+    g.setColour (skin.textSecondary);
     g.strokePath (chevron, juce::PathStrokeType (
         1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
@@ -168,9 +151,8 @@ void MxComboBox::ComboBoxLookAndFeel::setSkin (const MxSkin& newSkin)
     setColour (juce::PopupMenu::backgroundColourId, skin.panelBottom);
     setColour (juce::PopupMenu::textColourId, skin.textPrimary);
     setColour (juce::PopupMenu::highlightedBackgroundColourId,
-               skin.isSilver ? skin.bgSurfaceHover
-               : skin.isLava ? skin.accent.withAlpha (0.18f)
-                             : skin.accent.withAlpha (0.34f));
+               skin.isLava ? skin.accent.withAlpha (0.18f)
+                           : skin.accent.withAlpha (0.34f));
     setColour (juce::PopupMenu::highlightedTextColourId,
                skin.pillActiveFg);
 }

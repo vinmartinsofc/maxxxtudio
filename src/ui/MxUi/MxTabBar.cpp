@@ -87,15 +87,12 @@ void MxTabBar::paint (juce::Graphics& graphics)
         }
         else
         {
-            graphics.setColour (isSelected && skin.isSilver
-                                    ? skin.pillActiveBg : skin.pillInactiveBg);
+            graphics.setColour (skin.pillInactiveBg);
             graphics.fillRoundedRectangle (bounds, 4.0f);
-            graphics.setColour (isSelected && ! skin.isSilver
-                                    ? skin.accent : isSelected
-                                        ? skin.pillActiveBorder : skin.pillInactiveBorder);
+            graphics.setColour (isSelected ? skin.accent : skin.pillInactiveBorder);
             graphics.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
         }
-        if (isSelected && ! skin.isSilver)
+        if (isSelected)
         {
             if (skin.isLava)
             {

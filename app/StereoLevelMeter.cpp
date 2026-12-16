@@ -69,6 +69,15 @@ void StereoLevelMeter::setChannelCount (int count)
     }
 }
 
+void StereoLevelMeter::setOrientation (Orientation newOrientation)
+{
+    if (orientation != newOrientation)
+    {
+        orientation = newOrientation;
+        repaint();
+    }
+}
+
 void StereoLevelMeter::setChannelLabel (int channel, juce::String label)
 {
     if (channel < 0 || channel >= static_cast<int> (channelLabels.size()))
@@ -157,32 +166,57 @@ void StereoLevelMeter::paint (juce::Graphics& g)
             g.setColour (skin.rimDark);
             g.drawRect (rail, 1.0f);
 
-            const float amount = std::clamp ((channel.levelDb - meterMinDb)
-                / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
-            const float fillWidth = rail.getWidth() * amount;
-            const juce::Rectangle<float> fill (rail.getX(), rail.getY(), fillWidth,
-                                                rail.getHeight());
-            if (! fill.isEmpty())
+            if (rail.getWidth() >= 3.0f)
             {
+                constexpr float segmentWidth = 3.0f;
+                constexpr float segmentGap = 1.0f;
+                constexpr float segmentStep = segmentWidth + segmentGap;
+                const int segmentCount = std::max (1, static_cast<int> (
+                    std::floor ((rail.getWidth() + segmentGap) / segmentStep)));
+                const float levelAmount = std::clamp ((channel.levelDb - meterMinDb)
+                    / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
+                const int litSegmentCount = juce::jlimit (0, segmentCount,
+                    static_cast<int> (std::floor (levelAmount * static_cast<float> (segmentCount))));
                 const float rmsContribution = std::clamp (
                     (channel.rmsDb - meterMinDb)
                         / std::max (1.0f, channel.levelDb - meterMinDb),
                     0.0f, 1.0f);
-                const float opacity = 0.72f + 0.18f * rmsContribution;
-                const auto gradient = mx::meterFillGradient (
-                    skin, { rail.getX(), rail.getCentreY() },
-                    { rail.getRight(), rail.getCentreY() }, opacity);
-                g.setGradientFill (gradient);
-                g.fillRect (fill);
-            }
-
-            if (channel.holdDb > meterMinDb + 0.05f)
-            {
+                const float litOpacity = 0.72f + 0.18f * rmsContribution;
                 const float holdAmount = std::clamp ((channel.holdDb - meterMinDb)
                     / (meterMaxDb - meterMinDb), 0.0f, 1.0f);
-                const float holdX = rail.getX() + rail.getWidth() * holdAmount;
-                g.setColour (skin.meterScale.withAlpha (0.52f));
-                g.fillRect (holdX - 0.5f, rail.getY(), 1.0f, rail.getHeight());
+                const int holdSegment = juce::jlimit (0, segmentCount - 1,
+                    static_cast<int> (std::floor (holdAmount * static_cast<float> (segmentCount))));
+                const float segmentHeight = std::max (1.0f, rail.getHeight() - 1.0f);
+                const float segmentY = rail.getY() + (rail.getHeight() - segmentHeight) * 0.5f;
+
+                for (int segment = 0; segment < segmentCount; ++segment)
+                {
+                    const float segmentX = rail.getX() + static_cast<float> (segment) * segmentStep;
+                    const juce::Rectangle<float> segmentBounds (
+                        segmentX, segmentY, segmentWidth, segmentHeight);
+                    g.setColour (skin.meterSegmentOff);
+                    g.fillRect (segmentBounds);
+
+                    const float segmentDb = meterMinDb
+                        + (static_cast<float> (segment) + 1.0f)
+                            * (meterMaxDb - meterMinDb) / static_cast<float> (segmentCount);
+                    const auto segmentColour = segmentDb <= -12.0f
+                        ? skin.meterGreen
+                        : segmentDb <= -3.0f
+                            ? skin.meterGreen.interpolatedWith (skin.meterYellow, (segmentDb + 12.0f) / 9.0f)
+                            : skin.meterYellow.interpolatedWith (skin.meterRed, (segmentDb + 3.0f) / 3.0f);
+
+                    if (segment < litSegmentCount)
+                    {
+                        g.setColour (segmentColour.withMultipliedAlpha (litOpacity));
+                        g.fillRect (segmentBounds);
+                    }
+                    else if (channel.holdDb > meterMinDb + 0.05f && segment == holdSegment)
+                    {
+                        g.setColour (segmentColour.withMultipliedAlpha (0.85f));
+                        g.fillRect (segmentBounds);
+                    }
+                }
             }
 
             if (channel.clipped)

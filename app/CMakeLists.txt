@@ -89,13 +89,9 @@ set(MAXXXTUDIO_UI_ASSET_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/button_face.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_cap_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knob_face_bright.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_face_silver.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/knobs/knob_bezel.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_off_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/led_on_dark.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_2.jpg"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver.jpg"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_silver 2.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite.jpg"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/panel_dark_seamless.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/section_graphite_seamless.png"
@@ -673,13 +669,11 @@ if(ROLL_BUILD_TESTS)
         PRODUCT_NAME "MxUi Dark Showcase"
         COMPANY_NAME "rjc"
         VERSION ${PROJECT_VERSION})
-    option(MAXXXTUDIO_SHOW_SILVER_DEMO "Show the Silver preview toggle in the MxUi showcase" OFF)
     target_sources(MxUiKnobTestWindow PRIVATE
         ../tests/MxUiKnobTestWindow.cpp
         StereoLevelMeter.cpp)
     target_compile_definitions(MxUiKnobTestWindow PRIVATE
         MX_DEV_TOOLS=1
-        MX_SHOW_SILVER_DEMO=$<BOOL:${MAXXXTUDIO_SHOW_SILVER_DEMO}>
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)
     target_link_libraries(MxUiKnobTestWindow

@@ -10,6 +10,7 @@ public:
     explicit TaskStatusBar (TaskRegistry&);
     ~TaskStatusBar() override;
 
+    void setAudioStatusText (const juce::String&);
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -20,6 +21,7 @@ private:
     TaskRegistry& registry;
     ActivityIndicator indicator;
     juce::Label label;
+    juce::Label audioStatusLabel;
     juce::TextButton cancelButton { "Cancel" };
     std::optional<TaskRegistry::Task> currentTask;
 };

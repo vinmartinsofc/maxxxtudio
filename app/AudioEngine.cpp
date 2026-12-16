@@ -4724,3 +4724,201 @@ std::unique_ptr<juce::AudioProcessorEditor> AudioEngine::createDeviceEditor (int
             }
     return nullptr;
 }
+
+juce::AudioProcessor* AudioEngine::deviceProcessor (int trackId, int deviceId) const
+{
+    if (const auto* t = find (trackId))
+        for (const auto& d : t->devices)
+            if (d.id == deviceId && d.node != nullptr)
+                return d.node->getProcessor();
+    return nullptr;
+}
+
+DeviceParameterBridge AudioEngine::deviceParameterBridge (int trackId, int deviceId) const
+{
+    DeviceParameterBridge bridge;
+    auto* processor = deviceProcessor (trackId, deviceId);
+    if (processor == nullptr)
+        return bridge;
+
+    const auto findParam = [processor] (const juce::String& targetId) -> juce::AudioProcessorParameter*
+    {
+        if (targetId.isEmpty())
+            return nullptr;
+        for (auto* param : processor->getParameters())
+        {
+            if (param == nullptr)
+                continue;
+            if (const auto* withId = dynamic_cast<const juce::AudioProcessorParameterWithID*> (param))
+                if (withId->paramID == targetId)
+                    return param;
+            if (const auto* hosted = dynamic_cast<const juce::HostedAudioProcessorParameter*> (param))
+                if (hosted->getParameterID() == targetId)
+                    return param;
+        }
+        return nullptr;
+    };
+
+    bridge.hasParameter = [findParam] (const juce::String& id) { return findParam (id) != nullptr; };
+    bridge.getNormalized = [findParam] (const juce::String& id, float fallback)
+    {
+        if (auto* p = findParam (id))
+            return p->getValue();
+        return fallback;
+    };
+    bridge.getDefaultNormalized = [findParam] (const juce::String& id)
+    {
+        if (auto* p = findParam (id))
+            return p->getDefaultValue();
+        return 0.5f;
+    };
+    bridge.getValueText = [findParam] (const juce::String& id) -> juce::String
+    {
+        if (auto* p = findParam (id))
+            return p->getCurrentValueAsText();
+        return {};
+    };
+    bridge.beginGesture = [findParam] (const juce::String& id)
+    {
+        if (auto* p = findParam (id))
+            p->beginChangeGesture();
+    };
+    bridge.setNormalized = [findParam] (const juce::String& id, float normalized)
+    {
+        if (auto* p = findParam (id))
+            p->setValueNotifyingHost (normalized);
+    };
+    bridge.endGesture = [findParam] (const juce::String& id)
+    {
+        if (auto* p = findParam (id))
+            p->endChangeGesture();
+    };
+    return bridge;
+}
+
+DeviceTelemetry AudioEngine::deviceTelemetry (int trackId, int deviceId) const
+{
+    DeviceTelemetry telemetry;
+    auto* processor = deviceProcessor (trackId, deviceId);
+    if (processor == nullptr)
+        return telemetry;
+
+    if (const auto* harmonic = dynamic_cast<const HarmonicMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = harmonic->getOutputPeak (0);
+        telemetry.outputRight = harmonic->getOutputPeak (1);
+    }
+    else if (const auto* comp = dynamic_cast<const CompMasterProcessor*> (processor))
+    {
+        telemetry.inputPeak = std::max (comp->inputPeak (0), comp->inputPeak (1));
+        telemetry.outputLeft = comp->outputPeak (0);
+        telemetry.outputRight = comp->outputPeak (1);
+        telemetry.gainReductionDb = comp->gainReductionDb();
+    }
+    else if (const auto* utility = dynamic_cast<const UtilityProcessor*> (processor))
+    {
+        telemetry.outputLeft = utility->outputPeak (0);
+        telemetry.outputRight = utility->outputPeak (1);
+        telemetry.phase = static_cast<float> (
+            std::fmod (utility->modulationPhase() / juce::MathConstants<double>::twoPi, 1.0));
+    }
+    else if (const auto* chain = dynamic_cast<const ChainMasterProcessor*> (processor))
+    {
+        telemetry.inputPeak = chain->sidechainLevel();
+        telemetry.outputLeft = chain->outputLevel();
+        telemetry.outputRight = chain->outputLevel();
+        telemetry.phase = chain->phase();
+        for (int i = 0; i < 32; ++i)
+            telemetry.trace[static_cast<std::size_t> (i)] = chain->shapeValueAt (static_cast<float> (i) / 31.0f);
+        telemetry.traceCount = 32;
+    }
+    else if (const auto* chorus = dynamic_cast<const ChorusMasterProcessor*> (processor))
+    {
+        telemetry.phase = chorus->phase();
+        telemetry.outputLeft = chorus->getOutputPeak (0);
+        telemetry.outputRight = chorus->getOutputPeak (1);
+    }
+    else if (const auto* eq = dynamic_cast<const EqMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = eq->getOutputPeak (0);
+        telemetry.outputRight = eq->getOutputPeak (1);
+    }
+    else if (const auto* filter = dynamic_cast<const FilterMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = filter->getOutputPeak (0);
+        telemetry.outputRight = filter->getOutputPeak (1);
+    }
+    else if (const auto* delay = dynamic_cast<const DelayMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = delay->getOutputPeakLeft();
+        telemetry.outputRight = delay->getOutputPeakRight();
+    }
+    else if (const auto* echo = dynamic_cast<const EchoMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = echo->getOutputPeakLeft();
+        telemetry.outputRight = echo->getOutputPeakRight();
+    }
+    else if (const auto* reverb = dynamic_cast<const ReverbMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = reverb->getOutputPeakLeft();
+        telemetry.outputRight = reverb->getOutputPeakRight();
+    }
+    else if (const auto* meter = dynamic_cast<const MeterMasterProcessor*> (processor))
+    {
+        const auto snapshot = meter->copyMeterSnapshot();
+        telemetry.outputLeft = snapshot.peak[0];
+        telemetry.outputRight = snapshot.peak[1];
+        telemetry.rmsLeft = snapshot.rms[0];
+        telemetry.rmsRight = snapshot.rms[1];
+        telemetry.dynamicRangeLeft = MeterMasterProcessor::dynamicRangeDb (snapshot.peak[0], snapshot.rms[0]);
+        telemetry.dynamicRangeRight = MeterMasterProcessor::dynamicRangeDb (snapshot.peak[1], snapshot.rms[1]);
+        telemetry.correlation = snapshot.correlation;
+        telemetry.balance = snapshot.balance;
+        telemetry.over = snapshot.over;
+    }
+    else if (auto* scope = dynamic_cast<ScopeMasterProcessor*> (processor))
+    {
+        std::array<ScopeMasterProcessor::ScopeColumn, 32> cols {};
+        const int count = scope->copyScopeSnapshot (cols.data(), 32);
+        telemetry.traceCount = count;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& c = cols[static_cast<std::size_t> (i)];
+            telemetry.trace[static_cast<std::size_t> (i)] =
+                0.25f * (c.maximum[0] + c.minimum[0] + c.maximum[1] + c.minimum[1]);
+        }
+        telemetry.outputLeft = scope->getOutputPeak (0);
+        telemetry.outputRight = scope->getOutputPeak (1);
+    }
+    else if (const auto* drum = dynamic_cast<const DrumRackProcessor*> (processor))
+    {
+        telemetry.outputLeft = drum->getOutputPeak (0);
+        telemetry.outputRight = drum->getOutputPeak (1);
+        for (int i = 0; i < DrumRackProcessor::visiblePadCount; ++i)
+        {
+            const int pad = DrumRackProcessor::visiblePadIndices[static_cast<std::size_t> (i)];
+            if (drum->padSampleLength (pad) > 0)
+            {
+                telemetry.drumLoadedMask |= (1u << pad);
+                telemetry.drumPadNames[static_cast<std::size_t> (pad)] = drum->padName (pad);
+            }
+            telemetry.drumTriggerSeq[static_cast<std::size_t> (pad)] = drum->padTriggerSequence (pad);
+        }
+    }
+    return telemetry;
+}
+
+void AudioEngine::triggerDrumRackPad (int trackId, int deviceId, int pad)
+{
+    if (auto* drum = dynamic_cast<DrumRackProcessor*> (deviceProcessor (trackId, deviceId)))
+        drum->triggerPad (pad);
+}
+
+bool AudioEngine::loadDrumRackPadSample (int trackId, int deviceId, int pad, const juce::File& file,
+                                         juce::String& error)
+{
+    if (auto* drum = dynamic_cast<DrumRackProcessor*> (deviceProcessor (trackId, deviceId)))
+        return drum->loadPadFromFile (pad, file, error);
+    error = "Drum Master not found.";
+    return false;
+}

@@ -183,53 +183,6 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
     auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
     const auto isSelected = button.getClickingTogglesState() && button.getToggleState();
     const auto isActive = isSelected || isButtonDown;
-    if (skin.isSilver)
-    {
-        const auto cornerRadius = juce::jmin (6.0f, bounds.getHeight() * 0.25f);
-        const auto base = isActive
-            ? indicatorTone == IndicatorTone::warning ? skin.accentWarning
-              : indicatorTone == IndicatorTone::clip ? skin.accentClip
-                                                     : skin.accentActive
-            : skin.pillInactiveBg;
-        g.setColour (skin.grooveDark.withAlpha (0.50f));
-        g.fillRoundedRectangle (bounds.translated (0.0f, 1.0f), cornerRadius);
-        g.setGradientFill (juce::ColourGradient (
-            isMouseOverButton ? base.brighter (0.12f) : base.brighter (0.08f),
-            bounds.getCentreX(), bounds.getY(),
-            base.darker (0.10f), bounds.getCentreX(), bounds.getBottom(), false));
-        g.fillRoundedRectangle (bounds, cornerRadius);
-        g.setColour (skin.grooveLight.withAlpha (0.9f));
-        g.drawLine (bounds.getX() + cornerRadius, bounds.getY() + 0.5f,
-                    bounds.getRight() - cornerRadius, bounds.getY() + 0.5f, 1.0f);
-        g.setColour (skin.grooveDark.withAlpha (0.78f));
-        g.drawLine (bounds.getX() + cornerRadius, bounds.getBottom() - 0.5f,
-                    bounds.getRight() - cornerRadius, bounds.getBottom() - 0.5f, 1.0f);
-        g.setColour (skin.pillInactiveBorder);
-        g.drawRoundedRectangle (bounds.reduced (0.5f), cornerRadius, 1.0f);
-
-        if (indicatorVisible)
-        {
-            constexpr float indicatorSize = 7.0f;
-            const juce::Rectangle<float> led (
-                bounds.getRight() - 15.0f, bounds.getCentreY() - indicatorSize * 0.5f,
-                indicatorSize, indicatorSize);
-            const auto ledOn = isSelected || isButtonDown;
-            g.setColour (skin.grooveDark);
-            g.fillEllipse (led.expanded (1.0f));
-            if (ledOn && indicatorGlowImage != nullptr && indicatorGlowImage->isValid())
-                g.drawImage (*indicatorGlowImage, led.expanded (5.0f));
-            g.setColour (ledOn
-                ? (indicatorTone == IndicatorTone::warning ? skin.accentWarning
-                   : indicatorTone == IndicatorTone::clip ? skin.accentClip
-                                                         : skin.accentActive)
-                : skin.grooveDark.brighter (0.20f));
-            g.fillEllipse (led.reduced (1.0f));
-            g.setColour (skin.grooveLight.withAlpha (0.7f));
-            g.drawEllipse (led, 0.7f);
-        }
-        return;
-    }
-
     if (lavaModePillStyle)
     {
         const auto cornerRadius = bounds.getHeight() * 0.5f;
@@ -302,18 +255,18 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
 
     const auto fill = isMouseOverButton || isButtonDown
         ? skin.bgSurfaceHover
-        : isSelected ? skin.pillActiveBg : skin.pillInactiveBg;
-    const auto border = isActive ? skin.pillActiveBorder : skin.pillInactiveBorder;
+        : isSelected ? skin.accent.withAlpha (0.20f) : skin.pillInactiveBg;
+    const auto border = isActive ? skin.accent.withAlpha (0.85f) : skin.pillInactiveBorder;
     const auto cornerRadius = rectangularStyle
         ? static_cast<float> (MxLayoutTokens::gap / 2)
-        : bounds.getHeight() * 0.5f;
+        : 5.0f;
 
     g.setColour (fill);
     g.fillRoundedRectangle (bounds, cornerRadius);
     g.setColour (border);
     g.drawRoundedRectangle (bounds.reduced (0.5f),
                             juce::jmax (0.0f, cornerRadius - 0.5f),
-                            actionStyle ? 1.5f : 1.0f);
+                            actionStyle ? 1.3f : 1.0f);
 
     if (indicatorVisible)
     {
@@ -339,7 +292,7 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
         g.fillEllipse (led.reduced (1.0f));
     }
 
-    if (! skin.isSilver && button.hasKeyboardFocus (true))
+    if (button.hasKeyboardFocus (true))
     {
         g.setColour (skin.accent.withAlpha (0.20f));
         g.drawRoundedRectangle (bounds.expanded (1.5f), cornerRadius + 1.5f, 3.0f);
@@ -351,21 +304,11 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
 void MxButton::ButtonLookAndFeel::drawButtonText (
     juce::Graphics& g, juce::TextButton& button, bool, bool isButtonDown)
 {
-    auto bounds = button.getLocalBounds().reduced (skin.isSilver ? 4 : 8, 0);
+    auto bounds = button.getLocalBounds().reduced (8, 0);
     if (indicatorVisible)
         bounds.removeFromRight (16);
     const auto isActive = button.getClickingTogglesState()
         ? button.getToggleState() : isButtonDown;
-    if (skin.isSilver)
-    {
-        drawEmbossedLabel (g, button.getButtonText().toUpperCase(),
-                           bounds.toFloat(),
-                           juce::Font (Fonts::label (
-                               pluginStandardStyle ? MxLayoutTokens::labelFontSize : 12.0f)),
-                           isActive ? juce::Colours::white : skin.inactiveButtonText(),
-                           skin.grooveLight, juce::Justification::centred, 0.0f);
-        return;
-    }
     g.setColour (isActive ? skin.pillActiveFg : skin.pillInactiveFg);
     g.setFont (Fonts::label (pluginStandardStyle
                                  ? MxLayoutTokens::labelFontSize : 12.0f));
@@ -412,7 +355,7 @@ juce::Colour MxButton::getIndicatorColour() const noexcept
     {
         case IndicatorTone::warning: return skin.accentWarning;
         case IndicatorTone::clip: return skin.accentClip;
-        case IndicatorTone::active: return skin.isSilver ? skin.accentActive : skin.accent;
+        case IndicatorTone::active: return skin.accent;
     }
     return skin.accentActive;
 }

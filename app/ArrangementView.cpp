@@ -1382,14 +1382,18 @@ public:
                     juce::Path clipShape;
                     clipShape.addRoundedRectangle (r, 4.0f);
                     g.reduceClipRegion (clipShape);
-                    g.setColour (clipColour.darker (0.12f));
-                    g.fillRect (r.withHeight (14.0f));
-                    g.setColour (waveformClipHeaderTextColour (
-                        clipColour.darker (0.12f)));
-                    g.setFont (theme::fontOptions (12.5f));
-                    g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (5).withHeight (14),
+                    const auto headerColour = clipColour.darker (0.18f);
+                    g.setColour (headerColour);
+                    g.fillRect (r.withHeight (16.0f));
+                    g.setColour (headerColour.brighter (0.18f).withAlpha (0.35f));
+                    g.drawHorizontalLine (juce::roundToInt (r.getY()), r.getX(), r.getRight());
+                    g.setColour (clipColour.darker (0.38f).withAlpha (0.85f));
+                    g.drawHorizontalLine (juce::roundToInt (r.getY() + 16.0f), r.getX(), r.getRight());
+                    g.setColour (waveformClipHeaderTextColour (headerColour));
+                    g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
+                    g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (6).withHeight (16),
                                 juce::Justification::centredLeft, true);
-                    const auto waveformArea = r.withY (r.getY() + 15.0f).withHeight (r.getHeight() - 15.0f);
+                    const auto waveformArea = r.withY (r.getY() + 17.0f).withHeight (r.getHeight() - 17.0f);
                     g.setColour (theme::workAlternate().interpolatedWith (clipColour, 0.06f));
                     g.fillRect (waveformArea);
                     const auto audioData = owner.audioDataProvider
@@ -1583,12 +1587,17 @@ public:
                 juce::Path clipShape;
                 clipShape.addRoundedRectangle (r, 4.0f);
                 g.reduceClipRegion (clipShape);
-                g.setColour (clipColour.darker (0.12f));
-                g.fillRect (r.withHeight (14.0f));
-                g.setColour (waveformClipHeaderTextColour (
-                    clipColour.darker (0.12f)));
-                g.setFont (theme::fontOptions (12.5f));
-                g.drawText (p->name.empty() ? juce::String ("Clip") : juce::String (p->name), r.toNearestInt().withTrimmedLeft (5).withHeight (14),
+                const auto headerColour = clipColour.darker (0.18f);
+                g.setColour (headerColour);
+                g.fillRect (r.withHeight (16.0f));
+                g.setColour (headerColour.brighter (0.18f).withAlpha (0.35f));
+                g.drawHorizontalLine (juce::roundToInt (r.getY()), r.getX(), r.getRight());
+                g.setColour (clipColour.darker (0.38f).withAlpha (0.85f));
+                g.drawHorizontalLine (juce::roundToInt (r.getY() + 16.0f), r.getX(), r.getRight());
+                g.setColour (waveformClipHeaderTextColour (headerColour));
+                g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
+                g.drawText (p->name.empty() ? juce::String ("Clip") : juce::String (p->name),
+                            r.toNearestInt().withTrimmedLeft (6).withHeight (16),
                             juce::Justification::centredLeft, true);
 
                 const auto& notes = p->clip.notes();
@@ -6454,6 +6463,10 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (theme::panelLight());
+        g.setColour (theme::background().darker (0.28f));
+        g.fillRect (0, 0, getWidth(), 10);
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawHorizontalLine (10, 0.0f, static_cast<float> (getWidth()));
 
         const auto cb = g.getClipBounds();
         const double ppb = owner.pixelsPerBeat;
@@ -6619,10 +6632,14 @@ public:
             const int x = juce::roundToInt (signature.beat * ppb);
             if (x < cb.getX() - 40 || x > cb.getRight() + 8)
                 continue;
+            const auto sigText = juce::String (signature.numerator) + "/"
+                               + juce::String (signature.denominator);
+            const auto badge = juce::Rectangle<int> (x + 22, 13, 30, 14);
+            g.setColour (theme::accent().withAlpha (0.16f));
+            g.fillRoundedRectangle (badge.toFloat(), 3.0f);
             g.setColour (theme::accent());
-            g.drawText (juce::String (signature.numerator) + "/"
-                            + juce::String (signature.denominator),
-                        x + 3, 1, 38, 13, juce::Justification::centredLeft, true);
+            g.setFont (Fonts::mono (10.0f));
+            g.drawText (sigText, badge, juce::Justification::centred, true);
         }
 
         // Pass 2: beat ticks along the bottom edge so they stay below bar labels.
@@ -7259,9 +7276,9 @@ static void drawRecessedDbPill (juce::Graphics& g, juce::Rectangle<int> bounds)
     if (pill.isEmpty())
         return;
 
-    g.setColour (theme::background().darker (0.45f));
+    g.setColour (theme::background().darker (0.20f));
     g.fillRoundedRectangle (pill, 3.5f);
-    g.setColour (theme::border().withAlpha (0.7f));
+    g.setColour (theme::border().withAlpha (0.8f));
     g.drawRoundedRectangle (pill.reduced (0.5f), 3.5f, 1.0f);
     g.setColour (theme::text().withAlpha (0.06f));
     g.drawHorizontalLine (juce::roundToInt (pill.getBottom() - 1.0f),
@@ -7322,9 +7339,9 @@ static void drawMeterBayWell (juce::Graphics& g, juce::Rectangle<int> meterBound
         return;
 
     const auto well = meterBounds.toFloat().expanded (2.5f, 1.5f);
-    g.setColour (theme::background().darker (0.38f));
+    g.setColour (theme::background().darker (0.18f));
     g.fillRoundedRectangle (well, 3.5f);
-    g.setColour (theme::border().withAlpha (0.55f));
+    g.setColour (theme::border().withAlpha (0.75f));
     g.drawRoundedRectangle (well.reduced (0.5f), 3.5f, 1.0f);
 }
 
@@ -7352,20 +7369,27 @@ class ArrangementSendControl final : public juce::Component
 public:
     ArrangementSendControl (ProjectModel& model, int sourceId, int targetId,
                             juce::String targetName,
-                            std::function<void (int, int, double)> onAutomationSelected)
+                            std::function<void (int, int, double)> onAutomationSelected,
+                            std::function<void()> onValueEdited = {})
         : project (model), sourceTrackId (sourceId), targetReturnId (targetId),
-          automationSelected (std::move (onAutomationSelected))
+          fullTargetName (std::move (targetName)),
+          automationSelected (std::move (onAutomationSelected)),
+          valueEditedCallback (std::move (onValueEdited))
     {
-        const int separator = std::max (targetName.lastIndexOfChar (' '),
-                                        targetName.lastIndexOfChar ('-'));
-        const auto sendName = separator >= 0 && separator + 1 < targetName.length()
-            ? targetName.substring (separator + 1).trim()
-            : targetName.substring (0, std::min (1, targetName.length()));
-        name.setText ("S " + sendName, juce::dontSendNotification);
+        const int dash = fullTargetName.indexOfChar ('-');
+        shortCodeLabel = dash > 0
+            ? fullTargetName.substring (0, dash).trim()
+            : fullTargetName.trim();
+        if (shortCodeLabel.length() > 3)
+            shortCodeLabel = shortCodeLabel.substring (0, 2);
+        if (shortCodeLabel.isEmpty())
+            shortCodeLabel = "R";
+
+        name.setText ("S " + shortCodeLabel, juce::dontSendNotification);
         name.setFont (Fonts::label (10.0f));
         name.setColour (juce::Label::textColourId, theme::textDim());
         name.setJustificationType (juce::Justification::centredLeft);
-        name.setTooltip ("Send destination: " + targetName);
+        name.setTooltip ("Send destination: " + fullTargetName);
         addAndMakeVisible (name);
 
         level.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -7427,11 +7451,27 @@ public:
         drawRecessedDbPill (g, amount.getBounds());
     }
 
+    void setNameVisible (bool shouldShow)
+    {
+        if (nameVisible == shouldShow)
+            return;
+        nameVisible = shouldShow;
+        name.setVisible (nameVisible);
+        resized();
+    }
+
     void resized() override
     {
         auto area = getLocalBounds();
-        name.setBounds (area.removeFromLeft (26));
-        area.removeFromLeft (2);
+        if (nameVisible)
+        {
+            name.setBounds (area.removeFromLeft (28));
+            area.removeFromLeft (2);
+        }
+        else
+        {
+            name.setBounds ({});
+        }
         amount.setBounds (area.removeFromRight (50));
         area.removeFromRight (4);
         level.setBounds (area.withSizeKeepingCentre (
@@ -7439,6 +7479,17 @@ public:
     }
 
     int targetId() const noexcept { return targetReturnId; }
+    const juce::String& getShortCode() const noexcept { return shortCodeLabel; }
+    const juce::String& getTargetName() const noexcept { return fullTargetName; }
+    bool hasActiveGain() const
+    {
+        const auto* source = project.track (sourceTrackId);
+        if (source == nullptr)
+            return false;
+        const auto send = std::find_if (source->sends.begin(), source->sends.end(),
+            [this] (const roll::TrackSend& item) { return item.targetTrackId == targetReturnId; });
+        return send != source->sends.end() && send->enabled && send->gain > 0.0;
+    }
 
     void syncFromProject()
     {
@@ -7489,13 +7540,159 @@ private:
                          gain > 0.0 ? theme::accent() : theme::ThemeColors::transparent);
         level.setColour (juce::Slider::thumbColourId,
                          gain > 0.0 ? theme::accent() : theme::textDim());
+        if (valueEditedCallback)
+            valueEditedCallback();
     }
 
     ProjectModel& project;
     int sourceTrackId = 0, targetReturnId = 0;
+    juce::String fullTargetName, shortCodeLabel;
+    bool nameVisible = true;
     std::function<void (int, int, double)> automationSelected;
+    std::function<void()> valueEditedCallback;
     juce::Label name, amount;
     juce::Slider level;
+};
+
+class SendSelectorButton final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void setTextAndState (juce::String text, bool anyOtherActive)
+    {
+        labelText = std::move (text);
+        otherActive = anyOtherActive;
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (hovered ? theme::hover() : theme::background().darker (0.28f));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (hovered ? theme::accent().withAlpha (0.75f)
+                             : theme::ThemeColors::border_subtle.brighter (0.12f));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+
+        auto textArea = r.reduced (3.0f, 0.0f);
+        if (otherActive)
+        {
+            g.setColour (theme::accent());
+            g.fillEllipse (textArea.getX(), textArea.getCentreY() - 2.0f, 4.0f, 4.0f);
+            textArea.removeFromLeft (6.0f);
+        }
+        g.setColour (hovered ? theme::text() : theme::textDim().brighter (0.15f));
+        g.setFont (Fonts::label (9.0f));
+        g.drawText (labelText, textArea.toNearestInt(), juce::Justification::centredLeft, false);
+        g.drawText (juce::String::fromUTF8 ("\xe2\x96\xbe"), textArea.toNearestInt(),
+                    juce::Justification::centredRight, false);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hovered = false; repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (e.mouseWasClicked() && onClick)
+            onClick();
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+    {
+        if (std::abs (wheel.deltaY) > 0.001f && onWheelStep)
+            onWheelStep (wheel.deltaY > 0.0f ? -1 : 1);
+    }
+
+    std::function<void()> onClick;
+    std::function<void (int)> onWheelStep;
+
+private:
+    juce::String labelText { "S A" };
+    bool otherActive = false;
+    bool hovered = false;
+};
+
+class AllReturnsPopup final : public juce::Component
+{
+public:
+    AllReturnsPopup (ProjectModel& model, int sourceId, int initialSelectedReturnId,
+                     std::function<void (int, int, double)> onAutomationSelected,
+                     std::function<void (int)> onSelectReturn,
+                     std::function<void()> onValueEdited)
+        : selectedReturnId (initialSelectedReturnId),
+          selectReturnCallback (std::move (onSelectReturn)),
+          valueEditedCallback (std::move (onValueEdited))
+    {
+        for (const auto& candidate : model.tracks)
+        {
+            if (candidate == nullptr || candidate->type != roll::TrackType::Return
+                || candidate->id == sourceId)
+                continue;
+
+            auto control = std::make_unique<ArrangementSendControl> (
+                model, sourceId, candidate->id, candidate->name, onAutomationSelected,
+                [this]
+                {
+                    if (valueEditedCallback)
+                        valueEditedCallback();
+                });
+            control->setNameVisible (false);
+
+            const int targetId = candidate->id;
+            auto pill = std::make_unique<juce::TextButton> ("S " + control->getShortCode());
+            pill->setTooltip ("Show " + candidate->name + " on track header");
+            pill->setMouseClickGrabsKeyboardFocus (false);
+            pill->onClick = [this, targetId]
+            {
+                selectedReturnId = targetId;
+                refreshButtonHighlight();
+                if (selectReturnCallback)
+                    selectReturnCallback (targetId);
+            };
+            addAndMakeVisible (*pill);
+            addAndMakeVisible (*control);
+            rows.push_back ({ targetId, std::move (pill), std::move (control) });
+        }
+
+        refreshButtonHighlight();
+        const int rowCount = static_cast<int> (rows.size());
+        setSize (232, std::max (36, rowCount * 24 + 10));
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (6, 5);
+        for (auto& row : rows)
+        {
+            auto line = area.removeFromTop (20);
+            row.selectButton->setBounds (line.removeFromLeft (36));
+            line.removeFromLeft (4);
+            row.control->setBounds (line);
+            area.removeFromTop (4);
+        }
+    }
+
+private:
+    struct Row
+    {
+        int targetId = 0;
+        std::unique_ptr<juce::TextButton> selectButton;
+        std::unique_ptr<ArrangementSendControl> control;
+    };
+
+    void refreshButtonHighlight()
+    {
+        for (auto& row : rows)
+        {
+            const bool selected = row.targetId == selectedReturnId;
+            row.selectButton->setColour (juce::TextButton::buttonColourId,
+                selected ? theme::accent().withAlpha (0.24f) : theme::control());
+            row.selectButton->setColour (juce::TextButton::textColourOffId,
+                selected ? theme::text() : theme::textDim());
+        }
+    }
+
+    int selectedReturnId = 0;
+    std::function<void (int)> selectReturnCallback;
+    std::function<void()> valueEditedCallback;
+    std::vector<Row> rows;
 };
 
 class ArrangementView::Header : public juce::Component
@@ -7529,10 +7726,10 @@ public:
         addAndMakeVisible (panValue);
         addAndMakeVisible (routingButton);
         addAndMakeVisible (sendLabel);
-        sendViewport.setScrollBarsShown (false, true);
-        sendViewport.setScrollBarThickness (4);
-        sendViewport.setViewedComponent (&sendContent, false);
-        addAndMakeVisible (sendViewport);
+        addAndMakeVisible (sendSelectorButton);
+        sendSelectorButton.setTooltip ("Click to edit all Return sends; scroll to switch Return");
+        sendSelectorButton.onClick = [this] { openAllReturnsPopup(); };
+        sendSelectorButton.onWheelStep = [this] (int direction) { stepSelectedReturn (direction); };
 
         sendLabel.setText ("SEND", juce::dontSendNotification);
         sendLabel.setFont (Fonts::label (11.0f));
@@ -7979,7 +8176,7 @@ public:
     {
         std::vector<std::pair<int, juce::String>> returns;
         for (const auto& candidate : project.tracks)
-            if (candidate->type == roll::TrackType::Return)
+            if (candidate->type == roll::TrackType::Return && candidate->id != trackId)
                 returns.emplace_back (candidate->id, candidate->name);
 
         bool rebuild = returns.size() != sendControls.size();
@@ -7989,7 +8186,6 @@ public:
         if (rebuild)
         {
             sendControls.clear();
-            sendContent.removeAllChildren();
             const juce::Component::SafePointer<Header> safeThis (this);
             for (const auto& [targetId, targetName] : returns)
             {
@@ -8000,28 +8196,125 @@ public:
                         if (safeThis != nullptr)
                             safeThis->owner.selectSendAutomationParameter (
                                 sourceId, returnId, value);
+                    },
+                    [safeThis]
+                    {
+                        if (safeThis != nullptr)
+                            safeThis->updateSendSelectorAppearance();
                     });
-                sendContent.addAndMakeVisible (*control);
+                addChildComponent (*control);
                 sendControls.push_back (std::move (control));
             }
         }
 
         for (auto& control : sendControls)
             control->syncFromProject();
-        refreshSendControlBounds();
+
+        const bool hasSelected = std::any_of (sendControls.begin(), sendControls.end(),
+            [this] (const auto& c) { return c->targetId() == selectedReturnId; });
+        if (! hasSelected)
+        {
+            selectedReturnId = 0;
+            for (const auto& c : sendControls)
+                if (c->hasActiveGain())
+                {
+                    selectedReturnId = c->targetId();
+                    break;
+                }
+            if (selectedReturnId == 0 && ! sendControls.empty())
+                selectedReturnId = sendControls.front()->targetId();
+        }
+
         sendLabel.setVisible (false);
-        sendViewport.setVisible (! sendControls.empty());
+        refreshSendControlBounds();
     }
 
     void refreshSendControlBounds()
     {
-        constexpr int rowHeight = 16;
-        const int contentHeight = std::max (sendViewport.getHeight(),
-            static_cast<int> (sendControls.size()) * rowHeight);
-        sendContent.setSize (sendViewport.getWidth(), contentHeight);
-        for (std::size_t i = 0; i < sendControls.size(); ++i)
-            sendControls[i]->setBounds (0, static_cast<int> (i) * rowHeight,
-                                        sendViewport.getWidth(), rowHeight);
+        const auto* track = project.track (trackId);
+        const bool collapsed = track != nullptr && track->collapsed;
+        const bool showSends = ! collapsed && ! sendControls.empty();
+        const bool multiple = sendControls.size() > 1;
+        sendSelectorButton.setVisible (showSends && multiple);
+        if (showSends && multiple)
+            sendSelectorButton.setBounds (10, 85, 36, 16);
+        else
+            sendSelectorButton.setBounds ({});
+
+        const int controlX = multiple ? 48 : 10;
+        const int controlW = std::max (0, controlsRight - controlX);
+        for (auto& control : sendControls)
+        {
+            const bool active = showSends && control->targetId() == selectedReturnId;
+            control->setVisible (active);
+            control->setNameVisible (! multiple);
+            if (active)
+                control->setBounds (controlX, 85, controlW, 16);
+        }
+        updateSendSelectorAppearance();
+    }
+
+    void updateSendSelectorAppearance()
+    {
+        if (sendControls.empty())
+            return;
+        juce::String activeCode = "R";
+        bool anyOtherActive = false;
+        for (const auto& control : sendControls)
+        {
+            if (control->targetId() == selectedReturnId)
+                activeCode = control->getShortCode();
+            else if (control->hasActiveGain())
+                anyOtherActive = true;
+        }
+        sendSelectorButton.setTextAndState ("S " + activeCode, anyOtherActive);
+    }
+
+    void stepSelectedReturn (int direction)
+    {
+        if (sendControls.size() < 2)
+            return;
+        int currentIndex = 0;
+        for (int i = 0; i < static_cast<int> (sendControls.size()); ++i)
+            if (sendControls[static_cast<std::size_t> (i)]->targetId() == selectedReturnId)
+                currentIndex = i;
+        const int count = static_cast<int> (sendControls.size());
+        const int nextIndex = ((currentIndex + direction) % count + count) % count;
+        selectedReturnId = sendControls[static_cast<std::size_t> (nextIndex)]->targetId();
+        refreshSendControlBounds();
+    }
+
+    void openAllReturnsPopup()
+    {
+        if (sendControls.empty())
+            return;
+        const juce::Component::SafePointer<Header> safeThis (this);
+        auto popup = std::make_unique<AllReturnsPopup> (
+            project, trackId, selectedReturnId,
+            [safeThis] (int sourceId, int returnId, double value)
+            {
+                if (safeThis != nullptr)
+                    safeThis->owner.selectSendAutomationParameter (sourceId, returnId, value);
+            },
+            [safeThis] (int newSelectedReturnId)
+            {
+                if (safeThis != nullptr)
+                {
+                    safeThis->selectedReturnId = newSelectedReturnId;
+                    safeThis->refreshSendControlBounds();
+                }
+            },
+            [safeThis]
+            {
+                if (safeThis != nullptr)
+                {
+                    for (auto& control : safeThis->sendControls)
+                        control->syncFromProject();
+                    safeThis->updateSendSelectorAppearance();
+                }
+            });
+        juce::CallOutBox::launchAsynchronously (
+            std::move (popup), sendSelectorButton.getScreenBounds(), nullptr);
     }
 
     void updateVolumeText (double gain)
@@ -8225,7 +8518,12 @@ public:
         panValue.setVisible (! collapsed);
         const bool showSends = ! collapsed && ! sendControls.empty();
         sendLabel.setVisible (false);
-        sendViewport.setVisible (showSends);
+        if (! showSends)
+        {
+            sendSelectorButton.setVisible (false);
+            for (auto& control : sendControls)
+                control->setVisible (false);
+        }
 
         if (collapsed)
         {
@@ -8308,7 +8606,6 @@ public:
         pan.setBounds (38, 67, sliderWidth, 16);
         panValue.setBounds (42 + sliderWidth, 67, 50, 16);
         sendLabel.setBounds ({});
-        sendViewport.setBounds (10, 85, std::max (0, controlsRight - 10), 16);
         frozenBadge.setVisible (isFrozen && ! collapsed);
         refreshSendControlBounds();
     }
@@ -8545,8 +8842,8 @@ private:
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse track" };
     MidiLearnButton mute { "M" }, solo { "S" };
     juce::TextButton routingButton;
-    juce::Viewport sendViewport;
-    juce::Component sendContent;
+    SendSelectorButton sendSelectorButton;
+    int selectedReturnId = 0;
     std::vector<std::unique_ptr<ArrangementSendControl>> sendControls;
     MixerKnobSlider volume, pan;
     juce::Rectangle<int> typeIconBounds;

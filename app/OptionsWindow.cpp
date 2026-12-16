@@ -302,18 +302,16 @@ public:
     explicit AppearancePreferencesPage (
         bool boostWaveforms,
         std::function<void (bool)> onBoostWaveformsChanged,
-        std::function<void (theme::ThemeColors::Variant)> onThemeChanged,
-        std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged)
+        std::function<void (theme::ThemeColors::Variant)> onThemeChanged)
         : boostWaveformsChanged (std::move (onBoostWaveformsChanged)),
-          themeChanged (std::move (onThemeChanged)),
-          pluginThemeChanged (std::move (onPluginThemeChanged))
+          themeChanged (std::move (onThemeChanged))
     {
         title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
         title.setColour (juce::Label::textColourId, theme::text());
         title.setText ("Appearance", juce::dontSendNotification);
         addAndMakeVisible (title);
 
-        description.setText ("Choose the application colors and the separate plugin interface style.",
+        description.setText ("Choose the application color theme.",
                              juce::dontSendNotification);
         description.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (description);
@@ -351,40 +349,6 @@ public:
         colorThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (colorThemeLabel);
 
-        constexpr std::array<mx::MxTheme::PluginVariant, 2> pluginOptions {
-            mx::MxTheme::PluginVariant::dark,
-            mx::MxTheme::PluginVariant::silver
-        };
-        for (std::size_t index = 0; index < pluginOptions.size(); ++index)
-        {
-            pluginThemeVariants.addItem (
-                theme::ui (mx::MxTheme::pluginVariantName (pluginOptions[index])),
-                static_cast<int> (index + 1));
-        }
-        const auto activeOption = std::find (
-            pluginOptions.begin(), pluginOptions.end(), mx::MxTheme::activePluginVariant);
-        pluginThemeVariants.setSelectedId (
-            activeOption == pluginOptions.end()
-                ? 1 : static_cast<int> (std::distance (pluginOptions.begin(), activeOption)) + 1,
-            juce::dontSendNotification);
-        pluginThemeVariants.onChange = [this, pluginOptions]
-        {
-            const int selectedId = pluginThemeVariants.getSelectedId();
-            if (selectedId <= 0
-                || selectedId > static_cast<int> (pluginOptions.size())
-                || ! pluginThemeChanged)
-                return;
-
-            const auto variant = pluginOptions[static_cast<std::size_t> (selectedId - 1)];
-            if (variant != mx::MxTheme::activePluginVariant)
-                pluginThemeChanged (variant);
-        };
-        addAndMakeVisible (pluginThemeVariants);
-
-        pluginThemeLabel.setText ("Plugin interface", juce::dontSendNotification);
-        pluginThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
-        addAndMakeVisible (pluginThemeLabel);
-
         boostWaveformsToggle.setButtonText ("Boost quiet waveforms");
         boostWaveformsToggle.setTooltip (
             "Apply a gentle display curve to make quiet audio clips easier to see.");
@@ -405,9 +369,6 @@ public:
         area.removeFromTop (10);
         colorThemeLabel.setBounds (area.removeFromTop (18));
         appThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
-        area.removeFromTop (12);
-        pluginThemeLabel.setBounds (area.removeFromTop (18));
-        pluginThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
         area.removeFromTop (16);
         boostWaveformsToggle.setBounds (area.removeFromTop (30));
     }
@@ -415,9 +376,8 @@ public:
 private:
     std::function<void (bool)> boostWaveformsChanged;
     std::function<void (theme::ThemeColors::Variant)> themeChanged;
-    std::function<void (mx::MxTheme::PluginVariant)> pluginThemeChanged;
-    juce::Label title, description, colorThemeLabel, pluginThemeLabel;
-    juce::ComboBox appThemeVariants, pluginThemeVariants;
+    juce::Label title, description, colorThemeLabel;
+    juce::ComboBox appThemeVariants;
     juce::ToggleButton boostWaveformsToggle;
 };
 
@@ -508,7 +468,6 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               std::function<void (bool)> onBoostWaveformsChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
                               std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
-                              std::function<void (mx::MxTheme::PluginVariant)> onPluginThemeChanged,
                               bool showShortcuts)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
@@ -522,8 +481,7 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     optionsTabs->addTab (theme::ui ("Appearance"), theme::panel(),
                   new AppearancePreferencesPage (boostWaveforms,
                                                  std::move (onBoostWaveformsChanged),
-                                                 std::move (onThemeVariantChanged),
-                                                 std::move (onPluginThemeChanged)), true);
+                                                 std::move (onThemeVariantChanged)), true);
     optionsTabs->addTab ("Shortcuts", theme::panel(),
                   new ShortcutsPreferencesPage(), true);
     optionsTabs->setColour (juce::TabbedComponent::outlineColourId,

@@ -46,6 +46,17 @@ public:
     bool canRedo() const;
     void triggerPad (int pad);
     std::uint32_t consumeTriggeredPads() { return triggeredPadMask.exchange (0, std::memory_order_relaxed); }
+    std::uint32_t padTriggerSequence (int pad) const noexcept
+    {
+        if (pad < 0 || pad >= numPads)
+            return 0;
+        return padTriggerSeq[static_cast<std::size_t> (pad)].load (std::memory_order_relaxed);
+    }
+    float getOutputPeak (int channel) const noexcept
+    {
+        return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+            .load (std::memory_order_relaxed);
+    }
     juce::String padName (int pad) const;
     int padSampleLength (int pad) const;
     struct PadEffectInfo
@@ -183,6 +194,8 @@ private:
     std::array<Voice, 32> voices;
     std::atomic<std::uint32_t> queuedPadTriggers { 0 };
     std::atomic<std::uint32_t> triggeredPadMask { 0 };
+    std::array<std::atomic<std::uint32_t>, numPads> padTriggerSeq {};
+    std::array<std::atomic<float>, 2> outputPeaks {};
     double outputSampleRate = 44100.0;
     int maximumBlockSize = 512;
     bool stateRestoreSucceededFlag = true;

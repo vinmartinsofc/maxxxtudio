@@ -53,18 +53,45 @@ private:
         void paintButton (juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
     };
 
+    enum class NativeCategory { All, Inst, Dyn, Eq, Space, Meter };
+    enum class NativeIconKind
+    {
+        Drum, Volume, Harmonic, Comp, Chain, Chorus, Eq, Delay, Echo, Reverb, Scope, Filter, Meter, Reference
+    };
+
+    class CategoryPillButton final : public juce::TextButton
+    {
+    public:
+        explicit CategoryPillButton (const juce::String& text) : juce::TextButton (text)
+        {
+            setClickingTogglesState (true);
+            setMouseClickGrabsKeyboardFocus (false);
+        }
+
+        void paintButton (juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
+    };
+
     class NativeToolCard final : public juce::TextButton
     {
     public:
-        NativeToolCard (const juce::String&, const juce::String&, const juce::String& dragDescription);
+        NativeToolCard (const juce::String&, const juce::String&, const juce::String& dragDescription,
+                        NativeCategory category, juce::String badgeText, NativeIconKind iconKind);
         void paintButton (juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
 
+        NativeCategory nativeCategory() const noexcept { return category; }
+        const juce::String& cardDetail() const noexcept { return detail; }
+        const juce::String& cardBadge() const noexcept { return badge; }
+
     private:
+        void drawBadgeIcon (juce::Graphics&, juce::Rectangle<float>, juce::Colour) const;
         juce::String detail;
         juce::String dragDescription;
+        NativeCategory category;
+        juce::String badge;
+        NativeIconKind icon;
         bool dragStarted = false;
     };
 
@@ -115,8 +142,14 @@ private:
     juce::Label maXXXtudioDescription { {}, "MaXXXtudio Tools" };
     juce::TextButton allButton { "All" }, instrumentsButton { "Instruments" },
                       effectsButton { "Effects" }, favoritesButton { "Favorites" };
+    CategoryPillButton nativeFilterAll { "All" }, nativeFilterInst { "Inst" },
+                       nativeFilterDyn { "Dyn" }, nativeFilterEq { "EQ" },
+                       nativeFilterSpace { "Space" }, nativeFilterMeter { "Meter" };
+    NativeCategory selectedNativeCategory = NativeCategory::All;
     Filter filter = Filter::All;
     void setFilter (Filter f);
+    void setNativeCategory (NativeCategory c);
+    void layoutNativeCards();
     juce::Label status;
     std::unique_ptr<juce::XmlElement> opennessBeforeSearch;
     bool searchActive = false, rebuildingTree = false;

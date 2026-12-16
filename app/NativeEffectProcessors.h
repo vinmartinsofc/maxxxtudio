@@ -41,6 +41,11 @@ public:
              ? outputPeaks[static_cast<std::size_t> (channel)].load (std::memory_order_relaxed)
              : 0.0f;
     }
+    float getOutputPeak (int channel) const noexcept
+    {
+        return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+            .load (std::memory_order_relaxed);
+    }
     juce::String getPresetName() const { return presetName; }
     void setPresetName (const juce::String& name) { presetName = name; }
     const juce::String getName() const override { return "Volume Master"; }
@@ -247,6 +252,11 @@ public:
     }
     void wakeAnalyzerWorker() { analyzerDataAvailable.signal(); }
     void resetAnalyzer();
+    float getOutputPeak (int channel) const noexcept
+    {
+        return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+            .load (std::memory_order_relaxed);
+    }
     juce::String getPresetName() const { return presetName; }
     void setPresetName (const juce::String& name) { presetName = name; }
 
@@ -273,6 +283,7 @@ private:
     std::atomic<std::uint64_t> analyzerResetCount { 0 };
     std::atomic<std::uint64_t> nextAnalyzerNotification { analyzerBufferSize };
     juce::WaitableEvent analyzerDataAvailable;
+    std::array<std::atomic<float>, 2> outputPeaks {};
     juce::String presetName;
 };
 

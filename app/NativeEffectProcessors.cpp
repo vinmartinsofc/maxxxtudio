@@ -1961,11 +1961,7 @@ public:
             sizeClass = mx::MxSizeClass::M;
 
         shell.setSizeClass (sizeClass);
-        if (sizeClass == mx::MxSizeClass::L)
-            shell.setSideFrameTexture (
-                mx::MxAssets::getOriginalImage (mx::Asset::lavaCarbonWeave), 10);
-        else
-            shell.setSideFrameTexture ({}, 0);
+        shell.setSideFrameTexture ({}, 0);
         shell.setBounds (getLocalBounds());
 #endif
     }
@@ -4725,6 +4721,8 @@ void EqMasterProcessor::prepareToPlay (double newSampleRate, int)
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
         sample.store (0.0f, std::memory_order_relaxed);
+    for (auto& peak : outputPeaks)
+        peak.store (0.0f, std::memory_order_relaxed);
 }
 
 void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -4820,6 +4818,8 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     auto* left = buffer.getWritePointer (0);
     auto* right = channels > 1 ? buffer.getWritePointer (1) : left;
     int writePosition = analyzerWritePosition.load (std::memory_order_relaxed);
+    float blockPeakLeft = 0.0f;
+    float blockPeakRight = 0.0f;
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
     {
         const double inputLeft = left[sample];
@@ -4858,6 +4858,8 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         left[sample] = static_cast<float> (outputLeft);
         if (channels > 1)
             right[sample] = static_cast<float> (outputRight);
+        blockPeakLeft = std::max (blockPeakLeft, static_cast<float> (std::abs (outputLeft)));
+        blockPeakRight = std::max (blockPeakRight, static_cast<float> (std::abs (outputRight)));
         analyzerPre[static_cast<std::size_t> (writePosition)].store (preEq,
                                                                      std::memory_order_relaxed);
         analyzerPost[static_cast<std::size_t> (writePosition)].store (
@@ -4867,6 +4869,10 @@ void EqMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             std::memory_order_relaxed);
         writePosition = (writePosition + 1) % analyzerRingBufferSize;
     }
+    outputPeaks[0].store (std::max (blockPeakLeft,
+        outputPeaks[0].load (std::memory_order_relaxed) * 0.88f), std::memory_order_relaxed);
+    outputPeaks[1].store (std::max (blockPeakRight,
+        outputPeaks[1].load (std::memory_order_relaxed) * 0.88f), std::memory_order_relaxed);
     analyzerWritePosition.store (writePosition, std::memory_order_release);
     const auto samplesWritten = analyzerTotalSamples.fetch_add (
         static_cast<std::uint64_t> (buffer.getNumSamples()), std::memory_order_release)
@@ -4931,6 +4937,8 @@ void EqMasterProcessor::resetAnalyzer()
         sample.store (0.0f, std::memory_order_relaxed);
     for (auto& sample : analyzerPost)
         sample.store (0.0f, std::memory_order_relaxed);
+    for (auto& peak : outputPeaks)
+        peak.store (0.0f, std::memory_order_relaxed);
 }
 
 juce::AudioProcessorEditor* EqMasterProcessor::createEditor()

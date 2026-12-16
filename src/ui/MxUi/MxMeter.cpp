@@ -25,11 +25,6 @@ void MxMeter::setSkin (MxSkin newSkin)
 {
     skin = std::move (newSkin);
     staticLayerDirty = true;
-    if (! skin.isLava)
-    {
-        clipLatched = false;
-        stopTimer();
-    }
     rebuildStaticLayer();
     repaint();
 }
@@ -60,7 +55,7 @@ void MxMeter::setStereoLevels (float left, float right)
 {
     leftValue = juce::jlimit (0.0f, 1.0f, left);
     rightValue = juce::jlimit (0.0f, 1.0f, right);
-    if (skin.isLava && (leftValue >= 0.995f || rightValue >= 0.995f))
+    if (leftValue >= 0.995f || rightValue >= 0.995f)
     {
         clipLatched = true;
         lastClipTimeMs = juce::Time::getMillisecondCounter();
@@ -357,8 +352,10 @@ void MxMeter::paint (juce::Graphics& g)
             {
                 const auto y = tube.getBottom() - segmentHeight
                              - segment * (segmentHeight + segmentGap);
-                auto colour = segment < segmentCount * 7 / 8
-                    ? skin.lavaAmberToken : skin.meterRed;
+                const auto ratio = static_cast<float> (segment + 1) / static_cast<float> (segmentCount);
+                auto colour = ratio > 0.94f ? skin.meterRed
+                            : ratio > 0.80f ? skin.meterYellow
+                                            : skin.meterGreen;
                 if (over && segment == segmentCount - 1)
                     colour = skin.meterRed.brighter (0.45f);
                 g.setColour (colour);
@@ -429,12 +426,33 @@ void MxMeter::paint (juce::Graphics& g)
             }
             else
             {
-                const auto gradient = meterFillGradient (
-                    skin, { tube.getCentreX(), tube.getBottom() },
-                    { tube.getCentreX(), tube.getY() });
-                g.setGradientFill (gradient);
-                g.fillRoundedRectangle (fillBounds,
-                                        juce::jmin (1.5f, fillBounds.getWidth() * 0.5f));
+                constexpr int segmentCount = 24;
+                constexpr float segmentGap = 1.0f;
+                const auto segmentHeight = juce::jmax (
+                    1.0f, (tube.getHeight() - segmentGap * (segmentCount + 1))
+                              / segmentCount);
+                for (int segment = 0; segment < segmentCount; ++segment)
+                {
+                    const auto threshold = static_cast<float> (segment + 1)
+                                         / segmentCount;
+                    const auto y = tube.getBottom() - segmentHeight
+                                 - segment * (segmentHeight + segmentGap);
+                    if (value < threshold)
+                    {
+                        g.setColour (skin.meterSegmentOff.withAlpha (0.55f));
+                        g.fillRoundedRectangle (
+                            tube.getX() + 1.0f, y, tube.getWidth() - 2.0f,
+                            segmentHeight, 1.0f);
+                        continue;
+                    }
+                    const auto colour = threshold > 0.94f ? skin.meterRed
+                                      : threshold > 0.80f ? skin.meterYellow
+                                                          : skin.meterGreen;
+                    g.setColour (colour);
+                    g.fillRoundedRectangle (
+                        tube.getX() + 1.0f, y, tube.getWidth() - 2.0f,
+                        segmentHeight, 1.0f);
+                }
             }
         }
 

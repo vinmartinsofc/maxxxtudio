@@ -52,6 +52,10 @@ public:
     {
         return peakLevels[channel <= 0 ? 0u : 1u].exchange (0.0f, std::memory_order_relaxed);
     }
+    float getOutputPeak (int channel) const noexcept
+    {
+        return displayPeakLevels[channel <= 0 ? 0u : 1u].load (std::memory_order_relaxed);
+    }
 
 private:
     void publishScopeColumn();
@@ -69,6 +73,7 @@ private:
     std::array<std::atomic<std::uint32_t>, scopeBufferSize> columnVersions {};
     std::atomic<std::uint64_t> publishedColumnsWritten { 0 };
     std::array<std::atomic<float>, 2> peakLevels { 0.0f, 0.0f };
+    std::array<std::atomic<float>, 2> displayPeakLevels { 0.0f, 0.0f };
     juce::dsp::FFT spectrumFft { 10 };
     std::array<float, spectrumFftSize> spectrumInput {};
     std::array<float, spectrumFftSize * 2> spectrumFftData {};

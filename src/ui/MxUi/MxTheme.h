@@ -19,50 +19,6 @@ struct MxTheme final
         darkTitaniumAsh = darkTitaniumWarmAsh
     };
 
-    enum class PluginVariant
-    {
-        dark,
-        silver
-    };
-
-    inline static PluginVariant activePluginVariant = PluginVariant::dark;
-
-    static int pluginVariantIndex (PluginVariant variant)
-    {
-        switch (variant)
-        {
-            case PluginVariant::dark: return 0;
-            case PluginVariant::silver: return 1;
-        }
-
-        return 0;
-    }
-
-    static PluginVariant pluginVariantFromIndex (int index)
-    {
-        switch (index)
-        {
-            case 1: return PluginVariant::silver;
-            default: return PluginVariant::dark;
-        }
-    }
-
-    static const char* pluginVariantName (PluginVariant variant)
-    {
-        switch (variant)
-        {
-            case PluginVariant::dark: return "Dark (Lava)";
-            case PluginVariant::silver: return "Silver";
-        }
-
-        return "Dark (Lava)";
-    }
-
-    static void setPluginVariant (PluginVariant variant)
-    {
-        activePluginVariant = pluginVariantFromIndex (pluginVariantIndex (variant));
-    }
-
     struct Palette
     {
         juce::Colour bg_canvas;
@@ -94,7 +50,6 @@ struct MxTheme final
         juce::Colour value_field_background {};
         juce::Colour value_field_border_dark {};
         juce::Colour value_field_border_light {};
-        bool show_screws = false;
         float panel_texture_opacity = 0.30f;
     };
 
@@ -117,25 +72,6 @@ struct MxTheme final
         }
     }};
 
-    inline static const Palette silverPluginPalette {
-        juce::Colour (0xffb9bdc1), juce::Colour (0xffe2e4e6),
-        juce::Colour (0xffd2d6d9), juce::Colour (0xfff3f4f5),
-        juce::Colour (0xffa5aaaf), juce::Colour (0xff292e32),
-        juce::Colour (0xffdce0e3), juce::Colour (0xff629bb2),
-        juce::Colour (0xff202529), juce::Colour (0xff28a9d8),
-        juce::Colour (0xff5b666e),
-        juce::Colour (0xfff0f1f2), juce::Colour (0xffd2d5d8),
-        juce::Colour (0xff394147), juce::Colour (0xff171b1f),
-        juce::Colour (0xff34d399), juce::Colour (0xfffacc15),
-        juce::Colour (0xffef4444),
-        juce::Colour (0xff218fc5), juce::Colour (0xffe3a23b),
-        juce::Colour (0xffdd4b4b), juce::Colour (0xff2a2d31),
-        juce::Colour (0xffc9cdd0), juce::Colour (0xffb8bdc1),
-        juce::Colour (0xff737b81), juce::Colour (0xfff5f6f7),
-        juce::Colour (0xffe8ebed), juce::Colour (0xff899197),
-        juce::Colour (0xfffafbfc), true, 0.16f
-    };
-
     inline static const juce::Colour meter_green { 0xff34d399 };
     inline static const juce::Colour meter_yellow { 0xfffacc15 };
     inline static const juce::Colour meter_red { 0xffef4444 };
@@ -151,29 +87,9 @@ struct MxTheme final
         return palettes[static_cast<std::size_t> (variantIndex (variant))];
     }
 
-    static const Palette& paletteFor (PluginVariant variant)
-    {
-        return variant == PluginVariant::silver
-            ? silverPluginPalette
-            : paletteFor (Variant::neutralStudioGraphite);
-    }
-
     static juce::Colour warmTint (const Palette& palette)
     {
         return palette.accent_neutral.withAlpha (0.055f);
     }
 };
-
-inline void drawEmbossedLabel (juce::Graphics& graphics, const juce::String& text,
-                               juce::Rectangle<float> bounds, juce::Font font,
-                               juce::Colour foreground, juce::Colour highlight,
-                               juce::Justification justification, float tracking = 0.04f)
-{
-    font = font.withExtraKerningFactor (tracking);
-    graphics.setFont (font);
-    graphics.setColour (highlight);
-    graphics.drawText (text, bounds.translated (0.0f, 1.0f), justification, true);
-    graphics.setColour (foreground);
-    graphics.drawText (text, bounds, justification, true);
-}
 }

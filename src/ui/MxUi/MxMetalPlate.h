@@ -22,6 +22,6 @@ void drawMetalPlate (juce::Graphics&, juce::Rectangle<float>, const MxSkin&,
                      const juce::Image& texture, juce::Point<int> textureAnchor);
 void drawMetalPlate (juce::Graphics&, juce::Rectangle<float>, const MxSkin&,
                      const juce::Image& texture, juce::Point<int> textureAnchor,
-                     bool inset, bool drawScrews = false);
+                     bool inset);
 void drawMetalPlate (juce::Graphics&, juce::Rectangle<float>);
 }

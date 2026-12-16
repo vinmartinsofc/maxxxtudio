@@ -1,6 +1,6 @@
 # UI Theme Tokens
 
-MaXXXtudio uses two neutral palettes selected in Preferences. Neutral Studio Graphite is the default.
+MaXXXtudio uses two dark palettes selected in Preferences. Neutral Studio Graphite is the default.
 
 ## Semantic palette tokens
 

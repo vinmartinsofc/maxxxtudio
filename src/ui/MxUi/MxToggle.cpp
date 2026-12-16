@@ -129,44 +129,22 @@ void MxToggle::paint (juce::Graphics& g)
     }
     else
     {
-        if (skin.isSilver)
+        const bool isPowerSwitch = label.equalsIgnoreCase ("IN")
+                                || label.equalsIgnoreCase ("Enable")
+                                || label.equalsIgnoreCase ("Power")
+                                || label.equalsIgnoreCase ("Bypass");
+        const auto onFill = isPowerSwitch ? skin.meterGreen : skin.accent;
+        if (isOn)
         {
-            const auto trackFill = isOn ? skin.accentActive : skin.grooveDark;
-            g.setGradientFill (juce::ColourGradient (
-                isHovering ? trackFill.brighter (0.12f) : trackFill.brighter (0.05f),
-                trackBounds.getCentreX(), trackBounds.getY(),
-                trackFill.darker (0.18f), trackBounds.getCentreX(),
-                trackBounds.getBottom(), false));
+            g.setColour (onFill.withAlpha (isHovering ? 0.95f : 0.86f));
             g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
         }
         else
         {
-            if (isOn)
-            {
-                g.setGradientFill (juce::ColourGradient (
-                    skin.accentGradientStart, trackBounds.getX(), trackBounds.getY(),
-                    skin.accentGradientEnd, trackBounds.getRight(),
-                    trackBounds.getBottom(), false));
-                g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
-            }
-            else
-            {
-                g.setColour (isHovering ? skin.bgSurfaceHover : skin.pillInactiveBg);
-                g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
-            }
+            g.setColour (isHovering ? skin.bgSurfaceHover : skin.windowBackground.darker (0.15f));
+            g.fillRoundedRectangle (trackBounds, trackBounds.getHeight() * 0.5f);
         }
-        if (isOn && skin.isLava)
-        {
-            const auto coreBounds = trackBounds.reduced (3.0f);
-            g.setGradientFill (juce::ColourGradient (
-                skin.lavaOrangeToken, coreBounds.getX(), coreBounds.getY(),
-                skin.lavaAmberToken, coreBounds.getRight(), coreBounds.getBottom(), false));
-            g.fillRoundedRectangle (coreBounds, coreBounds.getHeight() * 0.5f);
-        }
-        g.setColour (skin.isSilver
-                         ? (isOn ? skin.accentActive.darker (0.20f) : skin.grooveDark)
-                         : skin.isLava && isOn ? skin.lavaEmberToken
-                         : isOn ? skin.accent : skin.pillInactiveBorder);
+        g.setColour (isOn ? onFill.brighter (0.12f) : skin.pillInactiveBorder);
         g.drawRoundedRectangle (trackBounds.reduced (0.5f),
                                 trackBounds.getHeight() * 0.5f - 0.5f, 1.0f);
 
@@ -176,22 +154,11 @@ void MxToggle::paint (juce::Graphics& g)
             : trackBounds.getX() + 2.0f;
         const juce::Rectangle<float> thumbBounds (
             thumbX, centreY - thumbSize * 0.5f, thumbSize, thumbSize);
-        g.setGradientFill (juce::ColourGradient (
-            skin.isSilver
-                ? (isOn ? skin.valueFieldBorderLight : skin.valueFieldBackground)
-                : isOn ? skin.pillActiveFg : skin.pillInactiveFg,
-            thumbBounds.getCentreX(), thumbBounds.getY(),
-            skin.isSilver ? skin.grooveDark : skin.pillInactiveBorder,
-            thumbBounds.getCentreX(), thumbBounds.getBottom(), false));
+        g.setColour (isOn ? juce::Colours::white : skin.textSecondary);
         g.fillEllipse (thumbBounds);
-        g.setColour (isOn ? skin.pillActiveBorder : skin.pillInactiveBorder);
-        g.drawEllipse (thumbBounds, 1.0f);
-        g.setColour (skin.textSecondary.withAlpha (0.55f));
-        g.drawLine (thumbBounds.getX() + 2.0f, thumbBounds.getY() + 1.0f,
-                    thumbBounds.getRight() - 2.0f, thumbBounds.getY() + 1.0f, 1.0f);
     }
 
-    if (! skin.isSilver && button.hasKeyboardFocus (true))
+    if (button.hasKeyboardFocus (true))
     {
         g.setColour (skin.accent.withAlpha (0.22f));
         g.drawRoundedRectangle (trackBounds.expanded (2.0f),
@@ -207,16 +174,9 @@ void MxToggle::paint (juce::Graphics& g)
         static_cast<float> (juce::jmax (0, getWidth() - pairX
                               - juce::roundToInt (trackBounds.getWidth()) - labelGap)),
         static_cast<float> (getHeight()));
-    if (skin.isSilver)
-        drawEmbossedLabel (g, label.toUpperCase(), labelBounds, labelFont,
-                           skin.labelText, skin.grooveLight,
-                           juce::Justification::centredLeft, 0.07f);
-    else
-    {
-        g.setColour (isOn ? skin.pillActiveFg : skin.pillInactiveFg);
-        g.drawText (label, labelBounds.toNearestInt(),
-                    juce::Justification::centredLeft, true);
-    }
+    g.setColour (isOn ? skin.pillActiveFg : skin.pillInactiveFg);
+    g.drawText (label, labelBounds.toNearestInt(),
+                juce::Justification::centredLeft, true);
 }
 
 void MxToggle::resized()
@@ -271,8 +231,7 @@ void MxToggle::rebuildGlowCache()
     track.addRoundedRectangle (
         trackBounds.translated (-glowBounds.getX(), -glowBounds.getY()),
         trackBounds.getHeight() * 0.5f);
-    juce::DropShadow ((skin.isSilver ? skin.accentActive : skin.accentGlow)
-                          .withAlpha (0.35f), 6, { 0, 0 })
+    juce::DropShadow (skin.accentGlow.withAlpha (0.35f), 6, { 0, 0 })
         .drawForPath (g, track);
 }
 }

@@ -23,61 +23,32 @@
 #include <cmath>
 #include <limits>
 
-TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
+TEST_CASE ("MxUi uses the Matte Studio Graphite Precision skin and its embedded assets", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
+    const auto originalVariant = theme::ThemeColors::activeVariant;
+    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto dark = mx::MxSkin::current (40, 40);
     const auto& palette = mx::MxTheme::paletteFor (
         mx::MxTheme::Variant::neutralStudioGraphite);
     const auto buttonFace = mx::MxAssets::getOriginalImage (mx::Asset::buttonFaceDark);
     const auto brightKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceBright);
-    const auto silverKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceSilver);
-    const auto silverKnobBezel = mx::MxAssets::getOriginalImage (mx::Asset::knobBezelSilver);
     const auto darkKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobCapDark);
-    const auto lavaBackplate = mx::MxAssets::getOriginalImage (
-        mx::Asset::lavaKnobBackplate72);
-    const auto lavaCap = mx::MxAssets::getOriginalImage (mx::Asset::lavaKnobCap72);
-    const auto lavaCapHiDpi = mx::MxAssets::getImage (
-        mx::Asset::lavaKnobCap72, 72, 72, 2.0f);
 
     REQUIRE_FALSE (buttonFace.isNull());
     REQUIRE_FALSE (brightKnobFace.isNull());
-    REQUIRE_FALSE (silverKnobFace.isNull());
-    REQUIRE_FALSE (silverKnobBezel.isNull());
     REQUIRE_FALSE (darkKnobFace.isNull());
-    REQUIRE_FALSE (lavaBackplate.isNull());
-    REQUIRE_FALSE (lavaCap.isNull());
-    REQUIRE_FALSE (lavaCapHiDpi.isNull());
-    REQUIRE (dark.lavaDropdownNormalImage.isValid());
-    REQUIRE (dark.lavaPushButtonNormalImage.isValid());
-    REQUIRE (dark.lavaPushButtonDisabledImage.isValid());
-    REQUIRE (dark.lavaToggleOnImage.isValid());
-    REQUIRE (dark.lavaModePillActiveImage.isValid());
-    REQUIRE (dark.lavaTabActiveImage.isValid());
-    REQUIRE (dark.lavaMeterScaleImage.isValid());
-    REQUIRE (dark.lavaDisplayScreenFrameImage.isValid());
-    REQUIRE (dark.lavaPanelCardImage.isValid());
-    REQUIRE (dark.lavaHeaderBarImage.isValid());
+    REQUIRE_FALSE (dark.isLava);
     REQUIRE_FALSE (dark.capImage.isNull());
     REQUIRE_FALSE (dark.ledOffImage.isNull());
     REQUIRE_FALSE (dark.ledOnImage.isNull());
     REQUIRE_FALSE (dark.panelTexture.isNull());
     REQUIRE_FALSE (dark.sectionTexture.isNull());
     CHECK (dark.capImage.getWidth() == 40);
-    CHECK (lavaBackplate.getWidth() == 72);
-    CHECK (lavaCap.getWidth() == 72);
-    CHECK (lavaCapHiDpi.getWidth() == 144);
     CHECK (dark.capImage.getPixelAt (0, 0).getAlpha() == 0);
     CHECK (dark.capImage.getPixelAt (20, 20).getAlpha() > 0);
     const auto darkCapAtSize = mx::MxAssets::getImage (
         mx::Asset::knobCapDark, 40, 40, 1.0f);
     CHECK (dark.capImage.getPixelAt (20, 20) == darkCapAtSize.getPixelAt (20, 20));
-    CHECK_FALSE (dark.bezelImage.isValid());
-    CHECK (silverKnobFace.getPixelAt (silverKnobFace.getWidth() / 2,
-                                      silverKnobFace.getHeight() / 2).getAlpha() > 0);
-    CHECK (silverKnobBezel.getPixelAt (silverKnobBezel.getWidth() / 2,
-                                       silverKnobBezel.getHeight() / 2).getAlpha() == 0);
     CHECK (brightKnobFace.getPixelAt (brightKnobFace.getWidth() / 2,
                                       brightKnobFace.getHeight() / 2).getBrightness()
            > darkKnobFace.getPixelAt (darkKnobFace.getWidth() / 2,
@@ -100,12 +71,8 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     };
     CHECK (averageSaturation (brightKnobFace)
            < averageSaturation (darkKnobFace) * 0.5);
-    CHECK (dark.panelTexture.getWidth() == 512);
-    CHECK (dark.panelTexture.getHeight() == 512);
-    CHECK (dark.sectionTexture.getWidth() == 512);
-    CHECK (dark.sectionTexture.getHeight() == 512);
-    CHECK (dark.panelTexture == mx::MxAssets::getOriginalImage (
-        mx::Asset::lavaCarbonWeave));
+    CHECK (dark.panelTexture == mx::MxAssets::getOriginalImage (mx::Asset::panelDark));
+    CHECK (dark.sectionTexture == mx::MxAssets::getOriginalImage (mx::Asset::sectionGraphite));
     CHECK (buttonFace.getPixelAt (0, 0).getAlpha() == 0);
     CHECK (buttonFace.getPixelAt (0, buttonFace.getHeight() / 2).getAlpha() == 0);
     CHECK (buttonFace.getPixelAt (buttonFace.getWidth() / 2, 1).getBrightness() < 0.5f);
@@ -116,95 +83,43 @@ TEST_CASE ("MxUi uses the dark skin and its embedded assets", "[mx-ui]")
     CHECK (dark.ringTop.getBrightness() > dark.ringBottom.getBrightness());
     CHECK (dark.panelTop == palette.bg_panel);
     CHECK (dark.panelBorder == palette.pill_inactive_border);
-    CHECK (dark.textureOpacity == 0.20f);
+    CHECK (dark.textureOpacity == 0.04f);
     CHECK (dark.windowBackground == palette.bg_canvas);
-    CHECK (dark.windowTextureTint == palette.text_secondary.withAlpha (0.05f));
-    CHECK (dark.panelGradientTop == palette.bg_panel);
-    CHECK (dark.panelGradientBottom == palette.bg_panel);
-    CHECK (dark.plateTopHighlight == palette.pill_inactive_fg.withAlpha (0.12f));
-    CHECK (dark.plateBottomShadow == palette.bg_canvas.withAlpha (0.5f));
-    CHECK (dark.indicatorColour == palette.accent_neutral);
+    CHECK (dark.windowTextureTint == palette.text_secondary.withAlpha (0.03f));
+    CHECK (dark.panelGradientTop.getBrightness() >= palette.bg_panel.getBrightness());
+    CHECK (dark.panelGradientBottom.getBrightness() <= palette.bg_panel.getBrightness());
+    CHECK (dark.indicatorColour == juce::Colour (0xff38bdf8));
     CHECK (dark.metalKnobTickColour == palette.text_secondary);
-    CHECK (dark.metalKnobIndicatorColour == mx::MxSkin::lavaCore);
-    CHECK (dark.capRimTop == palette.pill_active_fg.withAlpha (0.55f));
-    CHECK (dark.capRimBottom == palette.pill_active_fg.withAlpha (0.08f));
+    CHECK (dark.metalKnobIndicatorColour == juce::Colours::white);
     CHECK (dark.pillInactiveBg == palette.pill_inactive_bg);
-    CHECK (dark.accentStart == mx::MxSkin::lavaEmber);
-    CHECK (dark.accentEnd == mx::MxSkin::lavaCore);
-    CHECK (dark.actionBorderTop == palette.pill_inactive_fg.withAlpha (0.70f));
-    CHECK (dark.actionBorderBottom == palette.pill_inactive_fg.withAlpha (0.25f));
+    CHECK (dark.accent == juce::Colour (0xff38bdf8));
+    CHECK (dark.accentStart == juce::Colour (0xff2563eb));
+    CHECK (dark.accentEnd == juce::Colour (0xff7dd3fc));
     CHECK (dark.meterGreen == mx::MxTheme::meter_green);
     CHECK (dark.meterYellow == mx::MxTheme::meter_yellow);
     CHECK (dark.meterRed == mx::MxTheme::meter_red);
     CHECK (dark.meterSegmentOff == palette.pill_inactive_bg);
-    CHECK (dark.lavaMeterScaleImage.getWidth() == 36);
-    CHECK (dark.lavaDisplayScreenFrameImage.getWidth() == 340);
-    CHECK (dark.lavaHeaderBarImage.getHeight() == 44);
-    CHECK (dark.panelTop == dark.panelBottom);
     CHECK (dark.accentGlow.getAlpha() > 0);
-    mx::MxTheme::setPluginVariant (originalVariant);
+    theme::ThemeColors::setVariant (originalVariant);
 }
 
-TEST_CASE ("Lava accents are limited to Dark while Silver stays blue", "[mx-ui]")
+TEST_CASE ("Analytical blue tokens and knob geometry match Precision Graphite", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
-    const auto lava = mx::MxSkin::current();
-    CHECK (lava.isLava);
-    CHECK (lava.lavaEmberToken == juce::Colour (0xffb3200f));
-    CHECK (lava.lavaOrangeToken == juce::Colour (0xffff6a1a));
-    CHECK (lava.lavaAmberToken == juce::Colour (0xffffc24a));
-    CHECK (lava.lavaCoreToken == juce::Colour (0xffffe2a8));
-    CHECK (lava.lavaTrackToken == juce::Colour (0xff2a1612));
-    CHECK (lava.lavaGlowToken == juce::Colour (0x8cff6a1a));
-    CHECK (lava.accent == lava.lavaOrangeToken);
-    CHECK (lava.accentGlow == lava.lavaGlowToken);
-    CHECK (lava.accentStart == lava.lavaEmberToken);
-    CHECK (lava.accentEnd == lava.lavaCoreToken);
-    CHECK (lava.accentGradientStart == lava.lavaEmberToken);
-    CHECK (lava.accentGradientEnd == lava.lavaAmberToken);
-    CHECK (std::abs (mx::lavaArcThicknessForDiameter (72.0f) - 4.6656f) < 0.001f);
-    CHECK (std::abs (mx::lavaArcThicknessForDiameter (48.0f) - 3.1104f) < 0.001f);
-    CHECK (std::abs (mx::lavaArcThicknessForDiameter (36.0f) - 2.3328f) < 0.001f);
+    const auto precision = mx::MxSkin::current();
+    CHECK_FALSE (precision.isLava);
+    CHECK (precision.lavaEmberToken == juce::Colour (0xff2563eb));
+    CHECK (precision.lavaOrangeToken == juce::Colour (0xff38bdf8));
+    CHECK (precision.lavaAmberToken == juce::Colour (0xff7dd3fc));
+    CHECK (precision.lavaCoreToken == juce::Colour (0xffe0f2fe));
+    CHECK (precision.accent == juce::Colour (0xff38bdf8));
+    CHECK (precision.accentStart == juce::Colour (0xff2563eb));
+    CHECK (precision.accentEnd == juce::Colour (0xff7dd3fc));
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Hero) == 72);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Standard) == 48);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxLavaKnob::Role::Compact) == 36);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Hero) == 72);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Main) == 48);
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Secondary) == 36);
-    CHECK (mx::lavaKnobCapRadius (72.0f) / mx::lavaKnobCapRadius (36.0f) >= 1.6f);
-    CHECK ((mx::MxSkin::lavaArcGlowWidthIncrease
-            == std::array<float, 3> { 8.0f, 5.0f, 2.0f }));
-    CHECK ((mx::MxSkin::lavaArcGlowAlpha
-            == std::array<float, 3> { 0.08f, 0.15f, 0.28f }));
-    for (const auto diameter : { 72.0f, 48.0f, 36.0f })
-    {
-        const auto capRadius = mx::lavaKnobCapRadius (diameter);
-        const auto outerRadius = mx::lavaKnobOuterRadius (diameter);
-        const auto arcRadius = mx::lavaKnobArcRadius (diameter);
-        const auto thickness = mx::lavaArcThicknessForDiameter (diameter);
-        CHECK (std::abs (2.0f * capRadius / diameter - 0.72f) < 0.001f);
-        CHECK (arcRadius - thickness * 0.5f > capRadius);
-        CHECK (arcRadius + thickness * 0.5f < outerRadius);
-        for (std::size_t layer = 0; layer < mx::MxSkin::lavaArcGlowAlpha.size(); ++layer)
-            CHECK (arcRadius + mx::lavaArcGlowStrokeWidth (diameter, layer) * 0.5f
-                   <= outerRadius + 0.001f);
-    }
-
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
-    const auto silver = mx::MxSkin::current();
-    const auto& palette = mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver);
-    CHECK (silver.accent == palette.accent_active);
-    CHECK (silver.accentGlow == palette.accent_active);
-    CHECK (silver.accentGradientStart == palette.accent_active);
-    CHECK (silver.accentGradientEnd == palette.accent_active);
-    CHECK_FALSE (silver.isLava);
-    CHECK (silver.lavaEmberToken == lava.lavaEmberToken);
-    CHECK (silver.lavaOrangeToken == lava.lavaOrangeToken);
-    CHECK (silver.lavaAmberToken == lava.lavaAmberToken);
-    CHECK (silver.lavaTrackToken == lava.lavaTrackToken);
-    CHECK (silver.lavaGlowToken == lava.lavaGlowToken);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[mx-ui]")
@@ -240,31 +155,14 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
                theme::ThemeColors::Variant::neutralStudioGraphite) == 0);
     CHECK (theme::ThemeColors::variantIndex (
                theme::ThemeColors::Variant::darkTitaniumWarmAsh) == 1);
-    CHECK (theme::ThemeColors::variantFromIndex (2)
+    CHECK (theme::ThemeColors::variantFromIndex (99)
            == theme::ThemeColors::Variant::neutralStudioGraphite);
     CHECK (juce::String (theme::ThemeColors::variantName (
         theme::ThemeColors::Variant::neutralStudioGraphite)) == "Neutral Studio Graphite");
     CHECK (juce::String (theme::ThemeColors::variantName (
         theme::ThemeColors::Variant::darkTitaniumWarmAsh)) == "Dark Titanium & Warm Ash");
-    const auto& silver = mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver);
-    CHECK (juce::String (mx::MxTheme::pluginVariantName (
-        mx::MxTheme::PluginVariant::silver)) == "Silver");
-    CHECK (silver.accent_neutral == juce::Colour (0xff28a9d8));
-    CHECK (silver.accent_active == juce::Colour (0xff218fc5));
-    CHECK (silver.accent_warning == juce::Colour (0xffe3a23b));
-    CHECK (silver.accent_clip == juce::Colour (0xffdd4b4b));
-    CHECK (silver.label_text == juce::Colour (0xff2a2d31));
-    CHECK (silver.show_screws);
-    CHECK (silver.meter_low == mx::MxTheme::meter_green);
-    CHECK (silver.meter_mid == mx::MxTheme::meter_yellow);
-    CHECK (silver.meter_peak == mx::MxTheme::meter_red);
-    CHECK (silver.panel_gradient_top.getBrightness()
-           > silver.panel_gradient_bottom.getBrightness());
-    CHECK (silver.meter_well.getBrightness() < silver.bg_panel.getBrightness());
 
     const auto originalVariant = theme::ThemeColors::activeVariant;
-    const auto originalPluginVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto graphiteSkin = mx::MxSkin::current();
     CHECK (graphiteSkin.panelTint.getAlpha() == 0);
@@ -272,85 +170,25 @@ TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[
     const auto warmSkin = mx::MxSkin::currentAppTheme();
     CHECK (warmSkin.panelTint == mx::MxTheme::warmTint (warmAsh));
     CHECK (warmSkin.capTint == mx::MxTheme::warmTint (warmAsh));
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
-    const auto silverSkin = mx::MxSkin::current();
-    CHECK (silverSkin.windowBackground == silver.bg_canvas);
-    CHECK (silverSkin.isSilver);
-    CHECK (silverSkin.showScrews);
-    CHECK (silverSkin.capImage.getWidth() == 256);
-    CHECK (silverSkin.bezelImage.isValid());
-    CHECK (silverSkin.panelGradientTop == silver.panel_gradient_top);
-    CHECK (silverSkin.sectionGradientTop == silver.section_gradient_top);
-    CHECK (silverSkin.meterWell == silver.meter_well);
-    CHECK (silverSkin.meterScale == silver.label_text);
-    CHECK (silverSkin.accentActive == silver.accent_active);
-    CHECK (silverSkin.accentWarning == silver.accent_warning);
-    CHECK (silverSkin.accentClip == silver.accent_clip);
-    CHECK (silverSkin.meterGreen == mx::MxTheme::meter_green);
-    CHECK (silverSkin.meterYellow == mx::MxTheme::meter_yellow);
-    CHECK (silverSkin.meterRed == mx::MxTheme::meter_red);
-    CHECK (silverSkin.textureOpacity == silver.panel_texture_opacity);
-    CHECK (silverSkin.panelTexture.getWidth() == 1024);
-    CHECK (silverSkin.sectionTexture.getWidth() == 1024);
-    CHECK (silverSkin.inactiveButtonText().getBrightness()
-           < silverSkin.labelText.getBrightness());
-    CHECK (silverSkin.inactiveTabText().getBrightness()
-           < silverSkin.textSecondary.getBrightness());
-    CHECK (silverSkin.inactiveTabText() != silverSkin.pillActiveFg);
     theme::ThemeColors::setVariant (originalVariant);
-    mx::MxTheme::setPluginVariant (originalPluginVariant);
 }
 
-TEST_CASE ("Plugin interface theme selection is persisted independently", "[mx-ui]")
-{
-    for (const auto variant : { mx::MxTheme::PluginVariant::dark,
-                                mx::MxTheme::PluginVariant::silver })
-    {
-        const auto storedIndex = mx::MxTheme::pluginVariantIndex (variant);
-        CHECK (mx::MxTheme::pluginVariantFromIndex (storedIndex) == variant);
-    }
-
-    CHECK (mx::MxTheme::pluginVariantIndex (mx::MxTheme::PluginVariant::silver) == 1);
-    CHECK (mx::MxTheme::pluginVariantFromIndex (1)
-           == mx::MxTheme::PluginVariant::silver);
-    CHECK (mx::MxTheme::pluginVariantFromIndex (-1)
-           == mx::MxTheme::PluginVariant::dark);
-    CHECK (mx::MxTheme::pluginVariantFromIndex (3)
-           == mx::MxTheme::PluginVariant::dark);
-    CHECK (mx::MxTheme::pluginVariantFromIndex (2)
-           == mx::MxTheme::PluginVariant::dark);
-}
-
-TEST_CASE ("Open MxUi controls follow plugin theme, not app color theme", "[mx-ui]")
+TEST_CASE ("Open MxUi controls follow active app color theme", "[mx-ui]")
 {
     const auto originalAppVariant = theme::ThemeColors::activeVariant;
-    const auto originalPluginVariant = mx::MxTheme::activePluginVariant;
     auto& messageManager = *juce::MessageManager::getInstance();
     juce::ignoreUnused (messageManager);
 
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
     mx::MxValueField field ("LIVE THEME");
     field.setSize (140, 28);
-    const auto darkText = field.findColour (juce::Label::textColourId);
-    CHECK_FALSE (mx::MxSkin::current().isSilver);
-    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
-
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
-    mx::MxSkinManager::getInstance().notifyThemeChanged();
-    const auto silverText = field.findColour (juce::Label::textColourId);
-    CHECK (silverText != darkText);
-    CHECK (mx::MxSkin::current().isSilver);
-    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
+    const auto warmText = field.findColour (juce::Label::textColourId);
 
     theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     mx::MxSkinManager::getInstance().notifyThemeChanged();
-    CHECK (field.findColour (juce::Label::textColourId) == silverText);
-    CHECK (mx::MxSkin::current().isSilver);
-    CHECK_FALSE (mx::MxSkin::currentAppTheme().isSilver);
+    CHECK (field.findColour (juce::Label::textColourId) != warmText);
 
     theme::ThemeColors::setVariant (originalAppVariant);
-    mx::MxTheme::setPluginVariant (originalPluginVariant);
     mx::MxSkinManager::getInstance().notifyThemeChanged();
 }
 
@@ -394,18 +232,11 @@ TEST_CASE ("Minimum text tokens and theme contrast remain readable", "[mx-ui]")
         return (light + 0.05f) / (dark + 0.05f);
     };
 
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    for (const auto variant : { mx::MxTheme::PluginVariant::dark,
-                                mx::MxTheme::PluginVariant::silver })
-    {
-        mx::MxTheme::setPluginVariant (variant);
-        const auto skin = mx::MxSkin::current();
-        CHECK (contrast (skin.textPrimary, skin.panelBottom)
-               >= Fonts::TextTokens::normalTextContrast);
-        CHECK (contrast (skin.textSecondary, skin.panelBottom)
-               >= Fonts::TextTokens::secondaryTextContrast);
-    }
-    mx::MxTheme::setPluginVariant (originalVariant);
+    const auto skin = mx::MxSkin::current();
+    CHECK (contrast (skin.textPrimary, skin.panelBottom)
+           >= Fonts::TextTokens::normalTextContrast);
+    CHECK (contrast (skin.textSecondary, skin.panelBottom)
+           >= Fonts::TextTokens::secondaryTextContrast);
 }
 
 TEST_CASE ("MxValueField transparent labels have no box", "[mx-ui]")
@@ -510,39 +341,30 @@ TEST_CASE ("MxKnob refreshes its value text after silent parameter updates", "[m
     CHECK (valueField->getText() == "90.2 Hz");
 }
 
-TEST_CASE ("MxKnob value arcs render on 36px controls in Dark and Silver", "[mx-ui]")
+TEST_CASE ("MxKnob value arcs render on 36px controls in Dark", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    for (const auto variant : { mx::MxTheme::PluginVariant::dark,
-                                mx::MxTheme::PluginVariant::silver })
+    const auto skin = mx::MxSkin::current();
+    const auto radius = skin.isLava
+        ? mx::lavaKnobArcRadius (36.0f) : 17.5f;
+    juce::Image image (juce::Image::ARGB, 48, 48, true);
     {
-        mx::MxTheme::setPluginVariant (variant);
-        const auto skin = mx::MxSkin::current();
-        const auto radius = skin.isLava
-            ? mx::lavaKnobArcRadius (36.0f) : 17.5f;
-        juce::Image image (juce::Image::ARGB, 48, 48, true);
-        {
-            juce::Graphics graphics (image);
-            graphics.fillAll (skin.windowBackground);
-            mx::detail::drawKnobValueArc (
-                graphics, { 24.0f, 24.0f }, radius, 0.5f, skin, 36.0f);
-        }
-
-        const auto valuePixel = image.getPixelAt (
-            24, juce::roundToInt (24.0f - radius));
-        const auto unlitPixel = image.getPixelAt (
-            juce::roundToInt (24.0f + radius), 24);
-        CHECK (valuePixel != skin.windowBackground);
-        CHECK (unlitPixel != skin.windowBackground);
-        CHECK (valuePixel != unlitPixel);
+        juce::Graphics graphics (image);
+        graphics.fillAll (skin.windowBackground);
+        mx::detail::drawKnobValueArc (
+            graphics, { 24.0f, 24.0f }, radius, 0.5f, skin, 36.0f);
     }
-    mx::MxTheme::setPluginVariant (originalVariant);
+
+    const auto valuePixel = image.getPixelAt (
+        24, juce::roundToInt (24.0f - radius));
+    const auto unlitPixel = image.getPixelAt (
+        juce::roundToInt (24.0f + radius), 24);
+    CHECK (valuePixel != skin.windowBackground);
+    CHECK (unlitPixel != skin.windowBackground);
+    CHECK (valuePixel != unlitPixel);
 }
 
 TEST_CASE ("MxKnob modulation range arc renders in the current skin", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     const auto skin = mx::MxSkin::current();
     juce::Image image (juce::Image::ARGB, 48, 48, true);
     {
@@ -557,13 +379,10 @@ TEST_CASE ("MxKnob modulation range arc renders in the current skin", "[mx-ui]")
         for (int x = 0; x < image.getWidth(); ++x)
             changedPixels += image.getPixelAt (x, y) != skin.windowBackground;
     CHECK (changedPixels > 0);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxInsetSection draws optional dark and light grooves", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
     const auto skin = mx::MxSkin::current();
     mx::MxInsetSection section;
     section.setSkin (skin);
@@ -584,7 +403,6 @@ TEST_CASE ("MxInsetSection draws optional dark and light grooves", "[mx-ui]")
         section.paintEntireComponent (graphics, false);
     }
     CHECK (image.getPixelAt (0, 12).getAlpha() == 0);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxUi asset cache respects requested dimensions and scale", "[mx-ui]")
@@ -702,8 +520,6 @@ TEST_CASE ("MxBipolarMeter clamps readings and renders with the active skin", "[
 
 TEST_CASE ("MxBipolarMeter colors positive correlation green and negative red", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     const auto skin = mx::MxSkin::current();
     mx::MxBipolarMeter meter;
     meter.setSkin (skin);
@@ -725,8 +541,6 @@ TEST_CASE ("MxBipolarMeter colors positive correlation green and negative red", 
         meter.paint (graphics);
     }
     CHECK (image.getPixelAt (20, 9) == skin.meterRed);
-
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxDynamicRangeMeter maps 0 to 12 dB into cyan vertical fills", "[mx-ui]")
@@ -757,8 +571,6 @@ TEST_CASE ("MxDynamicRangeMeter maps 0 to 12 dB into cyan vertical fills", "[mx-
 
 TEST_CASE ("MxMeterBar keeps its dB scale optional", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     mx::MxMeterBar meter;
     meter.setSkin (mx::MxSkin::current());
     CHECK_FALSE (meter.isDbScaleVisible());
@@ -780,7 +592,6 @@ TEST_CASE ("MxMeterBar keeps its dB scale optional", "[mx-ui]")
     meter.setPeakHoldEnabled (true);
     CHECK (meter.isPeakHoldEnabled());
     meter.setPeakHoldSeconds (0.70f);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxVuMeter exposes its thermodynamic constants and peak state", "[mx-ui]")
@@ -801,8 +612,6 @@ TEST_CASE ("MxVuMeter exposes its thermodynamic constants and peak state", "[mx-
 
 TEST_CASE ("Lava spectrum draws layered heat curves and the meter latches clips", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     const auto skin = mx::MxSkin::current();
     const std::vector<float> samples {
         0.08f, 0.14f, 0.22f, 0.52f, 0.35f, 0.88f, 0.43f, 0.2f, 0.11f
@@ -839,7 +648,6 @@ TEST_CASE ("Lava spectrum draws layered heat curves and the meter latches clips"
     meter.setValue (1.0f);
     CHECK (meter.isClipLatched());
     CHECK (mx::MxMeter::lavaClipReleaseMilliseconds == 250);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxValuePill formats units and keeps text-readable dimensions", "[mx-ui]")
@@ -894,8 +702,6 @@ TEST_CASE ("MxPanel lays out visible controls below its header", "[mx-ui]")
 
 TEST_CASE ("MxCard draws a cached recessed surface and lays out its icon slot", "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     juce::Component icon;
     mx::MxCard card ("CHARACTER", "HARMONICS");
     card.setSkin (mx::MxSkin::current());
@@ -913,7 +719,6 @@ TEST_CASE ("MxCard draws a cached recessed surface and lays out its icon slot", 
         card.paintEntireComponent (graphics, false);
     }
     CHECK (image.getPixelAt (160, 90).getAlpha() > 0);
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxPanel texture follows the shared root origin and refreshes its cache",
@@ -982,52 +787,14 @@ TEST_CASE ("MxPanel texture follows the shared root origin and refreshes its cac
     CHECK (imagesMatch (renderPanel (third), renderExpected (280, 132, { 24, 292 })));
 }
 
-TEST_CASE ("Dark texture tiles wrap cleanly while Silver keeps its original textures",
+TEST_CASE ("Dark panel surfaces expose clean matte opacity and valid textures",
            "[mx-ui]")
 {
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
-    const auto lava = mx::MxSkin::current();
-    CHECK (lava.textureOpacity >= 0.15f);
-    CHECK (lava.textureOpacity <= 0.25f);
-    CHECK (lava.panelTexture.getWidth() == 512);
-    CHECK (lava.sectionTexture.getWidth() == 512);
-
-    const auto averageDifference = [] (const juce::Image& image, bool horizontal,
-                                       bool acrossTileSeam)
-    {
-        const auto first = acrossTileSeam ? 0 : 1;
-        const auto second = acrossTileSeam
-            ? (horizontal ? image.getWidth() - 1 : image.getHeight() - 1)
-            : 2;
-        const auto count = horizontal ? image.getHeight() : image.getWidth();
-        double difference = 0.0;
-        for (int position = 0; position < count; ++position)
-        {
-            const auto firstPixel = horizontal
-                ? image.getPixelAt (first, position)
-                : image.getPixelAt (position, first);
-            const auto secondPixel = horizontal
-                ? image.getPixelAt (second, position)
-                : image.getPixelAt (position, second);
-            difference += std::abs (firstPixel.getRed() - secondPixel.getRed());
-            difference += std::abs (firstPixel.getGreen() - secondPixel.getGreen());
-            difference += std::abs (firstPixel.getBlue() - secondPixel.getBlue());
-        }
-        return difference / (static_cast<double> (count) * 3.0);
-    };
-    for (const auto* texture : { &lava.panelTexture, &lava.sectionTexture })
-        for (const auto horizontal : { true, false })
-            CHECK (averageDifference (*texture, horizontal, true)
-                   <= averageDifference (*texture, horizontal, false) * 2.0 + 1.0);
-
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::silver);
-    const auto silver = mx::MxSkin::current();
-    CHECK (silver.textureOpacity
-           == mx::MxTheme::paletteFor (mx::MxTheme::PluginVariant::silver).panel_texture_opacity);
-    CHECK (silver.panelTexture.getWidth() == 1024);
-    CHECK (silver.sectionTexture.getWidth() == 1024);
-    mx::MxTheme::setPluginVariant (originalVariant);
+    const auto skin = mx::MxSkin::current();
+    CHECK (skin.textureOpacity >= 0.04f);
+    CHECK (skin.textureOpacity <= 0.12f);
+    CHECK (skin.panelTexture.isValid());
+    CHECK (skin.sectionTexture.isValid());
 }
 
 TEST_CASE ("Dark panel and glass caches rebuild at S/M/L sizes and 100-150 percent DPI",
@@ -1042,8 +809,6 @@ TEST_CASE ("Dark panel and glass caches rebuild at S/M/L sizes and 100-150 perce
         }
     } restoreScale;
 
-    const auto originalVariant = mx::MxTheme::activePluginVariant;
-    mx::MxTheme::setPluginVariant (mx::MxTheme::PluginVariant::dark);
     const auto skin = mx::MxSkin::current();
     constexpr std::array<mx::MxSizeClass, 3> sizes {
         mx::MxSizeClass::S, mx::MxSizeClass::M, mx::MxSizeClass::L
@@ -1107,8 +872,6 @@ TEST_CASE ("Dark panel and glass caches rebuild at S/M/L sizes and 100-150 perce
             CHECK (imagesMatch (resizedDisplay, render (freshDisplay, scale)));
         }
     }
-
-    mx::MxTheme::setPluginVariant (originalVariant);
 }
 
 TEST_CASE ("MxComboBox keeps its popup anchor compact inside a tall panel", "[mx-ui]")

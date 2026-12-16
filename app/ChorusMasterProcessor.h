@@ -15,6 +15,11 @@ public:
     juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
     void setParameterValue (const juce::String&, float);
     float phase() const noexcept { return displayPhase.load (std::memory_order_relaxed); }
+    float getOutputPeak (int channel) const noexcept
+    {
+        return outputPeaks[static_cast<std::size_t> (std::clamp (channel, 0, 1))]
+            .load (std::memory_order_relaxed);
+    }
 
     const juce::String getName() const override { return "Chorus Master"; }
     void prepareToPlay (double, int) override;
@@ -57,4 +62,5 @@ private:
     double sampleRate = 44100.0;
     double lfoPhase = 0.0;
     std::atomic<float> displayPhase { 0.0f };
+    std::array<std::atomic<float>, 2> outputPeaks {};
 };

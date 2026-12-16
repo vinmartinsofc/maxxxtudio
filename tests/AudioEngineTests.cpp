@@ -115,14 +115,7 @@ TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[th
         settingsFile = settings.getFile();
         CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
             == theme::ThemeColors::Variant::neutralStudioGraphite);
-        CHECK (pluginInterfaceThemeSettings::load (&settings)
-            == mx::MxTheme::PluginVariant::dark);
-        CHECK (pluginInterfaceThemeSettings::save (
-            &settings, mx::MxTheme::PluginVariant::silver));
-        CHECK (mx::MxTheme::pluginVariantIndex (mx::MxTheme::PluginVariant::silver) == 1);
-        settings.setValue (pluginInterfaceThemeSettings::propertyKey, 2);
-        CHECK (settings.saveIfNeeded());
-        settings.setValue ("themeVariant",
+        settings.setValue (pluginInterfaceThemeSettings::appThemePropertyKey,
             theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::darkTitaniumWarmAsh));
         CHECK (settings.saveIfNeeded());
     }
@@ -131,22 +124,14 @@ TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[th
         juce::PropertiesFile settings (options);
         CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
             == theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-        settings.setValue ("themeVariant", 2);
+        settings.setValue (pluginInterfaceThemeSettings::appThemePropertyKey, 99);
         CHECK (settings.saveIfNeeded());
         CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
             == theme::ThemeColors::Variant::neutralStudioGraphite);
-        CHECK (pluginInterfaceThemeSettings::load (&settings)
-            == mx::MxTheme::PluginVariant::dark);
-        settings.setValue (pluginInterfaceThemeSettings::propertyKey, 1);
-        CHECK (settings.saveIfNeeded());
-        CHECK (pluginInterfaceThemeSettings::load (&settings)
-            == mx::MxTheme::PluginVariant::silver);
     }
 
     CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (nullptr)
         == theme::ThemeColors::Variant::neutralStudioGraphite);
-    CHECK (pluginInterfaceThemeSettings::load (nullptr)
-        == mx::MxTheme::PluginVariant::dark);
     settingsFile.deleteFile();
 }
 
@@ -405,7 +390,7 @@ void collectDescendants (juce::Component& parent, std::vector<ComponentType*>& f
 }
 }
 
-TEST_CASE ("MaXXXtudio exposes two dark palettes")
+TEST_CASE ("MaXXXtudio exposes dark palettes")
 {
     const auto& graphite = theme::ThemeColors::paletteFor (
         theme::ThemeColors::Variant::neutralStudioGraphite);

@@ -5,7 +5,7 @@
 
 namespace pluginInterfaceThemeSettings
 {
-inline constexpr const char* propertyKey = "pluginInterfaceTheme";
+inline constexpr const char* appThemePropertyKey = "themeVariant";
 
 inline theme::ThemeColors::Variant loadAppColorTheme (
     const juce::PropertiesFile* settings)
@@ -13,23 +13,7 @@ inline theme::ThemeColors::Variant loadAppColorTheme (
     constexpr auto defaultVariant = theme::ThemeColors::Variant::neutralStudioGraphite;
     const int defaultIndex = theme::ThemeColors::variantIndex (defaultVariant);
     const int savedIndex = settings != nullptr
-        ? settings->getIntValue ("themeVariant", defaultIndex) : defaultIndex;
+        ? settings->getIntValue (appThemePropertyKey, defaultIndex) : defaultIndex;
     return theme::ThemeColors::variantFromIndex (savedIndex);
-}
-
-inline mx::MxTheme::PluginVariant load (const juce::PropertiesFile* settings)
-{
-    const int savedIndex = settings != nullptr
-        ? settings->getIntValue (propertyKey, 0) : 0;
-    return mx::MxTheme::pluginVariantFromIndex (savedIndex);
-}
-
-inline bool save (juce::PropertiesFile* settings, mx::MxTheme::PluginVariant variant)
-{
-    if (settings == nullptr)
-        return true;
-
-    settings->setValue (propertyKey, mx::MxTheme::pluginVariantIndex (variant));
-    return settings->saveIfNeeded();
 }
 }

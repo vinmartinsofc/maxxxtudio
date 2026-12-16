@@ -182,13 +182,48 @@ void NoteGrid::showContextMenu (juce::Point<int> screenPosition)
 void NoteGrid::paint (juce::Graphics& g)
 {
     const auto clipBox = g.getClipBounds();
+    g.fillAll (theme::rowBlack());
     if (! model.hasClip())
     {
-        g.fillAll (theme::rowBlack());
+        const int rowH = std::max (8, model.rowHeight);
+        const int firstRow = std::max (0, clipBox.getY() / rowH);
+        const int lastRow = std::max (firstRow, clipBox.getBottom() / rowH + 1);
+        for (int r = firstRow; r <= lastRow; ++r)
+        {
+            const bool black = isBlackKey (127 - (r % 128));
+            g.setColour (black ? theme::rowBlack() : theme::rowWhite());
+            g.fillRect (clipBox.getX(), r * rowH, clipBox.getWidth(), rowH);
+            g.setColour (theme::gridLine().withAlpha (0.45f));
+            g.drawHorizontalLine ((r + 1) * rowH - 1,
+                                  static_cast<float> (clipBox.getX()),
+                                  static_cast<float> (clipBox.getRight()));
+        }
+        const double step = std::max (0.25, model.gridBeats);
+        const double firstBeat = std::floor (xToBeats (static_cast<float> (clipBox.getX())) / step) * step;
+        for (double b = std::max (0.0, firstBeat); beatsToX (b) <= clipBox.getRight(); b += step)
+        {
+            const bool bar = std::abs (b / 4.0 - std::round (b / 4.0)) < 1.0e-6;
+            const bool beat = std::abs (b - std::round (b)) < 1.0e-6;
+            g.setColour (bar ? theme::gridLine().brighter (0.45f)
+                             : beat ? theme::gridLine()
+                                    : theme::gridLine().withAlpha (0.40f));
+            g.drawVerticalLine (static_cast<int> (beatsToX (b)),
+                                static_cast<float> (clipBox.getY()),
+                                static_cast<float> (clipBox.getBottom()));
+        }
+        auto visibleArea = getLocalBounds();
+        if (auto* parent = getParentComponent())
+            visibleArea = getLocalArea (parent, parent->getLocalBounds()).getIntersection (getLocalBounds());
+        const auto pill = visibleArea.withSizeKeepingCentre (
+            std::min (340, std::max (140, visibleArea.getWidth() - 24)), 48);
+        g.setColour (theme::panel().withAlpha (0.90f));
+        g.fillRoundedRectangle (pill.toFloat(), 6.0f);
+        g.setColour (theme::ThemeColors::border_subtle);
+        g.drawRoundedRectangle (pill.toFloat().reduced (0.5f), 6.0f, 1.0f);
         g.setColour (theme::textDim());
-        g.setFont (theme::fontOptions (14.5f));
+        g.setFont (theme::fontOptions (13.0f));
         g.drawFittedText (theme::ui ("Select a clip in the arrangement\n(double-click a track to create a clip)"),
-                          getLocalBounds().reduced (10), juce::Justification::centred, 3);
+                          pill.reduced (10, 4), juce::Justification::centred, 2);
         return;
     }
     const int firstRow = std::max (0, clipBox.getY() / model.rowHeight);
@@ -238,9 +273,22 @@ void NoteGrid::paint (juce::Graphics& g)
         }
 
         g.setColour (c);
-        g.fillRoundedRectangle (r, 2.0f);
-        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.55f));
-        g.drawRoundedRectangle (r, 2.0f, 1.0f);
+        juce::ColourGradient noteGrad (c.brighter (0.14f), r.getX(), r.getY(),
+                                       c.darker (0.12f), r.getX(), r.getBottom(), false);
+        g.setGradientFill (noteGrad);
+        g.fillRoundedRectangle (r, 3.5f);
+        if (r.getWidth() > 4.0f && r.getHeight() > 5.0f)
+        {
+            g.setColour (c.brighter (0.38f).withAlpha (0.65f));
+            g.drawHorizontalLine (juce::roundToInt (r.getY() + 1.0f),
+                                  r.getX() + 2.0f, r.getRight() - 2.0f);
+            const float velBarWidth = std::max (2.0f, (r.getWidth() - 4.0f) * vel);
+            g.setColour ((sel ? theme::text() : c.brighter (0.52f)).withAlpha (0.72f));
+            g.fillRoundedRectangle (r.getX() + 2.0f, r.getBottom() - 3.0f, velBarWidth, 1.5f, 0.75f);
+        }
+        g.setColour (sel ? theme::text().withAlpha (0.92f)
+                         : theme::ThemeColors::bg_canvas.withAlpha (0.65f));
+        g.drawRoundedRectangle (r, 3.5f, sel ? 1.3f : 1.0f);
     }
 
     if (const auto range = model.selectedTimeRange())
@@ -713,32 +761,60 @@ bool NoteGrid::keyPressed (const juce::KeyPress& k)
 void KeyColumn::paint (juce::Graphics& g)
 {
     const auto clipBox = g.getClipBounds();
+    g.fillAll (theme::panel().darker (0.14f));
     const int firstRow = std::max (0, clipBox.getY() / model.rowHeight);
     const int lastRow  = std::min (static_cast<int> (model.rows().size()) - 1, clipBox.getBottom() / model.rowHeight);
+    const int keyBodyWidth = std::max (1, getWidth() - zoomStripWidth);
 
     for (int r = firstRow; r <= lastRow; ++r)
     {
         const int pitch = model.rowToPitch (r);
         const int y = r * model.rowHeight;
+        const int rowH = model.rowHeight;
         const bool black = isBlackKey (pitch);
         const bool lit = model.isKeyLit (pitch);
-        auto keyColour = black ? theme::ThemeColors::bg_canvas : theme::ThemeColors::text_primary;
-        g.setColour (lit ? keyColour.interpolatedWith (theme::recording(), 0.58f)
-                         : keyColour);
-        g.fillRect (0, y, getWidth(), model.rowHeight - 1);
+        const bool isOctaveC = (pitch % 12 == 0);
 
-        const float fontSize = std::min (11.0f, std::max (7.0f, static_cast<float> (model.rowHeight - 1)));
-        g.setColour (lit ? theme::text() : black ? theme::textDim() : theme::ThemeColors::bg_canvas);
-        g.setFont (Fonts::mono (fontSize));
+        auto baseColour = black
+            ? theme::ThemeColors::bg_canvas.brighter (0.06f)
+            : juce::Colour (0xffe4e8f0);
+        if (lit)
+            baseColour = baseColour.interpolatedWith (theme::accent(), 0.65f);
+
+        juce::ColourGradient keyGrad (
+            baseColour.brighter (black ? 0.04f : 0.03f), 0.0f, static_cast<float> (y),
+            baseColour.darker (black ? 0.08f : 0.08f), 0.0f, static_cast<float> (y + rowH - 1), false);
+        g.setGradientFill (keyGrad);
+        g.fillRect (0, y, keyBodyWidth, std::max (1, rowH - 1));
+
+        g.setColour (black ? theme::text().withAlpha (0.07f) : juce::Colours::white.withAlpha (0.35f));
+        g.drawHorizontalLine (y, 0.0f, static_cast<float> (keyBodyWidth));
+        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.80f));
+        g.drawHorizontalLine (y + rowH - 1, 0.0f, static_cast<float> (getWidth()));
+
+        if (! black)
+        {
+            g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.12f));
+            g.fillRect (keyBodyWidth - 4, y, 4, std::max (1, rowH - 1));
+        }
+
+        const float fontSize = std::min (11.0f, std::max (7.0f, static_cast<float> (rowH - 1)));
+        g.setColour (lit ? theme::text()
+                         : (black ? theme::textDim()
+                                  : (isOctaveC ? juce::Colour (0xff151820)
+                                               : juce::Colour (0xff262c38))));
+        g.setFont (isOctaveC ? Fonts::strong (fontSize) : Fonts::mono (fontSize));
         g.drawFittedText (pitchName (pitch),
-                          juce::Rectangle<int> (4, y, getWidth() - zoomStripWidth - 10, model.rowHeight),
+                          juce::Rectangle<int> (4, y, keyBodyWidth - 6, rowH),
                           juce::Justification::centredRight, 1);
     }
 
-    g.setColour (theme::accent().withAlpha (zoomHovered ? 0.28f : 0.10f));
-    g.fillRect (getWidth() - zoomStripWidth, clipBox.getY(), zoomStripWidth, clipBox.getHeight());
+    g.setColour (theme::panel().darker (0.18f));
+    g.fillRect (keyBodyWidth, clipBox.getY(), zoomStripWidth, clipBox.getHeight());
+    g.setColour (theme::accent().withAlpha (zoomHovered ? 0.34f : 0.10f));
+    g.fillRect (keyBodyWidth, clipBox.getY(), zoomStripWidth, clipBox.getHeight());
     g.setColour (theme::border());
-    g.drawVerticalLine (getWidth() - zoomStripWidth, static_cast<float> (clipBox.getY()),
+    g.drawVerticalLine (keyBodyWidth, static_cast<float> (clipBox.getY()),
                         static_cast<float> (clipBox.getBottom()));
 }
 
@@ -880,12 +956,26 @@ void RulerBar::paint (juce::Graphics& g)
                     juce::Justification::centred, true);
     }
 
+    if (model.hasClip() && playheadBeats >= 0.0 && playheadBeats <= model.clip().length())
+    {
+        const float px = static_cast<float> (playheadBeats * ppb);
+        g.setColour (theme::playhead());
+        juce::Path tri;
+        tri.addTriangle (px - 3.5f, 4.0f, px + 3.5f, 4.0f, px, 10.0f);
+        g.fillPath (tri);
+    }
 }
 
 void RulerBar::setLocators (std::vector<std::pair<int, double>> newLocators, int selectedId)
 {
     locators = std::move (newLocators);
     selectedLocatorId = selectedId;
+    repaint();
+}
+
+void RulerBar::setPlayhead (double beats)
+{
+    playheadBeats = beats;
     repaint();
 }
 
@@ -1058,37 +1148,56 @@ juce::Rectangle<float> PianoRollOverview::visibleRangeBounds() const
 void PianoRollOverview::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    theme::drawChromeSurface (g, bounds, 0.0f, theme::panel().darker (0.55f));
+    theme::drawChromeSurface (g, bounds, 3.0f, theme::background().darker (0.16f));
+    g.setColour (theme::ThemeColors::border_subtle);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 3.0f, 1.0f);
     if (model.hasClip() && bounds.getWidth() > 0.0f)
     {
         const double length = std::max (0.001, model.clip().length());
         const float beatsToPixels = static_cast<float> (bounds.getWidth() / length);
-        const float pitchHeight = bounds.getHeight() / 128.0f;
+        const float pitchHeight = std::max (2.0f, bounds.getHeight() / 128.0f);
+
+        for (double b = 4.0; b < length - 0.01; b += 4.0)
+        {
+            const float bx = static_cast<float> (b) * beatsToPixels;
+            g.setColour (theme::border().withAlpha (0.40f));
+            g.drawVerticalLine (juce::roundToInt (bx), 1.0f, bounds.getBottom() - 1.0f);
+        }
 
         for (const auto& note : model.clip().notes())
         {
             const float x = static_cast<float> (note.startBeats) * beatsToPixels;
-            const float width = std::max (1.0f, static_cast<float> (note.lengthBeats) * beatsToPixels);
-            const float y = bounds.getY() + (127.0f - static_cast<float> (note.pitch)) * pitchHeight;
-            const float height = std::max (1.0f, pitchHeight);
+            const float width = std::max (2.0f, static_cast<float> (note.lengthBeats) * beatsToPixels);
+            const float y = bounds.getY() + (127.0f - static_cast<float> (note.pitch)) * (bounds.getHeight() / 128.0f);
             auto colour = model.isSelected (note.id) ? selectedNoteColour() : theme::noteFill();
             if (note.muted && ! model.isSelected (note.id))
                 colour = theme::textDim();
             g.setColour (colour);
-            g.fillRect (x, y, width, height);
+            g.fillRoundedRectangle (x, std::clamp (y, 2.0f, bounds.getBottom() - 4.0f), width, pitchHeight, 1.0f);
         }
 
-        const auto visible = visibleRangeBounds().getSmallestIntegerContainer()
-                                                   .getIntersection (getLocalBounds());
+        const auto visible = visibleRangeBounds().reduced (0.5f);
         if (! visible.isEmpty())
         {
-            g.setColour (theme::accent().withAlpha (hovered ? 0.16f : 0.10f));
-            g.fillRect (visible);
-            g.setColour (hovered ? theme::accent() : theme::border());
-            g.drawRect (visible, 1);
+            g.setColour (theme::text().withAlpha (hovered ? 0.14f : 0.08f));
+            g.fillRoundedRectangle (visible, 2.5f);
+            g.setColour (theme::text().withAlpha (hovered ? 0.95f : 0.72f));
+            g.drawRoundedRectangle (visible, 2.5f, 1.5f);
+        }
+
+        if (playheadBeats >= 0.0 && playheadBeats <= length)
+        {
+            const float px = static_cast<float> (playheadBeats) * beatsToPixels;
+            g.setColour (theme::playhead().withAlpha (0.90f));
+            g.drawVerticalLine (juce::roundToInt (px), 1.0f, bounds.getBottom() - 1.0f);
         }
     }
+}
 
+void PianoRollOverview::setPlayhead (double beats)
+{
+    playheadBeats = beats;
+    repaint();
 }
 
 void PianoRollOverview::mouseDown (const juce::MouseEvent& e)
@@ -1191,25 +1300,35 @@ int VelocityLane::velocityAt (float y) const
 
 void VelocityLane::paint (juce::Graphics& g)
 {
-    theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel());
+    theme::drawChromeSurface (g, getLocalBounds().toFloat(), 0.0f, theme::panel().darker (0.14f));
+    g.setColour (theme::ThemeColors::border_subtle);
+    g.drawHorizontalLine (0, 0.0f, static_cast<float> (getWidth()));
+
     const auto clipBox = g.getClipBounds();
+    const float laneHeight = static_cast<float> (std::max (1, getHeight() - 14));
+    const float laneBottom = static_cast<float> (getHeight()) - 5.0f;
+
+    g.setColour (theme::gridLine().withAlpha (0.35f));
+    g.drawHorizontalLine (juce::roundToInt (laneBottom - laneHeight),
+                          static_cast<float> (clipBox.getX()), static_cast<float> (clipBox.getRight()));
+    g.drawHorizontalLine (juce::roundToInt (laneBottom - laneHeight * 0.5f),
+                          static_cast<float> (clipBox.getX()), static_cast<float> (clipBox.getRight()));
 
     for (const auto& n : model.clip().notes())
     {
         const int x = static_cast<int> (n.startBeats * model.pixelsPerBeat);
-        if (x < clipBox.getX() - 4 || x > clipBox.getRight() + 4) continue;
+        if (x < clipBox.getX() - 6 || x > clipBox.getRight() + 6) continue;
 
-        const float h = static_cast<float> (getHeight() - 6) * static_cast<float> (n.velocity) / 127.0f;
+        const float h = laneHeight * static_cast<float> (n.velocity) / 127.0f;
         juce::Colour c = model.isSelected (n.id) ? selectedNoteColour() : theme::noteFill();
         if (n.muted && ! model.isSelected (n.id)) c = theme::textDim();
-        g.setColour (c);
-        g.fillRect (static_cast<float> (x), static_cast<float> (getHeight()) - 3.0f - h, 3.0f, h);
-        g.fillEllipse (static_cast<float> (x) - 2.0f, static_cast<float> (getHeight()) - 3.0f - h - 2.0f, 7.0f, 7.0f);
+        g.setColour (c.withAlpha (0.88f));
+        g.fillRect (static_cast<float> (x), laneBottom - h, 2.5f, h);
+        g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.85f));
+        g.fillEllipse (static_cast<float> (x) - 2.75f, laneBottom - h - 3.75f, 8.0f, 8.0f);
+        g.setColour (c.brighter (0.22f));
+        g.fillEllipse (static_cast<float> (x) - 1.75f, laneBottom - h - 2.75f, 6.0f, 6.0f);
     }
-
-    g.setColour (theme::textDim());
-    g.setFont (theme::fontOptions (11.5f));
-    g.drawText ("Velocity", 4 + clipBox.getX() * 0, 2, 60, 12, juce::Justification::left);
 }
 
 void VelocityLane::mouseDown (const juce::MouseEvent& e)
@@ -1372,6 +1491,33 @@ PianoRollEditor::~PianoRollEditor()
 void PianoRollEditor::paint (juce::Graphics& g)
 {
     g.fillAll (theme::panel());
+
+    // Top-left gutter above piano keys.
+    const auto topGutter = juce::Rectangle<int> (0, 0, keyWidth, overviewHeight + rulerHeight);
+    g.setColour (theme::panel().darker (0.08f));
+    g.fillRect (topGutter);
+    g.setColour (theme::ThemeColors::border_subtle);
+    g.drawHorizontalLine (topGutter.getBottom() - 1, 0.0f, static_cast<float> (keyWidth));
+    g.drawVerticalLine (keyWidth - 1, 0.0f, static_cast<float> (topGutter.getBottom()));
+
+    // Velocity gutter on the bottom-left with VELOCITY caption and 127/64/0 markers.
+    const int velTop = getHeight() - velocityHeight;
+    const auto velGutter = juce::Rectangle<int> (0, velTop, keyWidth, velocityHeight);
+    g.setColour (theme::panel().darker (0.14f));
+    g.fillRect (velGutter);
+    g.setColour (theme::ThemeColors::border_subtle);
+    g.drawHorizontalLine (velTop, 0.0f, static_cast<float> (keyWidth));
+    g.drawVerticalLine (keyWidth - 1, static_cast<float> (velTop), static_cast<float> (getHeight()));
+
+    g.setColour (theme::textDim());
+    g.setFont (Fonts::label (9.0f));
+    g.drawText ("VELOCITY", 4, velTop + 2, keyWidth - 8, 12, juce::Justification::centredLeft);
+    g.setFont (Fonts::mono (9.5f));
+    const int laneHeight = std::max (1, velocityHeight - 14);
+    const int laneBottom = getHeight() - 5;
+    g.drawText ("127", 2, laneBottom - laneHeight - 5, keyWidth - 7, 11, juce::Justification::centredRight);
+    g.drawText ("64", 2, laneBottom - laneHeight / 2 - 5, keyWidth - 7, 11, juce::Justification::centredRight);
+    g.drawText ("0", 2, laneBottom - 8, keyWidth - 7, 11, juce::Justification::centredRight);
 }
 
 void PianoRollEditor::zoomHorizontal (double factor)
@@ -1508,7 +1654,8 @@ void PianoRollEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 void PianoRollEditor::setPlayhead (double beats)
 {
     grid.setPlayhead (beats);
-    overview.repaint();
+    ruler.setPlayhead (beats);
+    overview.setPlayhead (beats);
 }
 
 void PianoRollEditor::setLocators (std::vector<std::pair<int, double>> locators, int selectedId)

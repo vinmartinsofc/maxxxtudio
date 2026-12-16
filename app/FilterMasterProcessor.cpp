@@ -326,6 +326,8 @@ void FilterMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         activeFilters += enabled[static_cast<std::size_t> (index)] ? 1 : 0;
     }
 
+    float blockPeakLeft = 0.0f;
+    float blockPeakRight = 0.0f;
     for (int sampleIndex = 0; sampleIndex < buffer.getNumSamples(); ++sampleIndex)
     {
         const float inputLeft = buffer.getSample (0, sampleIndex);
@@ -387,6 +389,8 @@ void FilterMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         buffer.setSample (0, sampleIndex, outputLeft);
         if (channelCount > 1)
             buffer.setSample (1, sampleIndex, outputRight);
+        blockPeakLeft = std::max (blockPeakLeft, std::abs (outputLeft));
+        blockPeakRight = std::max (blockPeakRight, std::abs (outputRight));
         for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
             buffer.setSample (channel, sampleIndex, 0.0f);
 
@@ -396,6 +400,10 @@ void FilterMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         spectrumWritePosition.store ((position + 1) % spectrumBufferSize,
                                      std::memory_order_release);
     }
+    outputPeaks[0].store (std::max (blockPeakLeft,
+        outputPeaks[0].load (std::memory_order_relaxed) * 0.88f), std::memory_order_relaxed);
+    outputPeaks[1].store (std::max (blockPeakRight,
+        outputPeaks[1].load (std::memory_order_relaxed) * 0.88f), std::memory_order_relaxed);
 }
 
 bool FilterMasterProcessor::copySpectrumSnapshot (float* destination, int capacity) const noexcept
