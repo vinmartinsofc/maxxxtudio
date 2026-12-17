@@ -42,6 +42,7 @@ public:
     std::function<bool (const juce::File&, juce::Point<int> screenPosition, bool active)> onAudioDropHover;
 
     void setDevices (int trackId, const juce::String& trackName, const std::vector<DeviceInfo>& devices);
+    bool handleExternalParameterTouch (int trackId, int deviceId, const juce::String& parameterId);
     bool keyPressed (const juce::KeyPress&) override;
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;
     bool isInterestedInDragSource (const SourceDetails&) override;
@@ -93,6 +94,16 @@ private:
     int horizontalScrollOffset = 0;
     std::map<std::string, LoadingIndicator> loadingIndicators;
     std::set<int> selectedDeviceIds, collapsedGroupIds;
+    struct DeviceBoxUiState
+    {
+        enum class VstTab { Pinned, Banks };
+        VstTab vstTab = VstTab::Pinned;
+        int bankIndex = 0;
+        bool configuring = false;
+        bool nativeExpanded = false;
+        bool tabInitialized = false;
+    };
+    std::map<int, DeviceBoxUiState> deviceUiStates;
     int anchorDeviceId = -1;
     bool pluginDragOver = false, popupMenuRequested = false;
     int pluginDropIndex = -1;

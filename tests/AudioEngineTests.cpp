@@ -4130,3 +4130,125 @@ TEST_CASE ("DeviceOn automation enables and bypasses plugins at exact arrangemen
     // Second half (beat >= 1.0): DeviceOn == 1.0 => Utility active with gain=0 => silenced
     CHECK (rendered.getMagnitude (32000, 2048) < 0.01f);
 }
+
+TEST_CASE ("Plugin automation override pauses and resumes cleanly across parameter moves",
+           "[automation]")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    const int utilId = engine.addNativeEffect (1, AudioEngine::utilityPluginIdentifier);
+    REQUIRE (utilId > 0);
+    auto bridge = engine.deviceParameterBridge (1, utilId);
+    REQUIRE (bridge.hasParameter ("gain"));
+
+    const auto devices = engine.devices (1);
+    REQUIRE (devices.size() == 1);
+    const auto gainParam = std::find_if (devices[0].automatableParameters.begin(),
+                                         devices[0].automatableParameters.end(),
+        [] (const auto& candidate) { return candidate.id == "gain"; });
+    REQUIRE (gainParam != devices[0].automatableParameters.end());
+
+    roll::AutomationEnvelope env;
+    env.target.type = roll::AutomationParameterType::PluginParameter;
+    env.target.pluginIdentifier = AudioEngine::utilityPluginIdentifier;
+    env.target.parameterId = gainParam->id.toStdString();
+    env.target.parameterName = gainParam->name.toStdString();
+    env.target.parameterIndex = gainParam->index;
+    env.target.deviceIndex = 0;
+    env.target.currentValue = 0.0;
+    env.points = { { 0.0, 0.0 }, { 2.0, 0.0 } };
+    engine.setTrackAutomation (1, { env });
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int s = 0; s < 44100; ++s)
+            source->samples->setSample (ch, s, 0.25f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = std::move (source);
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    const auto measureOutputMagnitude = [&] (const juce::File& file)
+    {
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (file));
+        REQUIRE (reader != nullptr);
+        juce::AudioBuffer<float> buffer (2, 16384);
+        REQUIRE (reader->read (&buffer, 0, buffer.getNumSamples(), 0, true, true));
+        return buffer.getMagnitude (4096, 4096);
+    };
+
+    // 1. Active manual override pauses automation so user's parameter move is heard
+    bridge.setNormalized ("gain", 0.75f);
+    engine.setPluginAutomationOverride (1, utilId, gainParam->index, true);
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error));
+        TemporaryWavFile output;
+        const auto result = engine.renderMasterToWav (output.file, 0.5, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (measureOutputMagnitude (output.file) > 0.10f);
+    }
+
+    // 2. Clearing override resumes automation immediately (mutes via envelope gain=0.0)
+    engine.setPluginAutomationOverride (1, utilId, gainParam->index, false);
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error));
+        TemporaryWavFile output;
+        const auto result = engine.renderMasterToWav (output.file, 0.5, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (measureOutputMagnitude (output.file) < 0.01f);
+    }
+}
+
+TEST_CASE ("DeviceParameterBridge exposes secondary native and canonical parameters",
+           "[automation]")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    const int compId = engine.addNativeEffect (1, AudioEngine::compMasterPluginIdentifier);
+    const int revId = engine.addNativeEffect (1, AudioEngine::reverbMasterPluginIdentifier);
+    const int filtId = engine.addNativeEffect (1, AudioEngine::filterMasterPluginIdentifier);
+    const int utilId = engine.addNativeEffect (1, AudioEngine::utilityPluginIdentifier);
+    REQUIRE (compId > 0);
+    REQUIRE (revId > 0);
+    REQUIRE (filtId > 0);
+    REQUIRE (utilId > 0);
+
+    const auto devices = engine.devices (1);
+    REQUIRE (devices.size() == 4);
+    for (const auto& device : devices)
+        for (const auto& param : device.automatableParameters)
+            CHECK (param.id.isNotEmpty());
+
+    auto compBridge = engine.deviceParameterBridge (1, compId);
+    CHECK (compBridge.hasParameter ("knee"));
+    CHECK (compBridge.hasParameter ("mix"));
+    CHECK (compBridge.hasParameter ("makeup"));
+
+    auto revBridge = engine.deviceParameterBridge (1, revId);
+    CHECK (revBridge.hasParameter ("predelay_ms"));
+    CHECK (revBridge.hasParameter ("damping"));
+    CHECK (revBridge.hasParameter ("width"));
+
+    auto filtBridge = engine.deviceParameterBridge (1, filtId);
+    CHECK (filtBridge.hasParameter ("filter_2_cutoff"));
+    CHECK (filtBridge.hasParameter ("filter_1_drive"));
+    CHECK (filtBridge.hasParameter ("lfo_rate_hz"));
+
+    auto utilBridge = engine.deviceParameterBridge (1, utilId);
+    CHECK (utilBridge.hasParameter ("pan_amount"));
+    CHECK (utilBridge.hasParameter ("mono"));
+    CHECK (utilBridge.hasParameter ("bass_mono"));
+}

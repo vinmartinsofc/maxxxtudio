@@ -21,6 +21,428 @@ bool isNativeIdentifier (const juce::String& id)
     return id.startsWith ("MaXXXtudio.");
 }
 
+struct SecondaryKnobSpec
+{
+    const char* id;
+    const char* label;
+    bool bipolar = false;
+};
+
+struct SecondaryToggleSpec
+{
+    const char* id;
+    const char* label;
+};
+
+const std::vector<SecondaryKnobSpec>& nativeSecondaryKnobs (const juce::String& id)
+{
+    static const std::vector<SecondaryKnobSpec> compSpecs {
+        { "knee", "Knee", false },
+        { "mix", "Mix", false },
+        { "makeup", "Makeup", false }
+    };
+    static const std::vector<SecondaryKnobSpec> filterSpecs {
+        { "filter_2_cutoff", "Cut 2", false },
+        { "filter_2_q", "Res 2", false },
+        { "filter_1_drive", "Drive", false },
+        { "lfo_rate_hz", "LFO Hz", false },
+        { "output_gain_db", "Out", true }
+    };
+    static const std::vector<SecondaryKnobSpec> reverbSpecs {
+        { "predelay_ms", "PreDly", false },
+        { "damping", "Damp", false },
+        { "width", "Width", false }
+    };
+    static const std::vector<SecondaryKnobSpec> delaySpecs {
+        { "delay_right_ms", "Time R", false },
+        { "hp_hz", "HPF", false },
+        { "lp_hz", "LPF", false },
+        { "mod_depth", "Mod", false },
+        { "output_db", "Out", true }
+    };
+    static const std::vector<SecondaryKnobSpec> echoSpecs {
+        { "saturation", "Sat", false },
+        { "low_cut_hz", "LCut", false },
+        { "high_cut_hz", "HCut", false },
+        { "width", "Width", false },
+        { "wobble_depth_ms", "Wobble", false },
+        { "diffusion_amount", "Diff", false }
+    };
+    static const std::vector<SecondaryKnobSpec> chorusSpecs {
+        { "delay", "Delay", false },
+        { "width", "Width", false },
+        { "feedback", "Fback", false }
+    };
+    static const std::vector<SecondaryKnobSpec> chainSpecs {
+        { "swing", "Swing", false },
+        { "phase", "Phase", true },
+        { "threshold", "Thresh", false },
+        { "free_rate", "Rate", false }
+    };
+    static const std::vector<SecondaryKnobSpec> utilitySpecs {
+        { "pan_amount", "PanAmt", false },
+        { "pan_rate", "Rate", false },
+        { "pan_phase", "Phase", false }
+    };
+    static const std::vector<SecondaryKnobSpec> emptySpecs;
+
+    if (id == AudioEngine::compMasterPluginIdentifier)    return compSpecs;
+    if (id == AudioEngine::filterMasterPluginIdentifier)  return filterSpecs;
+    if (id == AudioEngine::reverbMasterPluginIdentifier)  return reverbSpecs;
+    if (id == AudioEngine::delayMasterPluginIdentifier)   return delaySpecs;
+    if (id == AudioEngine::echoMasterPluginIdentifier)    return echoSpecs;
+    if (id == AudioEngine::chorusMasterPluginIdentifier)  return chorusSpecs;
+    if (id == AudioEngine::chainMasterPluginIdentifier)   return chainSpecs;
+    if (id == AudioEngine::utilityPluginIdentifier)       return utilitySpecs;
+    return emptySpecs;
+}
+
+const std::vector<SecondaryToggleSpec>& nativeSecondaryToggles (const juce::String& id)
+{
+    static const std::vector<SecondaryToggleSpec> utilityToggles {
+        { "mono", "Mono" },
+        { "bass_mono", "Bass M" },
+        { "invert_phase", "Phase" }
+    };
+    static const std::vector<SecondaryToggleSpec> emptyToggles;
+    if (id == AudioEngine::utilityPluginIdentifier)
+        return utilityToggles;
+    return emptyToggles;
+}
+
+class DevicePinStore final
+{
+public:
+    static constexpr int maxPinnedCount = 8;
+
+    static std::vector<juce::String> loadPinnedIds (const juce::String& pluginIdentifier)
+    {
+        if (pluginIdentifier.isEmpty())
+            return {};
+        auto& map = ensureLoaded();
+        const auto it = map.find (pluginIdentifier);
+        return it != map.end() ? it->second : std::vector<juce::String> {};
+    }
+
+    static void savePinnedIds (const juce::String& pluginIdentifier, const std::vector<juce::String>& ids)
+    {
+        if (pluginIdentifier.isEmpty())
+            return;
+        auto& map = ensureLoaded();
+        if (ids.empty())
+            map.erase (pluginIdentifier);
+        else
+            map[pluginIdentifier] = ids;
+
+        auto root = std::make_unique<juce::DynamicObject>();
+        for (const auto& [key, list] : map)
+        {
+            juce::Array<juce::var> array;
+            for (const auto& item : list)
+                array.add (item);
+            root->setProperty (key, array);
+        }
+        const auto file = storeFile();
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (juce::JSON::toString (juce::var (root.release()), true));
+    }
+
+private:
+    static juce::File storeFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+            .getChildFile ("MaXXXtudio")
+            .getChildFile ("device_pinned_parameters.json");
+    }
+
+    static std::map<juce::String, std::vector<juce::String>>& ensureLoaded()
+    {
+        static bool initialized = false;
+        static std::map<juce::String, std::vector<juce::String>> entries;
+        if (initialized)
+            return entries;
+        initialized = true;
+        const auto file = storeFile();
+        if (! file.existsAsFile())
+            return entries;
+        const auto parsed = juce::JSON::parse (file);
+        if (const auto* obj = parsed.getDynamicObject())
+        {
+            for (const auto& prop : obj->getProperties())
+            {
+                if (! prop.value.isArray())
+                    continue;
+                std::vector<juce::String> ids;
+                for (const auto& elem : *prop.value.getArray())
+                    if (elem.toString().isNotEmpty()
+                        && std::find (ids.begin(), ids.end(), elem.toString()) == ids.end()
+                        && static_cast<int> (ids.size()) < maxPinnedCount)
+                        ids.push_back (elem.toString());
+                if (! ids.empty())
+                    entries[prop.name.toString()] = std::move (ids);
+            }
+        }
+        return entries;
+    }
+};
+
+class MiniTextBadgeButton final : public juce::TextButton
+{
+public:
+    enum class Style { Header, Segment, Pager, ActionWarm };
+
+    MiniTextBadgeButton (juce::String text, Style styleToUse, juce::String tooltip = {})
+        : juce::TextButton (text), style (styleToUse)
+    {
+        if (tooltip.isNotEmpty())
+            setTooltip (tooltip);
+        setMouseClickGrabsKeyboardFocus (false);
+        setWantsKeyboardFocus (false);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (0.5f);
+        const bool toggled = getToggleState();
+
+        juce::Colour bg = theme::control();
+        juce::Colour border = theme::ThemeColors::border_subtle;
+        juce::Colour fg = theme::textDim();
+
+        if (style == Style::Segment)
+        {
+            bg = toggled ? theme::panelLight().brighter (0.14f) : juce::Colours::transparentBlack;
+            border = toggled ? theme::ThemeColors::border_subtle : juce::Colours::transparentBlack;
+            fg = toggled ? theme::text() : (over ? theme::text() : theme::textDim());
+        }
+        else if (style == Style::ActionWarm)
+        {
+            bg = toggled ? theme::warning().withAlpha (0.24f) : (over ? theme::hover() : theme::control());
+            border = toggled ? theme::warning().withAlpha (0.85f) : theme::ThemeColors::border_subtle;
+            fg = toggled ? theme::warning().brighter (0.35f) : (over ? theme::text() : theme::textDim());
+        }
+        else if (style == Style::Header)
+        {
+            bg = toggled ? theme::accent().withAlpha (0.22f)
+               : down ? theme::pressed()
+               : over ? theme::hover() : theme::control().withAlpha (0.72f);
+            border = toggled ? theme::accent().withAlpha (0.8f) : theme::ThemeColors::border_subtle;
+            fg = toggled ? theme::accent().brighter (0.35f) : (over ? theme::text() : theme::textDim());
+        }
+        else // Pager
+        {
+            bg = down ? theme::pressed() : (over ? theme::hover() : theme::control());
+            fg = over ? theme::text() : theme::textDim();
+        }
+
+        if (! bg.isTransparent())
+        {
+            g.setColour (bg);
+            g.fillRoundedRectangle (b, 4.0f);
+        }
+        if (! border.isTransparent())
+        {
+            g.setColour (border);
+            g.drawRoundedRectangle (b, 4.0f, 1.0f);
+        }
+        g.setColour (fg);
+        g.setFont (theme::fontOptions (style == Style::Pager ? 10.0f : 10.5f,
+                                        toggled ? juce::Font::bold : juce::Font::plain));
+        g.drawText (getButtonText(), b.toNearestInt(), juce::Justification::centred, false);
+    }
+
+private:
+    Style style;
+};
+
+class MiniUnpinBadgeButton final : public juce::TextButton
+{
+public:
+    MiniUnpinBadgeButton()
+        : juce::TextButton ("x")
+    {
+        setTooltip ("Remover parâmetro da miniatura");
+        setMouseClickGrabsKeyboardFocus (false);
+        setWantsKeyboardFocus (false);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (down ? juce::Colour (0xff7f1d1d) : over ? juce::Colour (0xff991b1b) : juce::Colour (0xff451a1a));
+        g.fillEllipse (b);
+        g.setColour (juce::Colour (0xfff87171));
+        g.drawEllipse (b, 1.0f);
+        g.setColour (juce::Colour (0xfffecaca));
+        g.setFont (theme::fontOptions (9.5f, juce::Font::bold));
+        g.drawText ("x", b.toNearestInt(), juce::Justification::centred, false);
+    }
+};
+
+class EmptyPinSlotButton final : public juce::TextButton
+{
+public:
+    EmptyPinSlotButton()
+        : juce::TextButton ("+")
+    {
+        setTooltip ("Clique para escolher e fixar um parâmetro neste slot");
+        setMouseClickGrabsKeyboardFocus (false);
+        setWantsKeyboardFocus (false);
+    }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (3.0f);
+        const auto strokeColour = (over || down) ? theme::accent() : theme::ThemeColors::border_subtle;
+        g.setColour (over ? theme::accent().withAlpha (0.08f) : theme::background().withAlpha (0.28f));
+        g.fillRoundedRectangle (b, 5.0f);
+        g.setColour (strokeColour);
+        juce::Path borderPath;
+        borderPath.addRoundedRectangle (b, 5.0f);
+        const float dashes[] { 4.0f, 3.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (borderPath, borderPath, dashes, 2);
+        g.fillPath (borderPath);
+        g.setColour ((over || down) ? theme::accent() : theme::textDim().withAlpha (0.65f));
+        g.setFont (theme::fontOptions (14.0f, juce::Font::bold));
+        g.drawText ("+", b.toNearestInt(), juce::Justification::centred, false);
+    }
+};
+
+class ParameterPickerPopup final : public juce::Component,
+                                   private juce::ListBoxModel,
+                                   private juce::TextEditor::Listener
+{
+public:
+    ParameterPickerPopup (std::vector<DeviceInfo::Parameter> parameters,
+                          std::vector<juce::String> pinnedParameterIds,
+                          DeviceParameterBridge paramBridge,
+                          bool pinFull,
+                          std::function<void (const juce::String& parameterId, bool alreadyPinned)> onPicked)
+        : allParameters (std::move (parameters)),
+          pinnedIds (std::move (pinnedParameterIds)),
+          bridge (std::move (paramBridge)),
+          pinsFull (pinFull),
+          pickedCallback (std::move (onPicked))
+    {
+        setSize (276, 286);
+        addAndMakeVisible (searchBox);
+        searchBox.setTextToShowWhenEmpty ("Buscar parametro...", theme::textDim());
+        searchBox.setColour (juce::TextEditor::backgroundColourId, theme::background());
+        searchBox.setColour (juce::TextEditor::textColourId, theme::text());
+        searchBox.setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::border_subtle);
+        searchBox.setColour (juce::TextEditor::focusedOutlineColourId, theme::accent());
+        searchBox.addListener (this);
+
+        addAndMakeVisible (hintLabel);
+        hintLabel.setFont (theme::fontOptions (10.0f));
+        hintLabel.setColour (juce::Label::textColourId, theme::textDim());
+        hintLabel.setText (pinsFull
+            ? "Clique para ir ao banco ou desafixar (★) antes de fixar novo."
+            : "Clique em um parametro para fixar/abrir na miniatura.",
+            juce::dontSendNotification);
+
+        addAndMakeVisible (listBox);
+        listBox.setModel (this);
+        listBox.setRowHeight (24);
+        listBox.setColour (juce::ListBox::backgroundColourId, theme::background().darker (0.12f));
+        listBox.setColour (juce::ListBox::outlineColourId, theme::ThemeColors::border_subtle);
+        listBox.setOutlineThickness (1);
+        rebuildFilter();
+    }
+
+    ~ParameterPickerPopup() override { searchBox.removeListener (this); }
+
+    void parentHierarchyChanged() override
+    {
+        if (isShowing())
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::TextEditor> (&searchBox)]
+            {
+                if (safe != nullptr && safe->isShowing())
+                    safe->grabKeyboardFocus();
+            });
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (theme::panel());
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds().reduced (8);
+        searchBox.setBounds (b.removeFromTop (24));
+        b.removeFromTop (4);
+        hintLabel.setBounds (b.removeFromTop (15));
+        b.removeFromTop (4);
+        listBox.setBounds (b);
+    }
+
+private:
+    void textEditorTextChanged (juce::TextEditor&) override { rebuildFilter(); }
+
+    void rebuildFilter()
+    {
+        const auto query = searchBox.getText().trim().toLowerCase();
+        filtered.clear();
+        for (const auto& p : allParameters)
+            if (query.isEmpty() || p.name.toLowerCase().contains (query) || p.id.toLowerCase().contains (query))
+                filtered.push_back (p);
+        listBox.updateContent();
+        listBox.repaint();
+    }
+
+    int getNumRows() override { return static_cast<int> (filtered.size()); }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (row < 0 || row >= static_cast<int> (filtered.size()))
+            return;
+        const auto& param = filtered[static_cast<std::size_t> (row)];
+        const bool isPinned = std::find (pinnedIds.begin(), pinnedIds.end(), param.id) != pinnedIds.end();
+        if (selected)
+        {
+            g.setColour (theme::accent().withAlpha (0.20f));
+            g.fillRect (0, 0, width, height);
+        }
+        else if (row % 2 == 1)
+        {
+            g.setColour (theme::panelLight().withAlpha (0.24f));
+            g.fillRect (0, 0, width, height);
+        }
+
+        const auto valueText = bridge.getValueText ? bridge.getValueText (param.id) : juce::String();
+        g.setColour (isPinned ? theme::warning().brighter (0.2f) : theme::text());
+        g.setFont (theme::fontOptions (11.0f, isPinned ? juce::Font::bold : juce::Font::plain));
+        g.drawText ((isPinned ? "* " : "") + param.name, 8, 0, width - 82, height,
+                    juce::Justification::centredLeft, true);
+
+        g.setColour (theme::textDim());
+        g.setFont (theme::fontOptions (10.0f));
+        g.drawText (valueText, width - 78, 0, 70, height, juce::Justification::centredRight, true);
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override
+    {
+        if (row < 0 || row >= static_cast<int> (filtered.size()))
+            return;
+        const auto& param = filtered[static_cast<std::size_t> (row)];
+        const bool isPinned = std::find (pinnedIds.begin(), pinnedIds.end(), param.id) != pinnedIds.end();
+        if (pickedCallback)
+            pickedCallback (param.id, isPinned);
+        if (auto* callout = findParentComponentOfClass<juce::CallOutBox>())
+            callout->dismiss();
+    }
+
+    std::vector<DeviceInfo::Parameter> allParameters, filtered;
+    std::vector<juce::String> pinnedIds;
+    DeviceParameterBridge bridge;
+    bool pinsFull = false;
+    std::function<void (const juce::String&, bool)> pickedCallback;
+    juce::TextEditor searchBox;
+    juce::Label hintLabel;
+    juce::ListBox listBox;
+};
+
 juce::Colour precisionCurveAccent()
 {
     return juce::Colour (0xff38bdf8);
@@ -1231,6 +1653,8 @@ public:
 
         if (nativePlugin)
             buildInlineControls();
+        else
+            buildVstControls();
     }
 
     void mouseDown (const juce::MouseEvent& event) override
@@ -1396,6 +1820,10 @@ public:
         {
             paintNativeHeaderAndBody (g, r, bypassed);
         }
+        else if (! nativePlugin && ! rackCollapsed && ! info.automatableParameters.empty())
+        {
+            paintVstHeaderAndSubbar (g, r, bypassed);
+        }
         else
         {
             const auto led = juce::Rectangle<float> (r.getX() + 9.0f, r.getY() + 10.0f, 6.0f, 6.0f);
@@ -1480,43 +1908,144 @@ public:
             moveRightButton.setBounds (rightX - 16, r.getY() + 7, 16, 18);
             rightX -= 17;
             moveLeftButton.setBounds (rightX - 16, r.getY() + 7, 16, 18);
+            if (expandButton != nullptr)
+            {
+                rightX -= 46;
+                expandButton->setBounds (rightX, r.getY() + 7, 43, 18);
+            }
 
             layoutInlineControls (r);
             return;
         }
 
-        foldButton.setBounds (getWidth() - 30, 6, 24, 24);
-        auto a = getLocalBounds().reduced (10).removeFromBottom (34);
-        removeButton.setBounds (a.removeFromRight (22));
-        a.removeFromRight (3);
-        moveRightButton.setBounds (a.removeFromRight (24));
-        a.removeFromRight (3);
-        moveLeftButton.setBounds (a.removeFromRight (24));
-        a.removeFromRight (3);
-        bypassButton.setBounds (a.removeFromRight (34));
-        a.removeFromRight (3);
-        openButton.setBounds (a.removeFromRight (34));
+        if (rackCollapsed || info.automatableParameters.empty())
+        {
+            if (searchButton != nullptr) searchButton->setBounds ({});
+            if (configureButton != nullptr) configureButton->setBounds ({});
+            if (pinnedTabButton != nullptr) pinnedTabButton->setBounds ({});
+            if (banksTabButton != nullptr) banksTabButton->setBounds ({});
+            if (prevBankButton != nullptr) prevBankButton->setBounds ({});
+            if (nextBankButton != nullptr) nextBankButton->setBounds ({});
+            foldButton.setBounds (getWidth() - 30, 6, 24, 24);
+            auto a = getLocalBounds().reduced (10).removeFromBottom (34);
+            removeButton.setBounds (a.removeFromRight (22));
+            a.removeFromRight (3);
+            moveRightButton.setBounds (a.removeFromRight (24));
+            a.removeFromRight (3);
+            moveLeftButton.setBounds (a.removeFromRight (24));
+            a.removeFromRight (3);
+            bypassButton.setBounds (a.removeFromRight (34));
+            a.removeFromRight (3);
+            openButton.setBounds (a.removeFromRight (34));
+            return;
+        }
+
+        const auto r = getLocalBounds().reduced (2);
+        bypassButton.setBounds (r.getX() + 10, r.getY() + 9, 28, 16);
+        int rightX = r.getRight() - 22;
+        if (rackHeader)
+        {
+            foldButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
+            rightX -= 20;
+        }
+        else
+        {
+            foldButton.setBounds ({});
+        }
+        removeButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
+        rightX -= 20;
+        openButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
+        rightX -= 20;
+        moveRightButton.setBounds (rightX - 16, r.getY() + 8, 16, 18);
+        rightX -= 17;
+        moveLeftButton.setBounds (rightX - 16, r.getY() + 8, 16, 18);
+        if (configureButton != nullptr)
+        {
+            rightX -= 46;
+            configureButton->setBounds (rightX, r.getY() + 8, 43, 18);
+        }
+        if (searchButton != nullptr)
+        {
+            rightX -= 26;
+            searchButton->setBounds (rightX, r.getY() + 8, 24, 18);
+        }
+
+        layoutVstControls (r);
     }
 
     int preferredWidth() const noexcept
     {
-        if (! nativePlugin || rackCollapsed)
+        if (rackCollapsed)
             return 190;
+        if (! nativePlugin)
+        {
+            const auto paramCount = info.automatableParameters.size();
+            if (paramCount == 0)
+                return 190;
+            if (paramCount <= 3)
+                return 236;
+            return 296;
+        }
+        int baseWidth = 268;
         const auto& id = info.pluginIdentifier;
         if (id == AudioEngine::meterMasterPluginIdentifier)
-            return 236;
-        if (id == AudioEngine::harmonicMasterPluginIdentifier)
-            return 292;
-        if (id == AudioEngine::compMasterPluginIdentifier)
-            return 316;
-        if (id == AudioEngine::drumRackPluginIdentifier)
-            return 328;
-        if (id == AudioEngine::eqMasterPluginIdentifier)
-            return 344;
-        return 268;
+            baseWidth = 236;
+        else if (id == AudioEngine::harmonicMasterPluginIdentifier)
+            baseWidth = 292;
+        else if (id == AudioEngine::compMasterPluginIdentifier)
+            baseWidth = 316;
+        else if (id == AudioEngine::drumRackPluginIdentifier)
+            baseWidth = 328;
+        else if (id == AudioEngine::eqMasterPluginIdentifier)
+            baseWidth = 344;
+        return baseWidth + extraSectionWidth();
     }
 
     bool isNativeDevice() const noexcept { return nativePlugin; }
+    bool hasInlineParameters() const noexcept
+    {
+        return ! inlineKnobs.empty() || ! inlineToggles.empty()
+            || ! extraKnobs.empty() || ! extraToggles.empty();
+    }
+    bool isConfiguring() const noexcept
+    {
+        const auto it = owner.deviceUiStates.find (info.id);
+        return it != owner.deviceUiStates.end() && it->second.configuring;
+    }
+    bool isParameterPinned (const juce::String& paramId) const
+    {
+        return std::find (pinnedIds.begin(), pinnedIds.end(), paramId) != pinnedIds.end();
+    }
+    bool pinParameter (const juce::String& paramId)
+    {
+        if (paramId.isEmpty() || info.automatableParameters.size() <= 8)
+            return false;
+        const bool exists = std::any_of (info.automatableParameters.begin(), info.automatableParameters.end(),
+            [&paramId] (const auto& candidate) { return candidate.id == paramId; });
+        if (! exists || isParameterPinned (paramId)
+            || static_cast<int> (pinnedIds.size()) >= DevicePinStore::maxPinnedCount)
+            return false;
+        pinnedIds.push_back (paramId);
+        DevicePinStore::savePinnedIds (info.pluginIdentifier, pinnedIds);
+        auto& uiState = owner.deviceUiStates[info.id];
+        uiState.vstTab = DeviceView::DeviceBoxUiState::VstTab::Pinned;
+        uiState.tabInitialized = true;
+        rebuildVstSlots();
+        resized();
+        repaint();
+        return true;
+    }
+    void refreshParameterDisplays()
+    {
+        for (auto& knob : inlineKnobs)
+            knob->repaint();
+        for (auto& toggle : inlineToggles)
+            toggle->repaint();
+        for (auto& knob : extraKnobs)
+            knob->repaint();
+        for (auto& toggle : extraToggles)
+            toggle->repaint();
+    }
 
     void updateTelemetry (const DeviceTelemetry& nextTelemetry)
     {
@@ -1545,6 +2074,10 @@ public:
         for (auto& knob : inlineKnobs)
             knob->repaint();
         for (auto& toggle : inlineToggles)
+            toggle->repaint();
+        for (auto& knob : extraKnobs)
+            knob->repaint();
+        for (auto& toggle : extraToggles)
             toggle->repaint();
         if (eqDisplay != nullptr)
             eqDisplay->repaint();
@@ -1586,8 +2119,35 @@ public:
             knob->setVisible (! rackCollapsed);
         for (auto& toggle : inlineToggles)
             toggle->setVisible (! rackCollapsed);
+        const bool showExtra = ! rackCollapsed && isNativeExpanded();
+        for (auto& knob : extraKnobs)
+            knob->setVisible (showExtra);
+        for (auto& toggle : extraToggles)
+            toggle->setVisible (showExtra);
+        if (expandButton != nullptr)
+            expandButton->setVisible (! rackCollapsed);
+        if (searchButton != nullptr)
+            searchButton->setVisible (! rackCollapsed);
+        if (configureButton != nullptr)
+            configureButton->setVisible (! rackCollapsed);
+        if (pinnedTabButton != nullptr)
+            pinnedTabButton->setVisible (! rackCollapsed);
+        if (banksTabButton != nullptr)
+            banksTabButton->setVisible (! rackCollapsed);
+        if (prevBankButton != nullptr)
+            prevBankButton->setVisible (! rackCollapsed);
+        if (nextBankButton != nullptr)
+            nextBankButton->setVisible (! rackCollapsed);
+        for (auto& b : unpinButtons)
+            b->setVisible (! rackCollapsed);
+        for (auto& b : emptyPinSlots)
+            b->setVisible (! rackCollapsed);
         if (scopePeakReadout != nullptr)
             scopePeakReadout->setVisible (! rackCollapsed);
+        for (auto& knob : extraKnobs)
+            knob->repaint();
+        for (auto& toggle : extraToggles)
+            toggle->repaint();
         if (eqDisplay != nullptr)
             eqDisplay->setVisible (! rackCollapsed);
         if (eqBar != nullptr)
@@ -1608,6 +2168,10 @@ private:
             inlineKnobs[1]->setParameter (p + "gain", "Gain", true);
             inlineKnobs[2]->setParameter (p + "quality", "Q", false);
         }
+        for (auto& knob : extraKnobs)
+            knob->repaint();
+        for (auto& toggle : extraToggles)
+            toggle->repaint();
         if (eqDisplay != nullptr)
             eqDisplay->repaint();
         if (eqBar != nullptr)
@@ -1753,12 +2317,467 @@ private:
             scopePeakReadout->setInterceptsMouseClicks (false, false);
             addAndMakeVisible (*scopePeakReadout);
         }
+
+        const auto& extraKnobSpecs = nativeSecondaryKnobs (id);
+        const auto& extraToggleSpecs = nativeSecondaryToggles (id);
+        for (const auto& spec : extraKnobSpecs)
+        {
+            auto knob = std::make_unique<InlineKnob> (
+                bridge, spec.id, spec.label, spec.bipolar, onEdited, onChildSelect, onChildContextMenu);
+            addChildComponent (*knob);
+            extraKnobs.push_back (std::move (knob));
+        }
+        for (const auto& spec : extraToggleSpecs)
+        {
+            auto pill = std::make_unique<InlineTogglePill> (
+                bridge, spec.id, spec.label, onEdited, onChildSelect, onChildContextMenu);
+            addChildComponent (*pill);
+            extraToggles.push_back (std::move (pill));
+        }
+        if (! extraKnobs.empty() || ! extraToggles.empty())
+        {
+            const bool expanded = isNativeExpanded();
+            expandButton = std::make_unique<MiniTextBadgeButton> (
+                expanded ? "< Less" : "> More", MiniTextBadgeButton::Style::Header,
+                "Mostrar ou recolher parametros extras deste device");
+            expandButton->setClickingTogglesState (false);
+            expandButton->setToggleState (expanded, juce::dontSendNotification);
+            expandButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.nativeExpanded = ! state.nativeExpanded;
+                expandButton->setButtonText (state.nativeExpanded ? "< Less" : "> More");
+                expandButton->setToggleState (state.nativeExpanded, juce::dontSendNotification);
+                owner.resized();
+                owner.repaint();
+            };
+            addAndMakeVisible (*expandButton);
+        }
+    }
+
+    bool isNativeExpanded() const noexcept
+    {
+        if (extraKnobs.empty() && extraToggles.empty())
+            return false;
+        const auto it = owner.deviceUiStates.find (info.id);
+        return it != owner.deviceUiStates.end() && it->second.nativeExpanded;
+    }
+
+    int extraSectionWidth() const noexcept
+    {
+        if (! isNativeExpanded())
+            return 0;
+        const int totalItems = static_cast<int> (extraKnobs.size() + extraToggles.size());
+        const int cols = totalItems <= 3 ? std::min (2, std::max (1, totalItems))
+                       : (totalItems <= 4 ? 2 : 3);
+        return cols * 58 + 16;
+    }
+
+    int totalBankCount() const noexcept
+    {
+        const int count = static_cast<int> (info.automatableParameters.size());
+        return std::max (1, (count + 7) / 8);
+    }
+
+    void buildVstControls()
+    {
+        bypassButton.setPillMode (true);
+        openButton.setSubtleHeader (true);
+        removeButton.setSubtleHeader (true);
+        if (info.automatableParameters.empty())
+            return;
+
+        auto& uiState = owner.deviceUiStates[info.id];
+        if (info.automatableParameters.size() > 8)
+        {
+            const auto stored = DevicePinStore::loadPinnedIds (info.pluginIdentifier);
+            for (const auto& pid : stored)
+            {
+                const bool exists = std::any_of (info.automatableParameters.begin(),
+                                                 info.automatableParameters.end(),
+                    [&pid] (const auto& candidate) { return candidate.id == pid; });
+                if (exists && ! isParameterPinned (pid))
+                    pinnedIds.push_back (pid);
+            }
+            if (! uiState.tabInitialized)
+            {
+                uiState.vstTab = pinnedIds.empty()
+                    ? DeviceView::DeviceBoxUiState::VstTab::Banks
+                    : DeviceView::DeviceBoxUiState::VstTab::Pinned;
+                uiState.tabInitialized = true;
+            }
+            uiState.bankIndex = std::clamp (uiState.bankIndex, 0, totalBankCount() - 1);
+
+            searchButton = std::make_unique<MiniTextBadgeButton> (
+                "Find", MiniTextBadgeButton::Style::Header,
+                "Buscar e fixar parametro do plugin");
+            searchButton->onClick = [this] { showParameterPicker(); };
+            addAndMakeVisible (*searchButton);
+
+            configureButton = std::make_unique<MiniTextBadgeButton> (
+                "Cfg", MiniTextBadgeButton::Style::ActionWarm,
+                "Modo Configure: toque controles na janela do plugin para fixar aqui");
+            configureButton->setToggleState (uiState.configuring, juce::dontSendNotification);
+            configureButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.configuring = ! state.configuring;
+                configureButton->setToggleState (state.configuring, juce::dontSendNotification);
+                if (state.configuring)
+                {
+                    state.vstTab = DeviceView::DeviceBoxUiState::VstTab::Pinned;
+                    state.tabInitialized = true;
+                }
+                rebuildVstSlots();
+                resized();
+                repaint();
+            };
+            addAndMakeVisible (*configureButton);
+
+            pinnedTabButton = std::make_unique<MiniTextBadgeButton> (
+                "Pinned", MiniTextBadgeButton::Style::Segment,
+                "Mostrar parametros fixados na miniatura");
+            pinnedTabButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.vstTab = DeviceView::DeviceBoxUiState::VstTab::Pinned;
+                state.tabInitialized = true;
+                rebuildVstSlots();
+                resized();
+                repaint();
+            };
+            addAndMakeVisible (*pinnedTabButton);
+
+            banksTabButton = std::make_unique<MiniTextBadgeButton> (
+                "Banks", MiniTextBadgeButton::Style::Segment,
+                "Navegar por todos os parametros em bancos de 8");
+            banksTabButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.vstTab = DeviceView::DeviceBoxUiState::VstTab::Banks;
+                state.tabInitialized = true;
+                rebuildVstSlots();
+                resized();
+                repaint();
+            };
+            addAndMakeVisible (*banksTabButton);
+
+            prevBankButton = std::make_unique<MiniTextBadgeButton> (
+                "<", MiniTextBadgeButton::Style::Pager, "Banco anterior");
+            prevBankButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.vstTab = DeviceView::DeviceBoxUiState::VstTab::Banks;
+                state.tabInitialized = true;
+                const int total = totalBankCount();
+                state.bankIndex = (state.bankIndex - 1 + total) % total;
+                rebuildVstSlots();
+                resized();
+                repaint();
+            };
+            addAndMakeVisible (*prevBankButton);
+
+            nextBankButton = std::make_unique<MiniTextBadgeButton> (
+                ">", MiniTextBadgeButton::Style::Pager, "Proximo banco");
+            nextBankButton->onClick = [this]
+            {
+                auto& state = owner.deviceUiStates[info.id];
+                state.vstTab = DeviceView::DeviceBoxUiState::VstTab::Banks;
+                state.tabInitialized = true;
+                const int total = totalBankCount();
+                state.bankIndex = (state.bankIndex + 1) % total;
+                rebuildVstSlots();
+                resized();
+                repaint();
+            };
+            addAndMakeVisible (*nextBankButton);
+        }
+
+        rebuildVstSlots();
+    }
+
+    void rebuildVstSlots()
+    {
+        for (auto& knob : inlineKnobs)
+            removeChildComponent (knob.get());
+        for (auto& btn : unpinButtons)
+            removeChildComponent (btn.get());
+        for (auto& slot : emptyPinSlots)
+            removeChildComponent (slot.get());
+        inlineKnobs.clear();
+        unpinButtons.clear();
+        emptyPinSlots.clear();
+
+        if (info.automatableParameters.empty())
+            return;
+
+        const auto onChildSelect = [this] (juce::ModifierKeys mods)
+        {
+            owner.selectDevice (info, mods);
+        };
+        const auto onChildContextMenu = [this] (juce::Point<int> screenPos)
+        {
+            owner.showDeviceContextMenu (info.id, screenPos);
+        };
+        const auto onEdited = [this] { repaint(); };
+
+        const auto addVstKnob = [this, &onEdited, &onChildSelect, &onChildContextMenu] (
+            const DeviceInfo::Parameter& param)
+        {
+            auto knob = std::make_unique<InlineKnob> (
+                bridge, param.id, param.name, false, onEdited, onChildSelect, onChildContextMenu);
+            addAndMakeVisible (*knob);
+            inlineKnobs.push_back (std::move (knob));
+        };
+
+        if (info.automatableParameters.size() <= 8)
+        {
+            for (const auto& param : info.automatableParameters)
+                addVstKnob (param);
+            return;
+        }
+
+        const auto& uiState = owner.deviceUiStates[info.id];
+        if (pinnedTabButton != nullptr && banksTabButton != nullptr)
+        {
+            const bool isPinnedTab = uiState.vstTab == DeviceView::DeviceBoxUiState::VstTab::Pinned;
+            pinnedTabButton->setToggleState (isPinnedTab, juce::dontSendNotification);
+            banksTabButton->setToggleState (! isPinnedTab, juce::dontSendNotification);
+        }
+        if (configureButton != nullptr)
+            configureButton->setToggleState (uiState.configuring, juce::dontSendNotification);
+
+        if (uiState.vstTab == DeviceView::DeviceBoxUiState::VstTab::Pinned)
+        {
+            for (const auto& pid : pinnedIds)
+            {
+                const auto found = std::find_if (info.automatableParameters.begin(),
+                                                 info.automatableParameters.end(),
+                    [&pid] (const auto& candidate) { return candidate.id == pid; });
+                if (found == info.automatableParameters.end())
+                    continue;
+                addVstKnob (*found);
+                if (uiState.configuring)
+                {
+                    auto unpin = std::make_unique<MiniUnpinBadgeButton>();
+                    unpin->onClick = [this, pid]
+                    {
+                        std::erase (pinnedIds, pid);
+                        DevicePinStore::savePinnedIds (info.pluginIdentifier, pinnedIds);
+                        rebuildVstSlots();
+                        resized();
+                        repaint();
+                    };
+                    addAndMakeVisible (*unpin);
+                    unpin->toFront (false);
+                    unpinButtons.push_back (std::move (unpin));
+                }
+            }
+            const int filled = static_cast<int> (inlineKnobs.size());
+            for (int slot = filled; slot < DevicePinStore::maxPinnedCount; ++slot)
+            {
+                auto emptySlot = std::make_unique<EmptyPinSlotButton>();
+                emptySlot->onClick = [this] { showParameterPicker(); };
+                addAndMakeVisible (*emptySlot);
+                emptyPinSlots.push_back (std::move (emptySlot));
+            }
+        }
+        else
+        {
+            const int start = std::clamp (uiState.bankIndex, 0, totalBankCount() - 1) * 8;
+            const int end = std::min (start + 8, static_cast<int> (info.automatableParameters.size()));
+            for (int i = start; i < end; ++i)
+                addVstKnob (info.automatableParameters[static_cast<std::size_t> (i)]);
+        }
+    }
+
+    void showParameterPicker()
+    {
+        if (info.automatableParameters.empty())
+            return;
+        auto* anchor = searchButton != nullptr ? static_cast<juce::Component*> (searchButton.get())
+                                               : static_cast<juce::Component*> (this);
+        const bool full = static_cast<int> (pinnedIds.size()) >= DevicePinStore::maxPinnedCount;
+        auto popup = std::make_unique<ParameterPickerPopup> (
+            info.automatableParameters, pinnedIds, bridge, full,
+            [safe = juce::Component::SafePointer<Box> (this)] (const juce::String& pid, bool alreadyPinned)
+            {
+                if (safe == nullptr)
+                    return;
+                auto& uiState = safe->owner.deviceUiStates[safe->info.id];
+                if (alreadyPinned)
+                {
+                    uiState.vstTab = DeviceView::DeviceBoxUiState::VstTab::Pinned;
+                    uiState.tabInitialized = true;
+                }
+                else if (static_cast<int> (safe->pinnedIds.size()) < DevicePinStore::maxPinnedCount)
+                {
+                    safe->pinnedIds.push_back (pid);
+                    DevicePinStore::savePinnedIds (safe->info.pluginIdentifier, safe->pinnedIds);
+                    uiState.vstTab = DeviceView::DeviceBoxUiState::VstTab::Pinned;
+                    uiState.tabInitialized = true;
+                }
+                else
+                {
+                    const auto found = std::find_if (safe->info.automatableParameters.begin(),
+                                                     safe->info.automatableParameters.end(),
+                        [&pid] (const auto& candidate) { return candidate.id == pid; });
+                    if (found != safe->info.automatableParameters.end())
+                    {
+                        const int index = static_cast<int> (
+                            std::distance (safe->info.automatableParameters.begin(), found));
+                        uiState.vstTab = DeviceView::DeviceBoxUiState::VstTab::Banks;
+                        uiState.bankIndex = index / 8;
+                        uiState.tabInitialized = true;
+                    }
+                }
+                safe->rebuildVstSlots();
+                safe->resized();
+                safe->repaint();
+            });
+        juce::CallOutBox::launchAsynchronously (
+            std::move (popup), anchor->getScreenBounds(), nullptr);
+    }
+
+    void layoutVstControls (juce::Rectangle<int> cardBounds)
+    {
+        auto body = cardBounds.reduced (10, 6).withTrimmedTop (28);
+        if (body.isEmpty())
+            return;
+
+        if (info.automatableParameters.size() > 8)
+        {
+            vstSubbarBounds = body.removeFromTop (20);
+            body.removeFromTop (4);
+            auto sub = vstSubbarBounds;
+            if (pinnedTabButton != nullptr)
+                pinnedTabButton->setBounds (sub.removeFromLeft (54));
+            sub.removeFromLeft (3);
+            if (banksTabButton != nullptr)
+                banksTabButton->setBounds (sub.removeFromLeft (50));
+            if (nextBankButton != nullptr)
+                nextBankButton->setBounds (sub.removeFromRight (18));
+            sub.removeFromRight (38);
+            if (prevBankButton != nullptr)
+                prevBankButton->setBounds (sub.removeFromRight (18));
+        }
+        else
+        {
+            vstSubbarBounds = {};
+        }
+
+        vstGridBounds = body;
+        const int totalSlots = static_cast<int> (inlineKnobs.size() + emptyPinSlots.size());
+        if (totalSlots <= 0)
+            return;
+
+        const int cols = info.automatableParameters.size() > 8
+            ? 4
+            : std::clamp (totalSlots, 1, 4);
+        const int rows = totalSlots > cols ? 2 : 1;
+        const int cellW = body.getWidth() / std::max (1, cols);
+        const int cellH = std::max (36, body.getHeight() / rows);
+
+        int slotIndex = 0;
+        for (std::size_t i = 0; i < inlineKnobs.size(); ++i, ++slotIndex)
+        {
+            const int row = slotIndex / cols;
+            const int col = slotIndex % cols;
+            const auto cell = juce::Rectangle<int> (
+                body.getX() + col * cellW, body.getY() + row * cellH, cellW, cellH);
+            inlineKnobs[i]->setBounds (cell);
+            if (i < unpinButtons.size())
+            {
+                unpinButtons[i]->setBounds (cell.getRight() - 15, cell.getY() + 1, 14, 14);
+                unpinButtons[i]->toFront (false);
+            }
+        }
+        for (std::size_t i = 0; i < emptyPinSlots.size(); ++i, ++slotIndex)
+        {
+            const int row = slotIndex / cols;
+            const int col = slotIndex % cols;
+            const auto cell = juce::Rectangle<int> (
+                body.getX() + col * cellW, body.getY() + row * cellH, cellW, cellH);
+            emptyPinSlots[i]->setBounds (cell.reduced (4, 6));
+        }
+    }
+
+    void paintVstHeaderAndSubbar (juce::Graphics& g, juce::Rectangle<float> r, bool bypassed)
+    {
+        g.setColour (bypassed ? theme::textDim() : theme::text());
+        g.setFont (theme::fontOptions (12.5f, juce::Font::bold));
+        const int titleLeft = static_cast<int> (r.getX()) + 44;
+        const int rightReserve = info.automatableParameters.size() > 8 ? 168 : 98;
+        const int titleRight = std::max (titleLeft + 24, static_cast<int> (r.getRight()) - rightReserve);
+        g.drawText (info.name, titleLeft, static_cast<int> (r.getY()) + 8,
+                    titleRight - titleLeft, 18, juce::Justification::centredLeft, true);
+
+        g.setColour (theme::ThemeColors::border_subtle.withAlpha (0.65f));
+        g.drawHorizontalLine (juce::roundToInt (r.getY() + 31.0f), r.getX() + 8.0f, r.getRight() - 8.0f);
+
+        if (! vstSubbarBounds.isEmpty() && info.automatableParameters.size() > 8)
+        {
+            const auto& uiState = owner.deviceUiStates[info.id];
+            const auto readout = uiState.vstTab == DeviceView::DeviceBoxUiState::VstTab::Pinned
+                ? juce::String (pinnedIds.size()) + "/8"
+                : juce::String (uiState.bankIndex + 1) + "/" + juce::String (totalBankCount());
+            const auto textBox = juce::Rectangle<int> (
+                vstSubbarBounds.getRight() - 56, vstSubbarBounds.getY(), 38, vstSubbarBounds.getHeight());
+            g.setColour (uiState.configuring ? theme::warning() : theme::textDim());
+            g.setFont (theme::fontOptions (10.5f, uiState.configuring ? juce::Font::bold : juce::Font::plain));
+            g.drawText (readout, textBox, juce::Justification::centred, false);
+        }
     }
 
     void layoutInlineControls (juce::Rectangle<int> cardBounds)
     {
         auto body = cardBounds.reduced (10, 8).withTrimmedTop (26);
         const auto& id = info.pluginIdentifier;
+        extraDividerX = 0.0f;
+        const int extraW = extraSectionWidth();
+        if (extraW > 0 && body.getWidth() > extraW + 80)
+        {
+            auto extraArea = body.removeFromRight (extraW);
+            extraDividerX = static_cast<float> (extraArea.getX() + 2);
+            extraArea.removeFromLeft (10);
+            body.removeFromRight (6);
+
+            const int toggleCount = static_cast<int> (extraToggles.size());
+            if (toggleCount > 0)
+            {
+                auto toggleRow = extraArea.removeFromBottom (20);
+                extraArea.removeFromBottom (4);
+                const int pillW = toggleRow.getWidth() / std::max (1, toggleCount);
+                for (int i = 0; i < toggleCount; ++i)
+                {
+                    extraToggles[static_cast<std::size_t> (i)]->setVisible (true);
+                    extraToggles[static_cast<std::size_t> (i)]->setBounds (
+                        juce::Rectangle<int> (toggleRow.getX() + i * pillW, toggleRow.getY(),
+                                              pillW, 18).reduced (2, 0));
+                }
+            }
+            const int knobCount = static_cast<int> (extraKnobs.size());
+            const int cols = knobCount <= 3 ? std::min (2, std::max (1, knobCount))
+                           : (knobCount <= 4 ? 2 : 3);
+            const int rows = knobCount > cols ? 2 : 1;
+            const int cellW = extraArea.getWidth() / std::max (1, cols);
+            const int cellH = std::max (36, extraArea.getHeight() / std::max (1, rows));
+            for (int i = 0; i < knobCount; ++i)
+            {
+                extraKnobs[static_cast<std::size_t> (i)]->setVisible (true);
+                const int row = i / cols;
+                const int col = i % cols;
+                extraKnobs[static_cast<std::size_t> (i)]->setBounds (
+                    extraArea.getX() + col * cellW, extraArea.getY() + row * cellH, cellW, cellH);
+            }
+        }
+        else
+        {
+            for (auto& knob : extraKnobs)
+                knob->setVisible (false);
+            for (auto& toggle : extraToggles)
+                toggle->setVisible (false);
+        }
         if (body.isEmpty())
         {
             displayBounds = {};
@@ -1868,12 +2887,19 @@ private:
         g.setColour (bypassed ? theme::textDim() : theme::text());
         g.setFont (theme::fontOptions (13.5f, juce::Font::bold));
         const int titleLeft = static_cast<int> (r.getX()) + 44;
-        const int titleRight = std::max (titleLeft + 20, static_cast<int> (r.getRight()) - 98);
+        const int rightReserve = expandButton != nullptr ? 144 : 98;
+        const int titleRight = std::max (titleLeft + 20, static_cast<int> (r.getRight()) - rightReserve);
         g.drawText (info.name, titleLeft, static_cast<int> (r.getY()) + 6,
                     titleRight - titleLeft, 20, juce::Justification::centredLeft, true);
 
         g.setColour (theme::ThemeColors::border_subtle.withAlpha (0.65f));
         g.drawHorizontalLine (juce::roundToInt (r.getY() + 30.0f), r.getX() + 8.0f, r.getRight() - 8.0f);
+        if (extraDividerX > 0.0f)
+        {
+            g.setColour (theme::ThemeColors::border_subtle.withAlpha (0.75f));
+            for (float y = r.getY() + 36.0f; y < r.getBottom() - 8.0f; y += 7.0f)
+                g.drawVerticalLine (juce::roundToInt (extraDividerX), y, std::min (y + 4.0f, r.getBottom() - 8.0f));
+        }
 
         const auto& id = info.pluginIdentifier;
         if (id == AudioEngine::meterMasterPluginIdentifier)
@@ -2312,8 +3338,15 @@ private:
     DeviceView& owner;
     DeviceParameterBridge bridge;
     bool nativePlugin = false;
-    std::vector<std::unique_ptr<InlineKnob>> inlineKnobs;
-    std::vector<std::unique_ptr<InlineTogglePill>> inlineToggles;
+    std::vector<std::unique_ptr<InlineKnob>> inlineKnobs, extraKnobs;
+    std::vector<std::unique_ptr<InlineTogglePill>> inlineToggles, extraToggles;
+    std::unique_ptr<MiniTextBadgeButton> expandButton, searchButton, configureButton,
+        pinnedTabButton, banksTabButton, prevBankButton, nextBankButton;
+    std::vector<std::unique_ptr<MiniUnpinBadgeButton>> unpinButtons;
+    std::vector<std::unique_ptr<EmptyPinSlotButton>> emptyPinSlots;
+    std::vector<juce::String> pinnedIds;
+    juce::Rectangle<int> vstSubbarBounds, vstGridBounds;
+    float extraDividerX = 0.0f;
     std::unique_ptr<EqInlineDisplay> eqDisplay;
     std::unique_ptr<EqInlineBar> eqBar;
     std::unique_ptr<InlineDrumGrid> inlineDrumGrid;
@@ -2369,7 +3402,25 @@ void DeviceView::timerCallback()
         box->setBypassed (telemetry.bypassed);
         if (box->isNativeDevice())
             box->updateTelemetry (telemetry);
+        else if (box->hasInlineParameters())
+            box->refreshParameterDisplays();
     }
+}
+
+bool DeviceView::handleExternalParameterTouch (
+    int targetTrackId, int deviceId, const juce::String& parameterId)
+{
+    if (targetTrackId != trackId || parameterId.isEmpty())
+        return false;
+    for (auto& box : boxes)
+    {
+        if (box->deviceInfo().id != deviceId)
+            continue;
+        if (box->isConfiguring() && ! box->isParameterPinned (parameterId))
+            return box->pinParameter (parameterId);
+        return false;
+    }
+    return false;
 }
 
 bool DeviceView::keyPressed (const juce::KeyPress& key)
@@ -2677,7 +3728,7 @@ void DeviceView::setDevices (int id, const juce::String& name, const std::vector
 
     boxes.clear();
     removeAllChildren();
-    bool hasNative = false;
+    bool needsTimer = false;
     for (std::size_t i = 0; i < devices.size(); ++i)
     {
         const bool canMoveLeft = i > 0 && ! devices[i].isInstrument && ! devices[i - 1].isInstrument
@@ -2689,11 +3740,11 @@ void DeviceView::setDevices (int id, const juce::String& name, const std::vector
             ? parameterBridgeProvider (trackId, devices[i].id)
             : DeviceParameterBridge {};
         boxes.push_back (std::make_unique<Box> (devices[i], *this, canMoveLeft, canMoveRight, std::move (bridge)));
-        if (boxes.back()->isNativeDevice())
-            hasNative = true;
+        if (boxes.back()->isNativeDevice() || boxes.back()->hasInlineParameters())
+            needsTimer = true;
         addAndMakeVisible (*boxes.back());
     }
-    if (hasNative && telemetryProvider)
+    if (needsTimer && telemetryProvider)
         startTimerHz (30);
     else
         stopTimer();

@@ -4629,7 +4629,8 @@ private:
             owner.automationTarget.currentValue = match->target.currentValue;
         }
 
-        project.selectTrack (automationEditTrackId);
+        if (automationEditTrackId > 0 && project.selectedTrackId != automationEditTrackId)
+            project.selectTrack (automationEditTrackId);
         owner.automationTargetTrackId = automationEditTrackId;
         if (const auto* existing = findEnvelope (*track, owner.automationTarget))
             automationEditEnvelope = *existing;
@@ -10225,7 +10226,7 @@ void ArrangementView::selectAudioClipAutomationParameter (
     target.type = type;
     target.clipId = clipId;
     target.currentValue = value;
-    if (trackId != 0)
+    if (trackId > 0 && project.selectedTrackId != trackId)
         project.selectTrack (trackId);
     automationTargetTrackId = trackId;
     automationTarget = target;
@@ -10288,14 +10289,20 @@ void ArrangementView::selectPluginAutomationParameter (
     if (target.type != roll::AutomationParameterType::PluginParameter
         && target.type != roll::AutomationParameterType::DeviceOn)
         return;
+    const bool targetChanged = automationTargetTrackId != trackId || ! (automationTarget == target);
+    const bool valueChanged = std::abs (automationTarget.currentValue - target.currentValue) > 1.0e-6;
     recordTouchedPluginParameter (trackId, target);
-    if (trackId != 0)
+    if (trackId > 0 && project.selectedTrackId != trackId)
         project.selectTrack (trackId);
     automationTargetTrackId = trackId;
     automationTarget = target;
-    updateAutomationTargetButton();
-    updateAutomationStatus();
-    lanes->repaint();
+    if (targetChanged)
+        updateAutomationTargetButton();
+    if (targetChanged || valueChanged)
+    {
+        updateAutomationStatus();
+        lanes->repaint();
+    }
 }
 
 void ArrangementView::showAutomationTargetMenu()

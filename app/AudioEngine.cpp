@@ -143,6 +143,18 @@ WaveformCacheLevel reduceWaveformLevel (const WaveformCacheLevel& source, int ta
 
 namespace
 {
+juce::String canonicalParameterId (
+    const juce::AudioProcessorParameter* parameter, int index)
+{
+    if (const auto* hosted = dynamic_cast<const juce::HostedAudioProcessorParameter*> (parameter))
+        if (hosted->getParameterID().isNotEmpty())
+            return hosted->getParameterID();
+    if (const auto* parameterWithId = dynamic_cast<const juce::AudioProcessorParameterWithID*> (parameter))
+        if (parameterWithId->paramID.isNotEmpty())
+            return parameterWithId->paramID;
+    return "__param_" + juce::String (index);
+}
+
 double onsetPeriodicity (const std::vector<double>& onset, double onsetMean,
                          double secondsPerFrame, double bpm)
 {
@@ -1430,7 +1442,7 @@ public:
             if (processor == nullptr)
                 continue;
             const juce::ScopedLock pluginCallbackLock (processor->getCallbackLock());
-            int index = 0;
+            int index = 0, matchedParameterIndex = -1;
             juce::AudioProcessorParameter* match = nullptr;
             for (auto* candidate : processor->getParameters())
             {
@@ -1439,17 +1451,14 @@ public:
                     ++index;
                     continue;
                 }
-                const auto* hosted = dynamic_cast<const juce::HostedAudioProcessorParameter*> (candidate);
-                const auto* parameterWithId =
-                    dynamic_cast<const juce::AudioProcessorParameterWithID*> (candidate);
-                const auto parameterId = hosted != nullptr ? hosted->getParameterID()
-                    : parameterWithId != nullptr ? parameterWithId->paramID : juce::String();
+                const auto parameterId = canonicalParameterId (candidate, index);
                 if ((! envelope.target.parameterId.empty()
                      && parameterId
                         == juce::String::fromUTF8 (envelope.target.parameterId.c_str()))
                     || (envelope.target.parameterId.empty() && index == envelope.target.parameterIndex))
                 {
                     match = candidate;
+                    matchedParameterIndex = index;
                     break;
                 }
                 ++index;
@@ -1466,7 +1475,7 @@ public:
                     manualValueCaptured = current->manualValueCaptured;
                 }
                 bindings.push_back ({ processor, match, envelope, device->deviceIndex,
-                                      manualValue, manualValueCaptured });
+                                      matchedParameterIndex, manualValue, manualValueCaptured });
             }
         }
 
@@ -1542,21 +1551,24 @@ public:
             if (needsRestore)
             {
                 bool restored = true;
-                for (const auto& binding : localBindings)
+                for (auto& binding : localBindings)
                 {
-                    if (isManuallyOverridden (binding))
+                    const juce::CriticalSection::ScopedTryLockType processorLock (
+                        binding.processor->getCallbackLock());
+                    if (! processorLock.isLocked())
                     {
                         restored = false;
                         continue;
                     }
-                    const juce::CriticalSection::ScopedTryLockType processorLock (
-                        binding.processor->getCallbackLock());
-                    if (processorLock.isLocked())
-                        binding.parameter->setValue (binding.manualValueCaptured
-                            ? binding.manualValue
-                            : static_cast<float> (binding.envelope.target.currentValue));
-                    else
-                        restored = false;
+                    if (isManuallyOverridden (binding))
+                    {
+                        binding.manualValue = binding.parameter->getValue();
+                        binding.manualValueCaptured = true;
+                        continue;
+                    }
+                    binding.parameter->setValue (binding.manualValueCaptured
+                        ? binding.manualValue
+                        : static_cast<float> (binding.envelope.target.currentValue));
                 }
                 for (const auto& binding : localBypassBindings)
                 {
@@ -1574,6 +1586,13 @@ public:
             return;
         }
 
+        if (! wasPlaying)
+        {
+            for (auto& binding : localBindings)
+                binding.manualValueCaptured = false;
+            for (auto& binding : localBypassBindings)
+                binding.manualBypassCaptured = false;
+        }
         wasPlaying = true;
         needsRestore = false;
         double activeBeat = 0.0;
@@ -1648,6 +1667,7 @@ private:
         juce::AudioProcessorParameter* parameter = nullptr;
         roll::AutomationEnvelope envelope;
         int deviceIndex = -1;
+        int parameterIndex = -1;
         float manualValue = 0.0f;
         bool manualValueCaptured = false;
     };
@@ -1669,8 +1689,10 @@ private:
 
     bool isManuallyOverridden (const Binding& binding) const
     {
+        const int targetIndex = binding.parameterIndex >= 0
+            ? binding.parameterIndex : binding.envelope.target.parameterIndex;
         return manualOverride.load (std::memory_order_acquire)
-            == overrideKey (binding.deviceIndex, binding.envelope.target.parameterIndex);
+            == overrideKey (binding.deviceIndex, targetIndex);
     }
 
     const BlockShared& shared;
@@ -4723,12 +4745,8 @@ std::vector<DeviceInfo> AudioEngine::devices (int trackId) const
                     auto* parameter = parameters[index];
                     if (parameter == nullptr || ! parameter->isAutomatable())
                         continue;
-                    const auto* hosted = dynamic_cast<const juce::HostedAudioProcessorParameter*> (parameter);
-                    const auto* parameterWithId =
-                        dynamic_cast<const juce::AudioProcessorParameterWithID*> (parameter);
                     info.automatableParameters.push_back (
-                        { index, hosted != nullptr ? hosted->getParameterID()
-                            : parameterWithId != nullptr ? parameterWithId->paramID : juce::String(),
+                        { index, canonicalParameterId (parameter, index),
                           parameter->getName (64), parameter->getValue() });
                 }
             }
@@ -4984,16 +5002,12 @@ DeviceParameterBridge AudioEngine::deviceParameterBridge (int trackId, int devic
     {
         if (targetId.isEmpty())
             return nullptr;
-        for (auto* param : processor->getParameters())
+        const auto params = processor->getParameters();
+        for (int index = 0; index < params.size(); ++index)
         {
-            if (param == nullptr)
-                continue;
-            if (const auto* withId = dynamic_cast<const juce::AudioProcessorParameterWithID*> (param))
-                if (withId->paramID == targetId)
-                    return param;
-            if (const auto* hosted = dynamic_cast<const juce::HostedAudioProcessorParameter*> (param))
-                if (hosted->getParameterID() == targetId)
-                    return param;
+            auto* param = params[index];
+            if (param != nullptr && canonicalParameterId (param, index) == targetId)
+                return param;
         }
         return nullptr;
     };

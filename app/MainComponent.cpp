@@ -6921,6 +6921,8 @@ void MainComponent::handlePluginParameterGesture (
         target.parameterIndex = parameter->index;
         target.deviceIndex = static_cast<int> (deviceIndex);
         target.currentValue = std::clamp (static_cast<double> (parameter->value), 0.0, 1.0);
+        if (kind != PluginParameterGesture::Kind::Ended)
+            deviceView.handleExternalParameterTouch (trackId, deviceId, parameter->id);
         arrangement.recordTouchedPluginParameter (trackId, target);
         if (arrangement.getAutomationMode())
             arrangement.selectPluginAutomationParameter (trackId, target);
