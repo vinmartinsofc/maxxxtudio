@@ -77,15 +77,13 @@ TEST_CASE ("Waveform display scaling makes quiet audio legible and applies clip 
            "[waveform]")
 {
     constexpr float quietPeak = 0.0630957f;
-    const auto perceptualPeak = waveformDisplayAmplitude (quietPeak, false);
+    const auto perceptualPeak = waveformDisplayAmplitude (quietPeak);
     CHECK (perceptualPeak > quietPeak * 2.0f);
-    CHECK (waveformDisplayAmplitude (-quietPeak, false) == -perceptualPeak);
-    CHECK (waveformDisplayAmplitude (quietPeak, false, 1.0f, false) == quietPeak);
-    CHECK (waveformDisplayAmplitude (1.0f, false) == 1.0f);
-    CHECK (waveformDisplayAmplitude (quietPeak, true)
-           > perceptualPeak);
-    CHECK (std::abs (waveformDisplayAmplitude (0.5f, false, 2.0f) - 1.0f) < 1.0e-6f);
-    CHECK (waveformDisplayAmplitude (1.0f, false, 4.0f) == 1.0f);
+    CHECK (waveformDisplayAmplitude (-quietPeak) == -perceptualPeak);
+    CHECK (waveformDisplayAmplitude (quietPeak, 1.0f, false) == quietPeak);
+    CHECK (waveformDisplayAmplitude (1.0f) == 1.0f);
+    CHECK (std::abs (waveformDisplayAmplitude (0.5f, 2.0f) - 1.0f) < 1.0e-6f);
+    CHECK (waveformDisplayAmplitude (1.0f, 4.0f) == 1.0f);
 
     const juce::Colour darkInk (0xff0e1116);
     CHECK (waveformClipHeaderTextColour (juce::Colour (0xff85b5ff).darker (0.15f))

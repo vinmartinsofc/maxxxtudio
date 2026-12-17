@@ -8,14 +8,13 @@
 #include <vector>
 #include <juce_graphics/juce_graphics.h>
 
-inline float waveformDisplayAmplitude (float value, bool boosted, float scale = 1.0f,
+inline float waveformDisplayAmplitude (float value, float scale = 1.0f,
                                        bool perceptualWaveformScale = true)
 {
     const auto clamped = std::clamp (value * scale, -1.0f, 1.0f);
-    if (! boosted && ! perceptualWaveformScale)
+    if (! perceptualWaveformScale)
         return clamped;
-    const float exponent = boosted ? 0.6f : 0.72f;
-    return std::copysign (std::pow (std::abs (clamped), exponent), clamped);
+    return std::copysign (std::pow (std::abs (clamped), 0.72f), clamped);
 }
 
 inline float waveformRelativeLuminance (juce::Colour colour) noexcept
@@ -43,27 +42,45 @@ inline juce::Colour waveformColourForBackground (juce::Colour colour,
         ? colour.darker (0.42f) : colour;
 }
 
-inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
-                                 const std::vector<WaveformPeakRms>& waveform,
-                                 juce::Colour colour, bool boosted,
-                                 float amplitudeScale = 1.0f,
-                                 bool perceptualWaveformScale = true)
+struct PeakWaveformGeometry
 {
+    juce::Path envelope;
+    juce::Path contour;
+    juce::RectangleList<float> clipCaps;
+    float centreY = 0.0f;
+    float plotLeft = 0.0f;
+    float plotRight = 0.0f;
+};
+
+inline void buildPeakWaveformGeometry (juce::Rectangle<float> area,
+                                       const std::vector<WaveformPeakRms>& waveform,
+                                       PeakWaveformGeometry& out,
+                                       std::vector<juce::Point<float>>& peakTop,
+                                       std::vector<juce::Point<float>>& peakBottom,
+                                       float amplitudeScale = 1.0f,
+                                       bool perceptualWaveformScale = true)
+{
+    out.envelope.clear();
+    out.contour.clear();
+    out.clipCaps.clear();
+    peakTop.clear();
+    peakBottom.clear();
+
     if (waveform.empty() || area.getWidth() < 1.0f || area.getHeight() < 4.0f)
         return;
 
-    const auto plot = area.reduced (0.0f, std::min (3.0f, area.getHeight() * 0.2f));
+    const auto plot = area.reduced (0.0f, std::min (3.0f, area.getHeight() * 0.14f));
     const auto centre = plot.getCentreY();
     const auto halfHeight = std::max (1.0f, plot.getHeight() * 0.5f);
-    const bool lightBackground = waveformRelativeLuminance (theme::workAlternate()) >= 0.30f;
-    const auto displayColour = waveformColourForBackground (colour, theme::workAlternate());
     const int columns = std::max (1, static_cast<int> (std::ceil (plot.getWidth())));
-    std::vector<juce::Point<float>> peakTop, peakBottom, rmsTop, rmsBottom;
+    const float columnWidth = plot.getWidth() / static_cast<float> (columns);
+
+    out.centreY = centre;
+    out.plotLeft = plot.getX();
+    out.plotRight = plot.getRight();
+
     peakTop.reserve (static_cast<std::size_t> (columns));
     peakBottom.reserve (static_cast<std::size_t> (columns));
-    rmsTop.reserve (static_cast<std::size_t> (columns));
-    rmsBottom.reserve (static_cast<std::size_t> (columns));
-    juce::RectangleList<float> clipCaps;
 
     for (int column = 0; column < columns; ++column)
     {
@@ -75,99 +92,119 @@ inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
                                       * waveform.size())));
         float minimum = std::numeric_limits<float>::max();
         float maximum = std::numeric_limits<float>::lowest();
-        float rms = 0.0f;
-        std::uint64_t totalSamples = 0;
-        double squaredEnergy = 0.0;
         for (auto index = first; index < last; ++index)
         {
             const auto& entry = waveform[index];
             minimum = std::min (minimum, entry.minimum);
             maximum = std::max (maximum, entry.maximum);
-            squaredEnergy += static_cast<double> (entry.rms) * entry.rms * entry.sampleCount;
-            totalSamples += entry.sampleCount;
         }
-        rms = totalSamples > 0
-            ? static_cast<float> (std::sqrt (squaredEnergy / totalSamples)) : 0.0f;
 
-        const auto x = plot.getX() + (static_cast<float> (column) + 0.5f)
-                                     * plot.getWidth() / columns;
-        const auto width = plot.getWidth() / static_cast<float> (columns);
+        const auto columnX = plot.getX() + static_cast<float> (column) * columnWidth;
         float top = centre - waveformDisplayAmplitude (
-            maximum, boosted, amplitudeScale, perceptualWaveformScale) * halfHeight;
+            maximum, amplitudeScale, perceptualWaveformScale) * halfHeight;
         float bottom = centre - waveformDisplayAmplitude (
-            minimum, boosted, amplitudeScale, perceptualWaveformScale) * halfHeight;
+            minimum, amplitudeScale, perceptualWaveformScale) * halfHeight;
         if (std::max (std::abs (minimum), std::abs (maximum)) > 1.0e-4f
-            && bottom - top < 2.2f)
+            && bottom - top < 1.6f)
         {
             const auto midpoint = (top + bottom) * 0.5f;
-            top = midpoint - 1.1f;
-            bottom = midpoint + 1.1f;
+            top = midpoint - 0.8f;
+            bottom = midpoint + 0.8f;
         }
-        peakTop.emplace_back (x, top);
-        peakBottom.emplace_back (x, bottom);
-
-        auto rmsAmplitude = std::abs (waveformDisplayAmplitude (
-            rms, boosted, amplitudeScale, perceptualWaveformScale));
-        if (rms > 1.0e-4f)
-            rmsAmplitude = std::max (rmsAmplitude, 0.65f / halfHeight);
-        rmsTop.emplace_back (x, centre - rmsAmplitude * halfHeight);
-        rmsBottom.emplace_back (x, centre + rmsAmplitude * halfHeight);
+        const float centreX = columnX + columnWidth * 0.5f;
+        peakTop.emplace_back (centreX, top);
+        peakBottom.emplace_back (centreX, bottom);
 
         if (maximum * amplitudeScale >= 0.999f)
-            clipCaps.add (juce::Rectangle<float> (x, plot.getY(), width, 1.5f));
+            out.clipCaps.add (juce::Rectangle<float> (
+                columnX, plot.getY(), std::max (1.0f, columnWidth), 2.0f));
         if (minimum * amplitudeScale <= -0.999f)
-            clipCaps.add (juce::Rectangle<float> (
-                x, plot.getBottom() - 1.5f, width, 1.5f));
+            out.clipCaps.add (juce::Rectangle<float> (
+                columnX, plot.getBottom() - 2.0f, std::max (1.0f, columnWidth), 2.0f));
     }
 
-    const auto makeEnvelope = [] (const std::vector<juce::Point<float>>& top,
-                                  const std::vector<juce::Point<float>>& bottom)
-    {
-        juce::Path path;
-        if (top.empty() || bottom.empty())
-            return path;
-        path.startNewSubPath (top.front());
-        for (std::size_t index = 1; index < top.size(); ++index)
-            path.lineTo (top[index]);
-        for (auto index = bottom.size(); index-- > 0;)
-            path.lineTo (bottom[index]);
-        path.closeSubPath();
-        return path;
-    };
-    const auto peakEnvelope = makeEnvelope (peakTop, peakBottom);
-    const auto rmsEnvelope = makeEnvelope (rmsTop, rmsBottom);
-
-    g.setColour (displayColour.withAlpha (0.12f));
-    g.drawHorizontalLine (juce::roundToInt (centre), plot.getX(), plot.getRight());
-    g.setColour (displayColour.withAlpha (lightBackground ? 0.38f : 0.26f));
-    g.fillPath (peakEnvelope);
-    g.setColour ((lightBackground ? displayColour.brighter (0.08f)
-                                  : colour.brighter (0.45f))
-                     .withAlpha (0.86f));
-    g.fillPath (rmsEnvelope);
-
-    juce::Path peakContour;
     if (! peakTop.empty())
     {
-        peakContour.startNewSubPath (peakTop.front());
+        out.envelope.startNewSubPath (peakTop.front());
+        out.contour.startNewSubPath (peakTop.front());
         for (std::size_t index = 1; index < peakTop.size(); ++index)
-            peakContour.lineTo (peakTop[index]);
-        peakContour.startNewSubPath (peakBottom.front());
+        {
+            out.envelope.lineTo (peakTop[index]);
+            out.contour.lineTo (peakTop[index]);
+        }
+        for (auto index = peakBottom.size(); index-- > 0;)
+            out.envelope.lineTo (peakBottom[index]);
+        out.envelope.closeSubPath();
+
+        out.contour.startNewSubPath (peakBottom.front());
         for (std::size_t index = 1; index < peakBottom.size(); ++index)
-            peakContour.lineTo (peakBottom[index]);
+            out.contour.lineTo (peakBottom[index]);
     }
-    g.setColour ((lightBackground ? displayColour.darker (0.08f)
-                                  : colour.brighter (0.58f))
-                     .withAlpha (lightBackground ? 0.72f : 0.42f));
-    g.strokePath (peakContour, juce::PathStrokeType (0.7f));
-    g.setColour (juce::Colour (0xffff3b30));
-    g.fillRectList (clipCaps);
+}
+
+inline void drawPeakWaveformGeometry (juce::Graphics& g,
+                                      const PeakWaveformGeometry& geometry,
+                                      juce::Colour colour,
+                                      const juce::AffineTransform& transform = {})
+{
+    if (geometry.envelope.isEmpty() && geometry.contour.isEmpty())
+        return;
+
+    const bool lightBackground = waveformRelativeLuminance (theme::workAlternate()) >= 0.30f;
+    const auto displayColour = waveformColourForBackground (colour, theme::workAlternate());
+    const auto fillColour = (lightBackground ? displayColour : colour.brighter (0.28f))
+                                .withAlpha (0.86f);
+    const auto edgeColour = (lightBackground ? displayColour.darker (0.18f)
+                                             : colour.brighter (0.58f))
+                                .withAlpha (0.95f);
+
+    const bool hasTransform = ! transform.isIdentity();
+    if (hasTransform)
+    {
+        g.saveState();
+        g.addTransform (transform);
+    }
+
+    g.setColour (displayColour.withAlpha (0.14f));
+    g.drawHorizontalLine (juce::roundToInt (geometry.centreY),
+                          geometry.plotLeft, geometry.plotRight);
+
+    g.setColour (fillColour);
+    g.fillPath (geometry.envelope);
+
+    g.setColour (edgeColour);
+    g.strokePath (geometry.contour, juce::PathStrokeType (1.0f));
+
+    if (! geometry.clipCaps.isEmpty())
+    {
+        g.setColour (juce::Colour (0xffff3b30));
+        g.fillRectList (geometry.clipCaps);
+    }
+
+    if (hasTransform)
+        g.restoreState();
+}
+
+inline void drawPeakRmsWaveform (juce::Graphics& g, juce::Rectangle<float> area,
+                                 const std::vector<WaveformPeakRms>& waveform,
+                                 juce::Colour colour,
+                                 float amplitudeScale = 1.0f,
+                                 bool perceptualWaveformScale = true)
+{
+    if (waveform.empty() || area.getWidth() < 1.0f || area.getHeight() < 4.0f)
+        return;
+
+    PeakWaveformGeometry geometry;
+    std::vector<juce::Point<float>> peakTop, peakBottom;
+    buildPeakWaveformGeometry (area, waveform, geometry, peakTop, peakBottom,
+                               amplitudeScale, perceptualWaveformScale);
+    drawPeakWaveformGeometry (g, geometry, colour);
 }
 
 inline void drawSampleAccurateWaveform (juce::Graphics& g, juce::Rectangle<float> area,
                                         const std::vector<float>& samples,
                                         std::size_t firstSample, std::size_t lastSample,
-                                        juce::Colour colour, bool boosted,
+                                        juce::Colour colour,
                                         float amplitudeScale = 1.0f,
                                         float pixelsPerSample = 0.0f,
                                         bool perceptualWaveformScale = true)
@@ -191,7 +228,7 @@ inline void drawSampleAccurateWaveform (juce::Graphics& g, juce::Rectangle<float
         const float x = plot.getX() + static_cast<float> (sample - firstSample)
                                      / static_cast<float> (sampleSpan) * plot.getWidth();
         const float y = centre - waveformDisplayAmplitude (
-            samples[sample], boosted, amplitudeScale,
+            samples[sample], amplitudeScale,
             perceptualWaveformScale) * halfHeight;
         points.emplace_back (x, y);
     }

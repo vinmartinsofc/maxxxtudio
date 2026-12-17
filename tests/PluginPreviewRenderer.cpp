@@ -525,10 +525,10 @@ public:
                 drawSampleAccurateWaveform (g, laneArea,
                     samples[static_cast<std::size_t> (lane)], 0,
                     samples[static_cast<std::size_t> (lane)].size() - 1,
-                    trackColour, false);
+                    trackColour);
             else
                 drawPeakRmsWaveform (g, laneArea,
-                    waveform[static_cast<std::size_t> (lane)], trackColour, false);
+                    waveform[static_cast<std::size_t> (lane)], trackColour);
             if (! sampleAccurate)
             {
                 g.setColour (juce::Colour (0xffaeb3bd).withAlpha (0.04f));

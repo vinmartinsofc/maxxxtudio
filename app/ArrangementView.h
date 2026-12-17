@@ -119,7 +119,6 @@ public:
     void toggleTripletGrid();
     void setAudioDataProvider (
         std::function<std::shared_ptr<const AudioFileData> (const std::string&)> provider);
-    void setBoostedWaveforms (bool enabled);
     void navigateLocator (bool forward);
     void addLocatorAtPlayhead();
     void deleteSelectedLocator();
@@ -160,7 +159,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void syncPositions();
-    void updateSizes();
+    void updateSizes (bool sync = true);
     void updateLocatorControls();
     void showLocatorAutomationMenu();
     void zoomAt (double factor, double anchorBeat, int anchorScreenX);
@@ -203,7 +202,6 @@ private:
     std::vector<ZoomSnapshot> zoomHistory;
     bool restoringZoom = false;
     std::function<std::shared_ptr<const AudioFileData> (const std::string&)> audioDataProvider;
-    bool boostedWaveforms = false;
 
     std::unique_ptr<Lanes> lanes;
     std::unique_ptr<Ruler> ruler;

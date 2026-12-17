@@ -9,9 +9,7 @@ class OptionsWindow final : public juce::DocumentWindow
 {
 public:
     OptionsWindow (juce::AudioDeviceManager&, PluginScanner&, bool createEdgeFades,
-                   bool boostWaveforms,
                    std::function<void (bool)> onCreateEdgeFadesChanged,
-                   std::function<void (bool)> onBoostWaveformsChanged,
                    std::function<std::pair<float, float>()> audioInputLevelProvider,
                    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
                    bool showShortcuts = false);

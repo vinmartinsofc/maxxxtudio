@@ -66,13 +66,6 @@ bool loadCreateFadesOnClipEdges()
         && xml->getBoolAttribute ("createFadesOnClipEdges", false);
 }
 
-bool loadBoostWaveforms()
-{
-    const auto xml = juce::XmlDocument::parse (userPreferencesFile());
-    return xml != nullptr && xml->hasTagName ("MAXXXTUDIO_PREFERENCES")
-        && xml->getBoolAttribute ("boostWaveforms", false);
-}
-
 double loadArrangementRatio()
 {
     const auto xml = juce::XmlDocument::parse (userPreferencesFile());
@@ -102,14 +95,6 @@ void saveCreateFadesOnClipEdges (bool enabled)
     xml->setAttribute ("createFadesOnClipEdges", enabled);
     if (! xml->writeTo (userPreferencesFile()))
         juce::Logger::writeToLog ("MainComponent: Could not save preferences.");
-}
-
-void saveBoostWaveforms (bool enabled)
-{
-    auto xml = loadUserPreferences();
-    xml->setAttribute ("boostWaveforms", enabled);
-    if (! xml->writeTo (userPreferencesFile()))
-        juce::Logger::writeToLog ("MainComponent: Could not save waveform display preference.");
 }
 
 void saveArrangementLayout (double ratio, int height)
@@ -2336,7 +2321,6 @@ MainComponent::MainComponent (
     };
 
     createFadesOnClipEdges = loadCreateFadesOnClipEdges();
-    boostWaveforms = loadBoostWaveforms();
     arrangementRatio = loadArrangementRatio();
     arrangementHeight = loadArrangementHeight();
     addAndMakeVisible (themeBackground);
@@ -2383,7 +2367,6 @@ MainComponent::MainComponent (
     focusNativeTab.setTooltip ("Browse MaXXXtudio instruments and effects");
     focusRestoreButton.setTooltip ("Close the focused browser and restore the previous layout (Tab)");
     addAndMakeVisible (arrangement);
-    arrangement.setBoostedWaveforms (boostWaveforms);
     locatorAutomationPanel = std::make_unique<LocatorAutomationPanel> (arrangement);
     locatorAutomationPanel->setArrangementStripMode (true);
     arrangement.addAndMakeVisible (locatorAutomationPanel.get());
@@ -7122,13 +7105,12 @@ void MainComponent::showOptionsWindow (bool showShortcuts)
     if (optionsWindow == nullptr)
     {
         optionsWindow = std::make_unique<OptionsWindow> (
-            engine.audioDeviceManager(), scanner, createFadesOnClipEdges, boostWaveforms,
+            engine.audioDeviceManager(), scanner, createFadesOnClipEdges,
             [this] (bool enabled)
             {
                 createFadesOnClipEdges = enabled;
                 saveCreateFadesOnClipEdges (enabled);
             },
-            [this] (bool enabled) { setBoostedWaveforms (enabled); },
             [this]
             {
                 return std::pair<float, float> {
@@ -7149,15 +7131,6 @@ void MainComponent::showOptionsWindow (bool showShortcuts)
 
     optionsWindow->setVisible (true);
     optionsWindow->toFront (true);
-}
-
-void MainComponent::setBoostedWaveforms (bool enabled)
-{
-    if (boostWaveforms == enabled)
-        return;
-    boostWaveforms = enabled;
-    saveBoostWaveforms (enabled);
-    arrangement.setBoostedWaveforms (enabled);
 }
 
 void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)

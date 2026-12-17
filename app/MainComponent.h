@@ -128,7 +128,6 @@ private:
     void confirmCreateNewProject();
     void createNewProject();
     void showOptionsWindow (bool showShortcuts = false);
-    void setBoostedWaveforms (bool enabled);
     void showMixer();
     void chooseProjectFile (bool open, std::function<void (bool)> onSaveComplete = {});
     double enabledArrangementEndBeat() const;
@@ -306,7 +305,6 @@ private:
     bool showingMixer = false;
     bool followArrangement = false;
     bool createFadesOnClipEdges = false;
-    bool boostWaveforms = false;
     bool audioClipEditorOpen = false;
     bool pianoRollVisible = true;
     bool pianoRollMaximized = false;

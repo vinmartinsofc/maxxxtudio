@@ -300,11 +300,8 @@ class AppearancePreferencesPage final : public juce::Component
 {
 public:
     explicit AppearancePreferencesPage (
-        bool boostWaveforms,
-        std::function<void (bool)> onBoostWaveformsChanged,
         std::function<void (theme::ThemeColors::Variant)> onThemeChanged)
-        : boostWaveformsChanged (std::move (onBoostWaveformsChanged)),
-          themeChanged (std::move (onThemeChanged))
+        : themeChanged (std::move (onThemeChanged))
     {
         title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
         title.setColour (juce::Label::textColourId, theme::text());
@@ -348,17 +345,6 @@ public:
         colorThemeLabel.setText ("Color theme", juce::dontSendNotification);
         colorThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
         addAndMakeVisible (colorThemeLabel);
-
-        boostWaveformsToggle.setButtonText ("Boost quiet waveforms");
-        boostWaveformsToggle.setTooltip (
-            "Apply a gentle display curve to make quiet audio clips easier to see.");
-        boostWaveformsToggle.setToggleState (boostWaveforms, juce::dontSendNotification);
-        boostWaveformsToggle.onClick = [this]
-        {
-            if (boostWaveformsChanged)
-                boostWaveformsChanged (boostWaveformsToggle.getToggleState());
-        };
-        addAndMakeVisible (boostWaveformsToggle);
     }
 
     void resized() override
@@ -369,16 +355,12 @@ public:
         area.removeFromTop (10);
         colorThemeLabel.setBounds (area.removeFromTop (18));
         appThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
-        area.removeFromTop (16);
-        boostWaveformsToggle.setBounds (area.removeFromTop (30));
     }
 
 private:
-    std::function<void (bool)> boostWaveformsChanged;
     std::function<void (theme::ThemeColors::Variant)> themeChanged;
     juce::Label title, description, colorThemeLabel;
     juce::ComboBox appThemeVariants;
-    juce::ToggleButton boostWaveformsToggle;
 };
 
 class ShortcutsPreferencesPage final : public juce::Component
@@ -463,9 +445,7 @@ public:
 OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               PluginScanner& scanner,
                               bool createEdgeFades,
-                              bool boostWaveforms,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
-                              std::function<void (bool)> onBoostWaveformsChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
                               std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
                               bool showShortcuts)
@@ -479,9 +459,7 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     optionsTabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
     optionsTabs->addTab (theme::ui ("Appearance"), theme::panel(),
-                  new AppearancePreferencesPage (boostWaveforms,
-                                                 std::move (onBoostWaveformsChanged),
-                                                 std::move (onThemeVariantChanged)), true);
+                  new AppearancePreferencesPage (std::move (onThemeVariantChanged)), true);
     optionsTabs->addTab ("Shortcuts", theme::panel(),
                   new ShortcutsPreferencesPage(), true);
     optionsTabs->setColour (juce::TabbedComponent::outlineColourId,
