@@ -4038,3 +4038,95 @@ TEST_CASE ("Plugin scanning runs in the isolated worker", "[integration][plugin-
 }
 
 #endif
+
+TEST_CASE ("AudioEngine reports native device parameter tweaks for automation discovery",
+           "[automation]")
+{
+    AudioEngine engine;
+    engine.addTrack (1);
+    const int eqId = engine.addNativeEffect (1, AudioEngine::eqMasterPluginIdentifier);
+    REQUIRE (eqId > 0);
+    auto bridge = engine.deviceParameterBridge (1, eqId);
+    REQUIRE (bridge.hasParameter ("band1_gain"));
+    REQUIRE (bridge.hasParameter ("band1_quality"));
+
+    // Gesture-wrapped edit (knob/band drag)
+    bridge.beginGesture ("band1_gain");
+    bridge.setNormalized ("band1_gain", 0.75f);
+    bridge.endGesture ("band1_gain");
+
+    // Value-only edit (e.g. mouse wheel Q adjustment without beginGesture)
+    bridge.setNormalized ("band1_quality", 0.65f);
+
+    const auto gestures = engine.consumePluginParameterGestures();
+    REQUIRE_FALSE (gestures.empty());
+    bool sawStarted = false, sawEnded = false, sawTouched = false;
+    for (const auto& g : gestures)
+    {
+        CHECK (g.trackId == 1);
+        CHECK (g.deviceId == eqId);
+        if (g.kind == PluginParameterGesture::Kind::Started) sawStarted = true;
+        if (g.kind == PluginParameterGesture::Kind::Ended) sawEnded = true;
+        if (g.kind == PluginParameterGesture::Kind::Touched) sawTouched = true;
+    }
+    CHECK (sawStarted);
+    CHECK (sawEnded);
+    CHECK (sawTouched);
+}
+
+TEST_CASE ("DeviceOn automation enables and bypasses plugins at exact arrangement beats",
+           "[automation]")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    const int utilId = engine.addNativeEffect (1, AudioEngine::utilityPluginIdentifier);
+    REQUIRE (utilId > 0);
+    auto bridge = engine.deviceParameterBridge (1, utilId);
+    REQUIRE (bridge.hasParameter ("gain"));
+    bridge.setNormalized ("gain", 0.0f); // Mute when active, passes 0.25f dry when bypassed
+
+    roll::AutomationEnvelope deviceOn;
+    deviceOn.target.type = roll::AutomationParameterType::DeviceOn;
+    deviceOn.target.pluginIdentifier = AudioEngine::utilityPluginIdentifier;
+    deviceOn.target.deviceIndex = 0;
+    deviceOn.target.currentValue = 1.0;
+    deviceOn.points = { { 0.0, 0.0 }, { 1.0, 1.0 } };
+    engine.setTrackAutomation (1, { deviceOn });
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int s = 0; s < 44100; ++s)
+            source->samples->setSample (ch, s, 0.25f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = std::move (source);
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::String error;
+    REQUIRE (engine.beginOfflineRender (error));
+    TemporaryWavFile output;
+    const auto result = engine.renderMasterToWav (output.file, 0.9, {}, {});
+    const bool bypassedAtEnd = engine.deviceTelemetry (1, utilId).bypassed;
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    CHECK_FALSE (bypassedAtEnd);
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (output.file));
+    REQUIRE (reader != nullptr);
+    juce::AudioBuffer<float> rendered (2, 39690);
+    REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+
+    // First half (beat < 1.0): DeviceOn == 0.0 => Utility bypassed => audio passes (~0.25)
+    CHECK (rendered.getMagnitude (4096, 2048) > 0.15f);
+    // Second half (beat >= 1.0): DeviceOn == 1.0 => Utility active with gain=0 => silenced
+    CHECK (rendered.getMagnitude (32000, 2048) < 0.01f);
+}

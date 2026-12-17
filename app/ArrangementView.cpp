@@ -1683,7 +1683,8 @@ public:
                     drawAutomationEnvelope (g, row, track, automationEditEnvelope, true);
             }
 
-            if (owner.automationTarget.type == roll::AutomationParameterType::PluginParameter)
+            if (owner.automationTarget.type == roll::AutomationParameterType::PluginParameter
+                || owner.automationTarget.type == roll::AutomationParameterType::DeviceOn)
             {
                 const int targetTrackId = owner.automationTargetTrackId >= 0
                     ? owner.automationTargetTrackId : project.selectedTrackId;
@@ -4443,23 +4444,69 @@ private:
         {
             path.startNewSubPath (static_cast<float> (points.front().beat * owner.pixelsPerBeat),
                                   valueY (points.front().value));
-        }
-        for (std::size_t i = 1; i < points.size(); ++i)
-        {
-            const float x = static_cast<float> (points[i].beat * owner.pixelsPerBeat);
-            if (envelope.target.type == roll::AutomationParameterType::Mute)
-                path.lineTo (x, valueY (points[i - 1].value));
-            path.lineTo (x, valueY (points[i].value));
+            for (std::size_t i = 1; i < points.size(); ++i)
+            {
+                const float x = static_cast<float> (points[i].beat * owner.pixelsPerBeat);
+                if (envelope.target.type == roll::AutomationParameterType::Mute
+                    || envelope.target.type == roll::AutomationParameterType::DeviceOn)
+                    path.lineTo (x, valueY (points[i - 1].value));
+                path.lineTo (x, valueY (points[i].value));
+            }
         }
 
-        g.setColour (selected ? theme::accent() : colourFor (track).brighter (0.65f).withAlpha (0.58f));
-        g.strokePath (path, juce::PathStrokeType (selected ? 2.8f : 1.5f));
-        g.setColour (selected ? theme::ThemeColors::text_primary : theme::text().withAlpha (0.72f));
-        for (const auto& point : points)
+        const auto strokeColour = selected
+            ? theme::accent()
+            : colourFor (track).brighter (0.65f).withAlpha (0.58f);
+        if (selected)
         {
+            juce::Path fillPath (path);
+            const float bottomY = top + height;
+            if (points.size() == 1)
+            {
+                fillPath.lineTo (static_cast<float> (getWidth()), bottomY);
+                fillPath.lineTo (0.0f, bottomY);
+            }
+            else
+            {
+                fillPath.lineTo (static_cast<float> (points.back().beat * owner.pixelsPerBeat), bottomY);
+                fillPath.lineTo (static_cast<float> (points.front().beat * owner.pixelsPerBeat), bottomY);
+            }
+            fillPath.closeSubPath();
+            g.setColour (strokeColour.withAlpha (0.11f));
+            g.fillPath (fillPath);
+        }
+
+        if (mode == Mode::AutomationEdit && automationEditTrackId == track.id
+            && automationEditEnvelope.target == envelope.target
+            && automationPointIndex >= 0
+            && automationPointIndex < static_cast<int> (points.size()))
+        {
+            const float activeX = static_cast<float> (
+                points[static_cast<std::size_t> (automationPointIndex)].beat * owner.pixelsPerBeat);
+            g.setColour (theme::accent().withAlpha (0.28f));
+            g.drawVerticalLine (juce::roundToInt (activeX), top - 3.0f, top + height + 3.0f);
+        }
+
+        g.setColour (strokeColour);
+        g.strokePath (path, juce::PathStrokeType (
+            selected ? 2.6f : 1.5f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+        g.setColour (selected ? theme::ThemeColors::text_primary : theme::text().withAlpha (0.72f));
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            const auto& point = points[i];
             const float x = static_cast<float> (point.beat * owner.pixelsPerBeat);
             const float y = valueY (point.value);
-            const float size = selected ? 8.0f : 5.0f;
+            const bool isActivePoint = mode == Mode::AutomationEdit
+                && automationEditTrackId == track.id
+                && automationEditEnvelope.target == envelope.target
+                && static_cast<int> (i) == automationPointIndex;
+            if (isActivePoint)
+            {
+                g.setColour (theme::accent().withAlpha (0.35f));
+                g.fillEllipse (x - 7.0f, y - 7.0f, 14.0f, 14.0f);
+                g.setColour (theme::ThemeColors::text_primary);
+            }
+            const float size = isActivePoint ? 9.0f : (selected ? 8.0f : 5.0f);
             g.fillEllipse (x - size * 0.5f, y - size * 0.5f, size, size);
         }
         juce::String label;
@@ -4476,6 +4523,11 @@ private:
                 break;
             case roll::AutomationParameterType::PluginParameter:
                 label = juce::String::fromUTF8 (envelope.target.parameterName.c_str());
+                break;
+            case roll::AutomationParameterType::DeviceOn:
+                label = juce::String::fromUTF8 (envelope.target.parameterName.c_str());
+                if (label.isEmpty())
+                    label = "Device On";
                 break;
             case roll::AutomationParameterType::AudioClipGain: label = "Clip Gain"; break;
             case roll::AutomationParameterType::AudioClipPitch: label = "Clip Pitch"; break;
@@ -4540,7 +4592,8 @@ private:
         const float height = static_cast<float> (std::max (10, owner.rowHeight (row) - 14));
         const double proportion = std::clamp (1.0 - (static_cast<double> (y) - top) / height, 0.0, 1.0);
         double value = minimum + proportion * (maximum - minimum);
-        if (owner.automationTarget.type == roll::AutomationParameterType::Mute)
+        if (owner.automationTarget.type == roll::AutomationParameterType::Mute
+            || owner.automationTarget.type == roll::AutomationParameterType::DeviceOn)
             value = value >= 0.5 ? 1.0 : 0.0;
         return value;
     }
@@ -4558,7 +4611,8 @@ private:
             return;
         }
 
-        if (owner.automationTarget.type == roll::AutomationParameterType::PluginParameter)
+        if (owner.automationTarget.type == roll::AutomationParameterType::PluginParameter
+            || owner.automationTarget.type == roll::AutomationParameterType::DeviceOn)
         {
             const auto choices = owner.automationParametersProvider
                 ? owner.automationParametersProvider (automationEditTrackId)
@@ -4603,7 +4657,6 @@ private:
         }
 
         const double beat = automationBeatAt (e);
-        const float x = static_cast<float> (beat * owner.pixelsPerBeat);
         const int rowTop = owner.rowTop (row);
         const float rowValueY = static_cast<float> (e.position.y);
         automationPointIndex = -1;
@@ -4615,8 +4668,9 @@ private:
             const float pointY = static_cast<float> (rowTop + 7)
                 + static_cast<float> (std::max (10, owner.rowHeight (row) - 14))
                     * static_cast<float> (1.0 - std::clamp ((point.value - minimum) / (maximum - minimum), 0.0, 1.0));
-            const double distance = std::hypot (static_cast<double> (x - point.beat * owner.pixelsPerBeat),
-                                                static_cast<double> (rowValueY - pointY));
+            const double distance = std::hypot (
+                static_cast<double> (e.position.x - point.beat * owner.pixelsPerBeat),
+                static_cast<double> (rowValueY - pointY));
             if (distance < nearestDistance)
             {
                 nearestDistance = distance;
@@ -4625,36 +4679,115 @@ private:
         }
 
         automationPointWasExisting = automationPointIndex >= 0;
+        automationFreehandDrawing = ! automationPointWasExisting && e.mods.isShiftDown();
         automationDoubleClick = e.getNumberOfClicks() > 1;
         automationWasDragged = false;
+        automationLastDragX = e.position.x;
         if (! automationPointWasExisting)
         {
             automationEditEnvelope.points.push_back ({ beat, automationValueAtY (row, e.position.y) });
-            normalizeAutomationPoints (static_cast<int> (automationEditEnvelope.points.size()) - 1);
+            automationLastDragBeat = -1.0;
+            normalizeAutomationPoints (static_cast<int> (automationEditEnvelope.points.size()) - 1, -1.0);
         }
+        if (automationPointIndex >= 0
+            && automationPointIndex < static_cast<int> (automationEditEnvelope.points.size()))
+            automationLastDragBeat = automationEditEnvelope.points[static_cast<std::size_t> (automationPointIndex)].beat;
+        else
+            automationLastDragBeat = beat;
         updateAutomationPointValueText();
         mode = Mode::AutomationEdit;
         repaint();
     }
 
-    void normalizeAutomationPoints (int pointIndex)
+    void normalizeAutomationPoints (int pointIndex, double previousBeat)
     {
         auto& points = automationEditEnvelope.points;
         if (pointIndex < 0 || pointIndex >= static_cast<int> (points.size()))
             return;
-        const auto movedPoint = points[static_cast<std::size_t> (pointIndex)];
-        for (int i = static_cast<int> (points.size()) - 1; i >= 0; --i)
-            if (i != pointIndex
-                && std::abs (points[static_cast<std::size_t> (i)].beat - movedPoint.beat) < 1.0e-9)
-                points.erase (points.begin() + i);
-        std::sort (points.begin(), points.end(),
-            [] (const auto& a, const auto& b) { return a.beat < b.beat; });
-        const auto found = std::find_if (points.begin(), points.end(),
-            [&movedPoint] (const auto& point)
+
+        constexpr double beatEps = 1.0e-9;
+        constexpr double valueEps = 1.0e-5;
+        auto movedPoint = points[static_cast<std::size_t> (pointIndex)];
+
+        struct TaggedPoint
+        {
+            roll::AutomationPoint point;
+            int orderKey = 0; // 0 = before/normal, 1 = movedPoint, -1 = movedPoint before same-beat neighbor
+            bool isMoved = false;
+        };
+
+        std::vector<TaggedPoint> sameBeatOthers;
+        std::vector<TaggedPoint> otherBeatPoints;
+        otherBeatPoints.reserve (points.size());
+
+        for (int i = 0; i < static_cast<int> (points.size()); ++i)
+        {
+            if (i == pointIndex)
+                continue;
+            const auto& p = points[static_cast<std::size_t> (i)];
+            if (std::abs (p.beat - movedPoint.beat) < beatEps)
             {
-                return point.beat == movedPoint.beat && point.value == movedPoint.value;
+                if (std::abs (p.value - movedPoint.value) < valueEps)
+                    continue;
+                sameBeatOthers.push_back ({ p, i < pointIndex ? -1 : 1, false });
+            }
+            else
+            {
+                otherBeatPoints.push_back ({ p, 0, false });
+            }
+        }
+
+        if (! sameBeatOthers.empty())
+            movedPoint.beat = sameBeatOthers.front().point.beat;
+
+        const bool draggedFromLeft = previousBeat >= 0.0 && previousBeat < movedPoint.beat - beatEps;
+        const bool draggedFromRight = previousBeat >= 0.0 && previousBeat > movedPoint.beat + beatEps;
+        const bool placeMovedBefore = draggedFromLeft
+            || (! draggedFromRight && ! sameBeatOthers.empty() && sameBeatOthers.front().orderKey > 0);
+
+        if (sameBeatOthers.size() >= 2)
+        {
+            // Keep at most 2 points at the same beat (a 90-degree vertical step).
+            if (placeMovedBefore)
+                sameBeatOthers.erase (sameBeatOthers.begin());
+            else
+                sameBeatOthers.pop_back();
+        }
+
+        std::vector<TaggedPoint> combined;
+        combined.reserve (otherBeatPoints.size() + sameBeatOthers.size() + 1);
+        for (const auto& tp : otherBeatPoints)
+            combined.push_back (tp);
+        if (placeMovedBefore)
+        {
+            combined.push_back ({ movedPoint, 0, true });
+            for (const auto& tp : sameBeatOthers)
+                combined.push_back ({ tp.point, 1, false });
+        }
+        else
+        {
+            for (const auto& tp : sameBeatOthers)
+                combined.push_back ({ tp.point, -1, false });
+            combined.push_back ({ movedPoint, 0, true });
+        }
+
+        std::stable_sort (combined.begin(), combined.end(),
+            [beatEps] (const TaggedPoint& a, const TaggedPoint& b)
+            {
+                if (std::abs (a.point.beat - b.point.beat) >= beatEps)
+                    return a.point.beat < b.point.beat;
+                return a.orderKey < b.orderKey;
             });
-        automationPointIndex = found == points.end() ? -1 : static_cast<int> (found - points.begin());
+
+        points.clear();
+        points.reserve (combined.size());
+        automationPointIndex = -1;
+        for (std::size_t i = 0; i < combined.size(); ++i)
+        {
+            points.push_back (combined[i].point);
+            if (combined[i].isMoved)
+                automationPointIndex = static_cast<int> (i);
+        }
     }
 
     void updateAutomationPoint (const juce::MouseEvent& e)
@@ -4662,10 +4795,42 @@ private:
         if (automationPointIndex < 0
             || automationPointIndex >= static_cast<int> (automationEditEnvelope.points.size()))
             return;
-        auto& point = automationEditEnvelope.points[static_cast<std::size_t> (automationPointIndex)];
-        point.beat = automationBeatAt (e);
-        point.value = automationValueAtY (automationEditRow, e.position.y);
-        normalizeAutomationPoints (automationPointIndex);
+
+        const double nextBeat = automationBeatAt (e);
+        const double nextValue = automationValueAtY (automationEditRow, e.position.y);
+        if (automationFreehandDrawing)
+        {
+            const bool beatChanged = std::abs (nextBeat - automationLastDragBeat) > 1.0e-9;
+            const bool freeDistanceMoved = e.mods.isAltDown()
+                && std::abs (e.position.x - automationLastDragX) >= 4.0f;
+            if (beatChanged || freeDistanceMoved)
+            {
+                automationEditEnvelope.points.push_back ({ nextBeat, nextValue });
+                normalizeAutomationPoints (
+                    static_cast<int> (automationEditEnvelope.points.size()) - 1,
+                    automationLastDragBeat);
+                automationLastDragBeat = nextBeat;
+                automationLastDragX = e.position.x;
+            }
+            else
+            {
+                auto& point = automationEditEnvelope.points[static_cast<std::size_t> (automationPointIndex)];
+                point.value = nextValue;
+            }
+        }
+        else
+        {
+            auto& point = automationEditEnvelope.points[static_cast<std::size_t> (automationPointIndex)];
+            const double prevBeat = automationLastDragBeat;
+            point.beat = nextBeat;
+            point.value = nextValue;
+            normalizeAutomationPoints (automationPointIndex, prevBeat);
+            if (automationPointIndex >= 0
+                && automationPointIndex < static_cast<int> (automationEditEnvelope.points.size()))
+                automationLastDragBeat = automationEditEnvelope.points[static_cast<std::size_t> (automationPointIndex)].beat;
+            else
+                automationLastDragBeat = nextBeat;
+        }
         updateAutomationPointValueText();
         repaint();
     }
@@ -4693,6 +4858,7 @@ private:
                         : "Center";
                 break;
             case roll::AutomationParameterType::Mute:
+            case roll::AutomationParameterType::DeviceOn:
                 automationPointValueText = value >= 0.5 ? "On" : "Off";
                 break;
             case roll::AutomationParameterType::SendLevel:
@@ -4724,7 +4890,8 @@ private:
     {
         if (automationEditTrackId < 0)
             return;
-        if (automationPointWasExisting && ! automationWasDragged && ! automationDoubleClick)
+        if (automationPointWasExisting && ! automationWasDragged && ! automationDoubleClick
+            && ! automationFreehandDrawing)
         {
             if (automationPointIndex >= 0
                 && automationPointIndex < static_cast<int> (automationEditEnvelope.points.size()))
@@ -4738,6 +4905,8 @@ private:
             notifyAction ("Could not save automation.", icons::Icon::Automation, false, 1000);
         automationEditTrackId = -1;
         automationPointIndex = -1;
+        automationFreehandDrawing = false;
+        automationLastDragBeat = -1.0;
         automationPointValueText.clear();
     }
 
@@ -6388,6 +6557,9 @@ private:
     juce::String automationPointValueText;
     int automationEditTrackId = -1, automationPointIndex = -1, automationEditRow = -1;
     bool automationPointWasExisting = false, automationWasDragged = false, automationDoubleClick = false;
+    bool automationFreehandDrawing = false;
+    double automationLastDragBeat = -1.0;
+    float automationLastDragX = 0.0f;
     Mode mode = Mode::None;
     MoveAxisLock moveAxisLock = MoveAxisLock::None;
     bool clipMarqueeSelection = false;
@@ -9935,7 +10107,8 @@ void ArrangementView::setAutomationMode (bool enabled)
     automationModeButton.setToggleState (enabled, juce::dontSendNotification);
     automationModeButton.setColour (juce::TextButton::buttonOnColourId, theme::accent());
     automationModeButton.setColour (juce::TextButton::textColourOnId, theme::text());
-    if (enabled && automationTarget.type == roll::AutomationParameterType::PluginParameter)
+    if (enabled && (automationTarget.type == roll::AutomationParameterType::PluginParameter
+                    || automationTarget.type == roll::AutomationParameterType::DeviceOn))
     {
         selectPluginAutomationParameter (
             automationTargetTrackId >= 0 ? automationTargetTrackId : project.selectedTrackId,
@@ -9954,7 +10127,9 @@ void ArrangementView::setAutomationMode (bool enabled)
 void ArrangementView::selectMixerAutomationParameter (
     int trackId, roll::AutomationParameterType type)
 {
-    if (! automationMode || type == roll::AutomationParameterType::PluginParameter)
+    if (! automationMode
+        || type == roll::AutomationParameterType::PluginParameter
+        || type == roll::AutomationParameterType::DeviceOn)
         return;
 
     const auto* track = trackId == 0 ? project.masterTrack.get() : project.track (trackId);
@@ -9969,7 +10144,8 @@ void ArrangementView::selectMixerAutomationParameter (
         case roll::AutomationParameterType::Pan: target.currentValue = track->pan; break;
         case roll::AutomationParameterType::Mute: target.currentValue = track->mute ? 1.0 : 0.0; break;
         case roll::AutomationParameterType::SendLevel:
-        case roll::AutomationParameterType::PluginParameter: return;
+        case roll::AutomationParameterType::PluginParameter:
+        case roll::AutomationParameterType::DeviceOn: return;
     }
 
     const bool targetChanged = automationTargetTrackId != trackId || !(automationTarget == target);
@@ -10088,11 +10264,31 @@ void ArrangementView::selectAudioClipAutomationParameter (
     lanes->repaint();
 }
 
+void ArrangementView::recordTouchedPluginParameter (
+    int trackId, const roll::AutomationTarget& target)
+{
+    if (target.type != roll::AutomationParameterType::PluginParameter
+        && target.type != roll::AutomationParameterType::DeviceOn)
+        return;
+
+    std::erase_if (recentlyTouchedPluginParameters,
+        [trackId, &target] (const auto& entry)
+        {
+            return entry.first == trackId && entry.second == target;
+        });
+    recentlyTouchedPluginParameters.insert (
+        recentlyTouchedPluginParameters.begin(), { trackId, target });
+    if (recentlyTouchedPluginParameters.size() > 16)
+        recentlyTouchedPluginParameters.resize (16);
+}
+
 void ArrangementView::selectPluginAutomationParameter (
     int trackId, const roll::AutomationTarget& target)
 {
-    if (target.type != roll::AutomationParameterType::PluginParameter)
+    if (target.type != roll::AutomationParameterType::PluginParameter
+        && target.type != roll::AutomationParameterType::DeviceOn)
         return;
+    recordTouchedPluginParameter (trackId, target);
     if (trackId != 0)
         project.selectTrack (trackId);
     automationTargetTrackId = trackId;
@@ -10114,11 +10310,48 @@ void ArrangementView::showAutomationTargetMenu()
             && std::any_of (targetTrack->automation.begin(), targetTrack->automation.end(),
                 [&target] (const auto& envelope) { return envelope.target == target; });
     };
-    menu.addSectionHeader (theme::ui ("Mixer"));
-    std::vector<AutomationParameterChoice> choices;
     const int trackId = automationTargetTrackId >= 0
         ? automationTargetTrackId : project.selectedTrackId;
     const auto* track = trackId == 0 ? project.masterTrack.get() : project.track (trackId);
+    struct PluginMenuTarget
+    {
+        int menuId;
+        int trackId;
+        roll::AutomationTarget target;
+    };
+    std::vector<PluginMenuTarget> targets;
+    int nextId = 100;
+
+    if (! recentlyTouchedPluginParameters.empty())
+    {
+        bool addedRecentHeader = false;
+        for (const auto& [recentTrackId, recentTarget] : recentlyTouchedPluginParameters)
+        {
+            const auto available = automationParametersProvider
+                ? automationParametersProvider (recentTrackId)
+                : std::vector<AutomationParameterChoice>();
+            const auto match = std::find_if (available.begin(), available.end(),
+                [&recentTarget] (const auto& choice) { return choice.target == recentTarget; });
+            if (match == available.end())
+                continue;
+            if (! addedRecentHeader)
+            {
+                menu.addSectionHeader (theme::ui ("Recently Touched"));
+                addedRecentHeader = true;
+            }
+            const int id = nextId++;
+            menu.addItem (id, match->label
+                + (hasAutomation (recentTrackId, match->target) ? "  [A]" : ""),
+                true, automationTargetTrackId == recentTrackId
+                    && automationTarget == match->target);
+            targets.push_back ({ id, recentTrackId, match->target });
+        }
+        if (addedRecentHeader)
+            menu.addSeparator();
+    }
+
+    menu.addSectionHeader (theme::ui ("Mixer"));
+    std::vector<AutomationParameterChoice> choices;
     const auto addMixerChoice = [&] (int id, roll::AutomationParameterType type,
                                      const juce::String& label, double value)
     {
@@ -10169,14 +10402,6 @@ void ArrangementView::showAutomationTargetMenu()
             sendTargets.push_back ({ id, target });
         }
 
-    struct PluginMenuTarget
-    {
-        int menuId;
-        int trackId;
-        roll::AutomationTarget target;
-    };
-    std::vector<PluginMenuTarget> targets;
-    int nextId = 100;
     const auto addPluginTargets = [&] (int targetTrackId, const juce::String& section)
     {
         if (! automationParametersProvider)
@@ -10282,6 +10507,11 @@ void ArrangementView::updateAutomationTargetButton()
             if (label.isEmpty())
                 label = theme::ui ("Parametro");
             break;
+        case roll::AutomationParameterType::DeviceOn:
+            label = juce::String::fromUTF8 (automationTarget.parameterName.c_str());
+            if (label.isEmpty())
+                label = theme::ui ("Device On");
+            break;
     }
     automationTargetButton.setButtonText (label);
     automationTargetButton.setTooltip (
@@ -10305,9 +10535,12 @@ void ArrangementView::updateAutomationStatus()
 
     juce::String targetName;
     double value = automationTarget.currentValue;
-    if (automationTarget.type == roll::AutomationParameterType::PluginParameter)
+    if (automationTarget.type == roll::AutomationParameterType::PluginParameter
+        || automationTarget.type == roll::AutomationParameterType::DeviceOn)
     {
         targetName = juce::String::fromUTF8 (automationTarget.parameterName.c_str());
+        if (targetName.isEmpty() && automationTarget.type == roll::AutomationParameterType::DeviceOn)
+            targetName = "Device On";
         const auto choice = std::find_if (choices.begin(), choices.end(),
             [this] (const auto& item) { return item.target == automationTarget; });
         if (choice != choices.end())
@@ -10343,6 +10576,7 @@ void ArrangementView::updateAutomationStatus()
                 break;
             }
             case roll::AutomationParameterType::PluginParameter:
+            case roll::AutomationParameterType::DeviceOn:
                 break;
         }
     }
@@ -10353,7 +10587,8 @@ void ArrangementView::updateAutomationStatus()
                 [this] (const auto& item) { return item.target == automationTarget; });
             envelope != track->automation.end())
             activeEnvelope = &*envelope;
-    if (activeEnvelope != nullptr && automationTarget.type != roll::AutomationParameterType::PluginParameter
+    if (activeEnvelope != nullptr
+        && automationTarget.type != roll::AutomationParameterType::PluginParameter
         && playbackStateProvider && playbackStateProvider())
     {
         value = roll::automationValueAt (*activeEnvelope, playhead, value);
@@ -10373,6 +10608,7 @@ void ArrangementView::updateAutomationStatus()
                                : "Center";
             break;
         case roll::AutomationParameterType::Mute:
+        case roll::AutomationParameterType::DeviceOn:
             valueText = value >= 0.5 ? "On" : "Off";
             break;
         case roll::AutomationParameterType::SendLevel:
@@ -10391,7 +10627,8 @@ void ArrangementView::updateAutomationStatus()
     status += " | " + targetName + (activeEnvelope != nullptr ? " [Automated]: " : " [Available]: ")
             + valueText;
     automationStatusLabel.setText (status, juce::dontSendNotification);
-    automationStatusLabel.setTooltip (status);
+    automationStatusLabel.setTooltip (
+        status + " — Click: point | Drag/Click same beat: 90° step | Shift+Drag: freehand draw | Alt: unsnap");
 }
 
 void ArrangementView::updateAdaptiveGrid()

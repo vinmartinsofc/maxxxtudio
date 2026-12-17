@@ -746,19 +746,7 @@ void RemotePluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             return;
         }
         processRequestPending = false;
-
-        if (InterlockedExchange (&shared->parameterGesturePending, 0) != 0)
-            for (int word = 0; word < pluginworker::parameterGestureWordCount; ++word)
-            {
-                const auto started = static_cast<std::uint32_t> (
-                    InterlockedExchange (&shared->parameterGestureStarted[word], 0));
-                const auto ended = static_cast<std::uint32_t> (
-                    InterlockedExchange (&shared->parameterGestureEnded[word], 0));
-                lastParameterGestureStarted[static_cast<std::size_t> (word)].fetch_or (
-                    started, std::memory_order_release);
-                lastParameterGestureEnded[static_cast<std::size_t> (word)].fetch_or (
-                    ended, std::memory_order_release);
-            }
+        drainSharedParameterEvents();
 
         buffer.clear();
         const int outputSamples = std::min (
@@ -967,15 +955,42 @@ void RemotePluginProcessor::setStateInformation (const void* data, int size)
 #endif
 }
 
-std::vector<std::pair<int, bool>> RemotePluginProcessor::consumeParameterGestureEvents()
+void RemotePluginProcessor::drainSharedParameterEvents() noexcept
 {
-    std::vector<std::pair<int, bool>> events;
+    if (shared == nullptr)
+        return;
+    if (InterlockedExchange (&shared->parameterGesturePending, 0) != 0)
+        for (int word = 0; word < pluginworker::parameterGestureWordCount; ++word)
+        {
+            const auto started = static_cast<std::uint32_t> (
+                InterlockedExchange (&shared->parameterGestureStarted[word], 0));
+            const auto ended = static_cast<std::uint32_t> (
+                InterlockedExchange (&shared->parameterGestureEnded[word], 0));
+            const auto touched = static_cast<std::uint32_t> (
+                InterlockedExchange (&shared->parameterTouched[word], 0));
+            lastParameterGestureStarted[static_cast<std::size_t> (word)].fetch_or (
+                started, std::memory_order_release);
+            lastParameterGestureEnded[static_cast<std::size_t> (word)].fetch_or (
+                ended, std::memory_order_release);
+            lastParameterTouched[static_cast<std::size_t> (word)].fetch_or (
+                touched, std::memory_order_release);
+        }
+}
+
+std::vector<RemotePluginProcessor::ParameterGestureEvent> RemotePluginProcessor::consumeParameterGestureEvents()
+{
+    drainSharedParameterEvents();
+    std::vector<ParameterGestureEvent> events;
     for (int word = 0; word < pluginworker::parameterGestureWordCount; ++word)
     {
         const auto started = lastParameterGestureStarted[static_cast<std::size_t> (word)]
                                  .exchange (0, std::memory_order_acq_rel);
         const auto ended = lastParameterGestureEnded[static_cast<std::size_t> (word)]
                                .exchange (0, std::memory_order_acq_rel);
+        const auto touched = lastParameterTouched[static_cast<std::size_t> (word)]
+                                 .exchange (0, std::memory_order_acq_rel);
+        if ((started | ended | touched) == 0)
+            continue;
         for (int bit = 0; bit < 32; ++bit)
         {
             const auto parameterIndex = word * 32 + bit;
@@ -983,9 +998,11 @@ std::vector<std::pair<int, bool>> RemotePluginProcessor::consumeParameterGesture
                 break;
             const auto mask = std::uint32_t { 1 } << static_cast<unsigned> (bit);
             if ((started & mask) != 0)
-                events.emplace_back (parameterIndex, true);
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Started });
+            if ((touched & mask) != 0 && (started & mask) == 0)
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Touched });
             if ((ended & mask) != 0)
-                events.emplace_back (parameterIndex, false);
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Ended });
         }
     }
     return events;
@@ -1114,9 +1131,9 @@ bool RemotePluginProcessor::showEditor (int, int)
     return false;
 }
 
-std::vector<std::pair<int, bool>> RemotePluginProcessor::consumeParameterGestureEvents()
+std::vector<RemotePluginProcessor::ParameterGestureEvent> RemotePluginProcessor::consumeParameterGestureEvents()
 {
-    std::vector<std::pair<int, bool>> events;
+    std::vector<ParameterGestureEvent> events;
 #if defined(_WIN32)
     for (int word = 0; word < pluginworker::parameterGestureWordCount; ++word)
     {
@@ -1124,6 +1141,10 @@ std::vector<std::pair<int, bool>> RemotePluginProcessor::consumeParameterGesture
                                  .exchange (0, std::memory_order_acq_rel);
         const auto ended = lastParameterGestureEnded[static_cast<std::size_t> (word)]
                                .exchange (0, std::memory_order_acq_rel);
+        const auto touched = lastParameterTouched[static_cast<std::size_t> (word)]
+                                 .exchange (0, std::memory_order_acq_rel);
+        if ((started | ended | touched) == 0)
+            continue;
         for (int bit = 0; bit < 32; ++bit)
         {
             const auto parameterIndex = word * 32 + bit;
@@ -1131,9 +1152,11 @@ std::vector<std::pair<int, bool>> RemotePluginProcessor::consumeParameterGesture
                 break;
             const auto mask = std::uint32_t { 1 } << static_cast<unsigned> (bit);
             if ((started & mask) != 0)
-                events.emplace_back (parameterIndex, true);
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Started });
+            if ((touched & mask) != 0 && (started & mask) == 0)
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Touched });
             if ((ended & mask) != 0)
-                events.emplace_back (parameterIndex, false);
+                events.push_back ({ parameterIndex, ParameterGestureEvent::Kind::Ended });
         }
     }
 #endif

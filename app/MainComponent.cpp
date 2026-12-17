@@ -2075,7 +2075,7 @@ public:
                   std::function<bool (const juce::KeyPress&)> onTransportKeyPress,
                   int automationTrackId = -1,
                   int automationDeviceId = -1,
-                  std::function<void (int, int, int, bool)> onPluginParameterGesture = {})
+                  std::function<void (int, int, int, PluginParameterGesture::Kind)> onPluginParameterGesture = {})
         : DocumentWindow (name, theme::panel(), DocumentWindow::minimiseButton | DocumentWindow::closeButton)
         , onActiveWindowStatusChanged (std::move (onActiveWindowStatusChanged))
         , onTransportKeyPress (std::move (onTransportKeyPress))
@@ -2218,7 +2218,10 @@ public:
     }
 
 private:
-    void parameterValueChanged (int, float) override {}
+    void parameterValueChanged (int parameterIndex, float) override
+    {
+        pendingParameterTouch.store (parameterIndex, std::memory_order_release);
+    }
 
     void parameterGestureChanged (int parameterIndex, bool gestureIsStarting) override
     {
@@ -2233,11 +2236,19 @@ private:
         const int startedParameter = pendingParameterGestureStart.exchange (-1, std::memory_order_acq_rel);
         if (startedParameter >= 0 && isVisible() && ! isMinimised()
             && onPluginParameterGesture)
-            onPluginParameterGesture (automationTrackId, automationDeviceId, startedParameter, true);
+            onPluginParameterGesture (automationTrackId, automationDeviceId, startedParameter,
+                                      PluginParameterGesture::Kind::Started);
+
+        const int touchedParameter = pendingParameterTouch.exchange (-1, std::memory_order_acq_rel);
+        if (touchedParameter >= 0 && touchedParameter != startedParameter
+            && isVisible() && ! isMinimised() && onPluginParameterGesture)
+            onPluginParameterGesture (automationTrackId, automationDeviceId, touchedParameter,
+                                      PluginParameterGesture::Kind::Touched);
 
         const int endedParameter = pendingParameterGestureEnd.exchange (-1, std::memory_order_acq_rel);
         if (endedParameter >= 0 && onPluginParameterGesture)
-            onPluginParameterGesture (automationTrackId, automationDeviceId, endedParameter, false);
+            onPluginParameterGesture (automationTrackId, automationDeviceId, endedParameter,
+                                      PluginParameterGesture::Kind::Ended);
     }
 
     void addTransportKeyListenerRecursively (juce::Component& component)
@@ -2264,9 +2275,10 @@ private:
     juce::AudioProcessorEditor* editorComponent = nullptr;
     std::function<void()> onActiveWindowStatusChanged;
     std::function<bool (const juce::KeyPress&)> onTransportKeyPress;
-    std::function<void (int, int, int, bool)> onPluginParameterGesture;
+    std::function<void (int, int, int, PluginParameterGesture::Kind)> onPluginParameterGesture;
     std::vector<juce::AudioProcessorParameter*> observedParameters;
-    std::atomic<int> pendingParameterGestureStart { -1 }, pendingParameterGestureEnd { -1 };
+    std::atomic<int> pendingParameterGestureStart { -1 }, pendingParameterGestureEnd { -1 },
+                     pendingParameterTouch { -1 };
     int automationTrackId = -1, automationDeviceId = -1;
 };
 
@@ -2899,6 +2911,17 @@ MainComponent::MainComponent (
         for (std::size_t deviceIndex = 0; deviceIndex < devices.size(); ++deviceIndex)
         {
             const auto& device = devices[deviceIndex];
+            ArrangementView::AutomationParameterChoice onOffChoice;
+            onOffChoice.target.type = roll::AutomationParameterType::DeviceOn;
+            onOffChoice.target.pluginIdentifier = device.pluginIdentifier.toStdString();
+            onOffChoice.target.parameterId = "device_on";
+            onOffChoice.target.parameterName = (device.name + " On").toStdString();
+            onOffChoice.target.deviceIndex = static_cast<int> (deviceIndex);
+            onOffChoice.target.currentValue = device.isBypassed ? 0.0 : 1.0;
+            onOffChoice.label = device.name + " "
+                              + juce::String (static_cast<int> (deviceIndex + 1))
+                              + " : Device On";
+            choices.push_back (std::move (onOffChoice));
             for (const auto& parameter : device.automatableParameters)
             {
                 ArrangementView::AutomationParameterChoice choice;
@@ -3466,6 +3489,26 @@ MainComponent::MainComponent (
         project.beginExternalEdit ({ trackId });
         engine.setDeviceBypassed (trackId, deviceId, bypassed);
         project.endEdit();
+
+        const auto devices = engine.devices (trackId);
+        for (std::size_t deviceIndex = 0; deviceIndex < devices.size(); ++deviceIndex)
+        {
+            const auto& device = devices[deviceIndex];
+            if (device.id != deviceId)
+                continue;
+
+            roll::AutomationTarget target;
+            target.type = roll::AutomationParameterType::DeviceOn;
+            target.pluginIdentifier = device.pluginIdentifier.toStdString();
+            target.parameterId = "device_on";
+            target.parameterName = (device.name + " On").toStdString();
+            target.deviceIndex = static_cast<int> (deviceIndex);
+            target.currentValue = bypassed ? 0.0 : 1.0;
+            arrangement.recordTouchedPluginParameter (trackId, target);
+            if (arrangement.getAutomationMode())
+                arrangement.selectPluginAutomationParameter (trackId, target);
+            break;
+        }
     };
     deviceView.onMove = [this] (int trackId, int deviceId, int direction)
     {
@@ -5652,6 +5695,7 @@ void MainComponent::flattenTrack (int trackId)
     std::erase_if (track->automation, [] (const auto& envelope)
     {
         return envelope.target.type == roll::AutomationParameterType::PluginParameter
+            || envelope.target.type == roll::AutomationParameterType::DeviceOn
             || envelope.target.type == roll::AutomationParameterType::AudioClipGain
             || envelope.target.type == roll::AutomationParameterType::AudioClipPitch
             || envelope.target.type == roll::AutomationParameterType::AudioClipFadeIn
@@ -6828,7 +6872,7 @@ void MainComponent::applyMidiMapping (const MidiMapping& mapping, int value, boo
 }
 
 void MainComponent::handlePluginParameterGesture (
-    int trackId, int deviceId, int parameterIndex, bool gestureIsStarting)
+    int trackId, int deviceId, int parameterIndex, PluginParameterGesture::Kind kind)
 {
     const auto active = std::find_if (activeParameterGestures.begin(), activeParameterGestures.end(),
         [trackId, deviceId, parameterIndex] (const auto& gesture)
@@ -6836,13 +6880,13 @@ void MainComponent::handlePluginParameterGesture (
             return gesture.trackId == trackId && gesture.deviceId == deviceId
                 && gesture.parameterIndex == parameterIndex;
         });
-    if (gestureIsStarting)
+    if (kind == PluginParameterGesture::Kind::Started)
     {
         engine.setPluginAutomationOverride (trackId, deviceId, parameterIndex, true);
         if (active == activeParameterGestures.end())
             activeParameterGestures.push_back ({ trackId, deviceId, parameterIndex });
     }
-    else
+    else if (kind == PluginParameterGesture::Kind::Ended)
     {
         if (active != activeParameterGestures.end())
             samplePluginAutomation (trackId, deviceId, parameterIndex);
@@ -6877,7 +6921,9 @@ void MainComponent::handlePluginParameterGesture (
         target.parameterIndex = parameter->index;
         target.deviceIndex = static_cast<int> (deviceIndex);
         target.currentValue = std::clamp (static_cast<double> (parameter->value), 0.0, 1.0);
-        arrangement.selectPluginAutomationParameter (trackId, target);
+        arrangement.recordTouchedPluginParameter (trackId, target);
+        if (arrangement.getAutomationMode())
+            arrangement.selectPluginAutomationParameter (trackId, target);
         samplePluginAutomation (trackId, deviceId, parameterIndex);
         return;
     }
@@ -8311,7 +8357,7 @@ void MainComponent::timerCallback()
         mixerView->refreshMeters();
     for (const auto& gesture : engine.consumePluginParameterGestures())
         handlePluginParameterGesture (gesture.trackId, gesture.deviceId,
-                                      gesture.parameterIndex, gesture.gestureIsStarting);
+                                      gesture.parameterIndex, gesture.kind);
     if (automationRecordingActive)
         for (const auto& gesture : activeParameterGestures)
             samplePluginAutomation (gesture.trackId, gesture.deviceId, gesture.parameterIndex);
@@ -9209,12 +9255,12 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
             },
             trackId, deviceId,
             [this, token] (int parameterTrackId, int parameterDeviceId, int parameterIndex,
-                           bool gestureIsStarting)
+                           PluginParameterGesture::Kind kind)
             {
                 const auto alive = token.lock();
                 if (alive != nullptr && alive->load())
                     handlePluginParameterGesture (parameterTrackId, parameterDeviceId,
-                                                  parameterIndex, gestureIsStarting);
+                                                  parameterIndex, kind);
             });
         windows[deviceId] = std::move (window);
         windows[deviceId]->toFront (true);

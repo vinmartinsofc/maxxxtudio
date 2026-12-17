@@ -17,9 +17,27 @@ TEST_CASE("Automation envelopes interpolate validated breakpoint values")
     REQUIRE(automationValueAt (envelope, 4.0, 0.25) == 1.0);
 
     envelope.points[1].beat = 1.0;
+    REQUIRE(isValidAutomationEnvelope (envelope));
+    REQUIRE(automationValueAt (envelope, 0.5, 0.25) == -1.0);
+    REQUIRE(automationValueAt (envelope, 1.0, 0.25) == 1.0);
+
+    envelope.points.push_back ({ 1.0, 0.5 });
+    REQUIRE_FALSE(isValidAutomationEnvelope (envelope));
+    envelope.points.pop_back();
+    envelope.points[1] = { 0.5, 1.0 };
     REQUIRE_FALSE(isValidAutomationEnvelope (envelope));
     envelope.points[1] = { 3.0, 1.1 };
     REQUIRE_FALSE(isValidAutomationEnvelope (envelope));
+
+    AutomationEnvelope deviceOn;
+    deviceOn.target.type = AutomationParameterType::DeviceOn;
+    deviceOn.target.pluginIdentifier = "MaXXXtudio.EqMaster";
+    deviceOn.target.deviceIndex = 0;
+    deviceOn.target.currentValue = 1.0;
+    deviceOn.points = { { 0.0, 1.0 }, { 2.0, 0.0 } };
+    REQUIRE(isValidAutomationEnvelope (deviceOn));
+    CHECK(automationValueAt (deviceOn, 1.5, 1.0) == 1.0);
+    CHECK(automationValueAt (deviceOn, 2.0, 1.0) == 0.0);
 
     AutomationTarget firstEffect;
     firstEffect.type = AutomationParameterType::PluginParameter;

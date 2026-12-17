@@ -219,6 +219,7 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
             case roll::AutomationParameterType::Mute: targetNode->setAttribute ("type", "mute"); break;
             case roll::AutomationParameterType::SendLevel: targetNode->setAttribute ("type", "sendLevel"); break;
             case roll::AutomationParameterType::PluginParameter: targetNode->setAttribute ("type", "plugin"); break;
+            case roll::AutomationParameterType::DeviceOn: targetNode->setAttribute ("type", "deviceOn"); break;
             case roll::AutomationParameterType::AudioClipGain: targetNode->setAttribute ("type", "audioGain"); break;
             case roll::AutomationParameterType::AudioClipPitch: targetNode->setAttribute ("type", "audioPitch"); break;
             case roll::AutomationParameterType::AudioClipFadeIn: targetNode->setAttribute ("type", "audioFadeIn"); break;
@@ -458,6 +459,8 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
                 envelope.target.type = roll::AutomationParameterType::SendLevel;
             else if (targetType == "plugin")
                 envelope.target.type = roll::AutomationParameterType::PluginParameter;
+            else if (targetType == "deviceOn")
+                envelope.target.type = roll::AutomationParameterType::DeviceOn;
             else if (targetType == "audioGain")
                 envelope.target.type = roll::AutomationParameterType::AudioClipGain;
             else if (targetType == "audioPitch")

@@ -2470,13 +2470,25 @@ bool ProjectModel::cutTime (double start, double end)
                 [] (const auto& a, const auto& b) { return a.beat < b.beat; });
             std::vector<roll::AutomationPoint> normalized;
             normalized.reserve (points.size());
+            int sameBeatCount = 0;
             for (const auto& point : points)
             {
                 if (! normalized.empty()
                     && std::abs (normalized.back().beat - point.beat) <= epsilon)
-                    normalized.back() = point;
+                {
+                    if (sameBeatCount >= 2)
+                        normalized.back() = point;
+                    else
+                    {
+                        normalized.push_back ({ normalized.back().beat, point.value });
+                        ++sameBeatCount;
+                    }
+                }
                 else
+                {
                     normalized.push_back (point);
+                    sameBeatCount = 1;
+                }
             }
             envelope.points = std::move (normalized);
         }
@@ -2514,13 +2526,25 @@ bool ProjectModel::cutTime (double start, double end)
                 [] (const auto& a, const auto& b) { return a.beat < b.beat; });
             std::vector<roll::AutomationPoint> normalized;
             normalized.reserve (points.size());
+            int sameBeatCount = 0;
             for (const auto& point : points)
             {
                 if (! normalized.empty()
                     && std::abs (normalized.back().beat - point.beat) <= epsilon)
-                    normalized.back() = point;
+                {
+                    if (sameBeatCount >= 2)
+                        normalized.back() = point;
+                    else
+                    {
+                        normalized.push_back ({ normalized.back().beat, point.value });
+                        ++sameBeatCount;
+                    }
+                }
                 else
+                {
                     normalized.push_back (point);
+                    sameBeatCount = 1;
+                }
             }
             envelope.points = std::move (normalized);
         }

@@ -240,6 +240,7 @@ struct DeviceTelemetry
     float correlation = 0.0f;
     float balance = 0.0f;
     bool over = false;
+    bool bypassed = false;
     std::uint32_t drumLoadedMask = 0;
     std::uint32_t drumTriggeredMask = 0;
     std::array<std::uint32_t, 15> drumTriggerSeq {};
@@ -265,10 +266,11 @@ struct DeviceParameterBridge
 
 struct PluginParameterGesture
 {
+    enum class Kind { Started, Ended, Touched };
     int trackId = 0;
     int deviceId = 0;
     int parameterIndex = -1;
-    bool gestureIsStarting = false;
+    Kind kind = Kind::Started;
 };
 
 struct WaveformColumn
@@ -477,6 +479,8 @@ public:
             || identifier == meterMasterPluginIdentifier;
     }
 
+    class DeviceParameterObserver;
+
     AudioEngine();
     ~AudioEngine();
 
@@ -603,6 +607,7 @@ private:
         juce::String name, pluginIdentifier;
         bool instrument;
         int groupId = 0;
+        std::shared_ptr<DeviceParameterObserver> parameterObserver;
     };
     struct TrackNodes
     {

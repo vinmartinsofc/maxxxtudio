@@ -25,7 +25,7 @@ inline constexpr int pluginNameLength = 128;
 inline constexpr int errorLength = 512;
 inline constexpr int descriptionLength = 16384;
 inline constexpr int statePathLength = 1024;
-inline constexpr LONG protocolVersion = 8;
+inline constexpr LONG protocolVersion = 9;
 
 enum class Command : LONG
 {
@@ -94,6 +94,7 @@ struct SharedData
     LONG parameterGesturePending = 0;
     LONG parameterGestureStarted[parameterGestureWordCount] {};
     LONG parameterGestureEnded[parameterGestureWordCount] {};
+    LONG parameterTouched[parameterGestureWordCount] {};
     MidiEvent midi[maxMidiEvents] {};
     float audio[maxChannels][maxSamples] {};
 };

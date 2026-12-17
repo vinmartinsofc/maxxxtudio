@@ -87,27 +87,47 @@ bool runOnMessageThreadAndWait (Function&& function)
 class ParameterGestureRelay final : public juce::AudioProcessorParameter::Listener
 {
 public:
-    explicit ParameterGestureRelay (pluginworker::SharedData* sharedData) : shared (sharedData) {}
+    ParameterGestureRelay (pluginworker::SharedData* sharedData,
+                           std::atomic<bool>& suppressFlag)
+        : shared (sharedData), suppressed (suppressFlag)
+    {
+    }
 
-    void parameterValueChanged (int, float) override {}
+    void parameterValueChanged (int parameterIndex, float newValue) override
+    {
+        if (suppressed.load (std::memory_order_acquire)
+            || shared == nullptr
+            || parameterIndex < 0 || parameterIndex >= pluginworker::maxParameters)
+            return;
+
+        InterlockedExchange (&shared->parameterValues[parameterIndex],
+                             pluginworker::floatToBits (newValue));
+        const auto word = parameterIndex / 32;
+        const auto mask = static_cast<LONG> (
+            std::uint32_t { 1 } << static_cast<unsigned> (parameterIndex % 32));
+        InterlockedOr (&shared->parameterTouched[word], mask);
+        InterlockedExchange (&shared->parameterGesturePending, 1);
+    }
 
     void parameterGestureChanged (int parameterIndex, bool gestureIsStarting) override
     {
-        if (shared != nullptr
-            && parameterIndex >= 0 && parameterIndex < pluginworker::maxParameters)
-        {
-            const auto word = parameterIndex / 32;
-            const auto mask = static_cast<LONG> (
-                std::uint32_t { 1 } << static_cast<unsigned> (parameterIndex % 32));
-            InterlockedOr (gestureIsStarting ? &shared->parameterGestureStarted[word]
-                                             : &shared->parameterGestureEnded[word],
-                           mask);
-            InterlockedExchange (&shared->parameterGesturePending, 1);
-        }
+        if (suppressed.load (std::memory_order_acquire)
+            || shared == nullptr
+            || parameterIndex < 0 || parameterIndex >= pluginworker::maxParameters)
+            return;
+
+        const auto word = parameterIndex / 32;
+        const auto mask = static_cast<LONG> (
+            std::uint32_t { 1 } << static_cast<unsigned> (parameterIndex % 32));
+        InterlockedOr (gestureIsStarting ? &shared->parameterGestureStarted[word]
+                                         : &shared->parameterGestureEnded[word],
+                       mask);
+        InterlockedExchange (&shared->parameterGesturePending, 1);
     }
 
 private:
     pluginworker::SharedData* shared = nullptr;
+    std::atomic<bool>& suppressed;
 };
 
 class SharedPlayHead final : public juce::AudioPlayHead
@@ -340,16 +360,19 @@ PluginWorkerRuntime::PluginWorkerRuntime (const juce::String& sessionId, DWORD p
     {
         auto* parameter = parameters.getUnchecked (i);
         copyString (shared->parameterNames[i], pluginworker::parameterNameLength, parameter->getName (64));
+        const auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*> (parameter);
         const auto* parameterWithId = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
-        copyString (shared->parameterIds[i], pluginworker::parameterIdLength,
-                    parameterWithId != nullptr ? parameterWithId->paramID : juce::String());
+        const auto parameterId = hosted != nullptr ? hosted->getParameterID()
+            : parameterWithId != nullptr ? parameterWithId->paramID : juce::String();
+        copyString (shared->parameterIds[i], pluginworker::parameterIdLength, parameterId);
         InterlockedExchange (&shared->parameterAutomatable[i],
                              parameter->isAutomatable() ? 1 : 0);
         InterlockedExchange (&shared->parameterValues[i],
                              pluginworker::floatToBits (parameter->getValue()));
     }
 
-    parameterGestureListener = std::make_unique<ParameterGestureRelay> (shared);
+    parameterGestureListener = std::make_unique<ParameterGestureRelay> (
+        shared, suppressParameterNotifications);
     for (auto* parameter : parameters)
         if (parameter != nullptr && parameter->isAutomatable())
             parameter->addListener (parameterGestureListener.get());
@@ -472,6 +495,7 @@ void PluginWorkerRuntime::processRequest (pluginworker::Command command)
 
             const int parameterCount = std::min (static_cast<int> (shared->numParameters),
                                                  processor->getParameters().size());
+            suppressParameterNotifications.store (true, std::memory_order_release);
             for (int i = 0; i < parameterCount; ++i)
             {
                 auto* parameter = processor->getParameters().getUnchecked (i);
@@ -483,6 +507,7 @@ void PluginWorkerRuntime::processRequest (pluginworker::Command command)
                         parameter->setValue (value);
                 }
             }
+            suppressParameterNotifications.store (false, std::memory_order_release);
 
             processor->processBlock (audioBuffer, midi);
             for (int channel = 0; channel < std::min (static_cast<int> (shared->numOutputs),
@@ -562,6 +587,7 @@ void PluginWorkerRuntime::processRequest (pluginworker::Command command)
             {
                 if (runOnMessageThreadAndWait ([this, &state]
                     {
+                        suppressParameterNotifications.store (true, std::memory_order_release);
                         processor->setStateInformation (
                             state.getData(), static_cast<int> (state.getSize()));
                         const auto parameters = processor->getParameters();
@@ -574,6 +600,14 @@ void PluginWorkerRuntime::processRequest (pluginworker::Command command)
                                     pluginworker::floatToBits (parameter->getValue()));
                                 InterlockedExchange (&shared->parameterChanged[i], 0);
                             }
+                        InterlockedExchange (&shared->parameterGesturePending, 0);
+                        for (int w = 0; w < pluginworker::parameterGestureWordCount; ++w)
+                        {
+                            InterlockedExchange (&shared->parameterGestureStarted[w], 0);
+                            InterlockedExchange (&shared->parameterGestureEnded[w], 0);
+                            InterlockedExchange (&shared->parameterTouched[w], 0);
+                        }
+                        suppressParameterNotifications.store (false, std::memory_order_release);
                     }))
                     InterlockedExchange (&shared->result, 1);
                 else

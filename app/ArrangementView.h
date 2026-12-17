@@ -106,6 +106,7 @@ public:
     void toggleAutomationMode();
     void toggleAutomationModeFromKey();
     void selectPluginAutomationParameter (int trackId, const roll::AutomationTarget&);
+    void recordTouchedPluginParameter (int trackId, const roll::AutomationTarget&);
     void selectSendAutomationParameter (int sourceTrackId, int targetReturnId, double value);
     void selectAudioClipAutomationParameter (
         int trackId, int clipId, roll::AutomationParameterType type, double value);
@@ -229,6 +230,7 @@ private:
     bool trackHeadersVisible = true;
     int topControlsHeight = 0;
     int automationTargetTrackId = -1, lastSelectedTrackId = -1;
+    std::vector<std::pair<int, roll::AutomationTarget>> recentlyTouchedPluginParameters;
     int trackReorderSourceId = -1;
     int trackReorderDropIndex = -1;
     int trackSelectionAnchorId = -1;

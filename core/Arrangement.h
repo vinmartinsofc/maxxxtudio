@@ -21,7 +21,7 @@ struct TrackSend
     bool operator== (const TrackSend&) const = default;
 };
 enum class AutomationParameterType {
-    Volume, Pan, Mute, SendLevel, PluginParameter,
+    Volume, Pan, Mute, SendLevel, PluginParameter, DeviceOn,
     AudioClipGain, AudioClipPitch, AudioClipFadeIn, AudioClipFadeOut
 };
 
@@ -40,6 +40,9 @@ struct AutomationTarget
             return false;
         if (type == AutomationParameterType::SendLevel)
             return sendTargetTrackId == other.sendTargetTrackId;
+        if (type == AutomationParameterType::DeviceOn)
+            return pluginIdentifier == other.pluginIdentifier
+                && (deviceIndex < 0 || other.deviceIndex < 0 || deviceIndex == other.deviceIndex);
         if (type != AutomationParameterType::PluginParameter)
             if (type == AutomationParameterType::AudioClipGain
                 || type == AutomationParameterType::AudioClipPitch
@@ -71,7 +74,7 @@ inline double automationValueAt (const AutomationEnvelope& envelope, double beat
 {
     if (envelope.points.empty())
         return fallback;
-    if (beat <= envelope.points.front().beat)
+    if (beat < envelope.points.front().beat)
         return envelope.points.front().value;
     if (beat >= envelope.points.back().beat)
         return envelope.points.back().value;
@@ -79,6 +82,9 @@ inline double automationValueAt (const AutomationEnvelope& envelope, double beat
     const auto next = std::upper_bound (envelope.points.begin(), envelope.points.end(), beat,
         [] (double position, const AutomationPoint& point) { return position < point.beat; });
     const auto previous = next - 1;
+    if (envelope.target.type == AutomationParameterType::Mute
+        || envelope.target.type == AutomationParameterType::DeviceOn)
+        return previous->value;
     const double length = next->beat - previous->beat;
     const double proportion = length > 0.0 ? (beat - previous->beat) / length : 0.0;
     return previous->value + (next->value - previous->value) * proportion;
@@ -93,6 +99,7 @@ inline std::pair<double, double> automationValueRange (AutomationParameterType t
         case AutomationParameterType::Mute: return { 0.0, 1.0 };
         case AutomationParameterType::SendLevel: return { 0.0, 2.0 };
         case AutomationParameterType::PluginParameter: return { 0.0, 1.0 };
+        case AutomationParameterType::DeviceOn: return { 0.0, 1.0 };
         case AutomationParameterType::AudioClipGain: return { -24.0, 24.0 };
         case AutomationParameterType::AudioClipPitch: return { -25.0, 25.0 };
         case AutomationParameterType::AudioClipFadeIn: return { 0.0, 64.0 };
@@ -111,6 +118,9 @@ inline bool isValidAutomationEnvelope (const AutomationEnvelope& envelope)
             || envelope.target.deviceIndex < -1
             || (envelope.target.parameterId.empty() && envelope.target.parameterIndex < 0)))
         return false;
+    if (envelope.target.type == AutomationParameterType::DeviceOn
+        && (envelope.target.pluginIdentifier.empty() || envelope.target.deviceIndex < -1))
+        return false;
     if (envelope.target.type == AutomationParameterType::SendLevel
         && envelope.target.sendTargetTrackId < 1)
         return false;
@@ -126,10 +136,14 @@ inline bool isValidAutomationEnvelope (const AutomationEnvelope& envelope)
         || envelope.target.currentValue < minimum || envelope.target.currentValue > maximum)
         return false;
     double previousBeat = -1.0;
+    int sameBeatCount = 0;
     for (const auto& point : envelope.points)
     {
-        if (! std::isfinite (point.beat) || point.beat < 0.0 || point.beat <= previousBeat
+        if (! std::isfinite (point.beat) || point.beat < 0.0 || point.beat < previousBeat
             || ! std::isfinite (point.value) || point.value < minimum || point.value > maximum)
+            return false;
+        sameBeatCount = (point.beat == previousBeat) ? sameBeatCount + 1 : 1;
+        if (sameBeatCount > 2)
             return false;
         previousBeat = point.beat;
     }

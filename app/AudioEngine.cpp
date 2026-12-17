@@ -1381,27 +1381,54 @@ public:
     {
     }
 
+    struct DeviceBindingTarget
+    {
+        juce::String pluginIdentifier;
+        juce::AudioProcessorGraph::Node::Ptr node;
+        int deviceIndex = -1;
+    };
+
     void setAutomation (const std::vector<roll::AutomationEnvelope>& envelopes,
-                        const std::vector<std::tuple<juce::String, juce::AudioProcessor*, int>>& devices)
+                        const std::vector<DeviceBindingTarget>& devices)
     {
         const juce::CriticalSection::ScopedLockType processorLock (getCallbackLock());
         std::vector<Binding> bindings;
+        std::vector<BypassBinding> bypassBindings;
         for (const auto& envelope : envelopes)
         {
-            if (envelope.target.type != roll::AutomationParameterType::PluginParameter)
+            if (envelope.target.type != roll::AutomationParameterType::PluginParameter
+                && envelope.target.type != roll::AutomationParameterType::DeviceOn)
                 continue;
 
             const auto device = std::find_if (devices.begin(), devices.end(),
                 [&envelope] (const auto& item)
                 {
-                    return std::get<0> (item) == juce::String (envelope.target.pluginIdentifier)
+                    return item.pluginIdentifier == juce::String (envelope.target.pluginIdentifier)
                         && (envelope.target.deviceIndex < 0
-                            || std::get<2> (item) == envelope.target.deviceIndex);
+                            || item.deviceIndex == envelope.target.deviceIndex);
                 });
-            if (device == devices.end() || std::get<1> (*device) == nullptr)
+            if (device == devices.end() || device->node == nullptr)
                 continue;
 
-            auto* processor = std::get<1> (*device);
+            if (envelope.target.type == roll::AutomationParameterType::DeviceOn)
+            {
+                bool manualBypassed = device->node->isBypassed();
+                bool manualBypassCaptured = false;
+                if (const auto current = std::find_if (localBypassBindings.begin(), localBypassBindings.end(),
+                        [&device] (const auto& binding) { return binding.node == device->node; });
+                    current != localBypassBindings.end())
+                {
+                    manualBypassed = current->manualBypassed;
+                    manualBypassCaptured = current->manualBypassCaptured;
+                }
+                bypassBindings.push_back ({ device->node, envelope, device->deviceIndex,
+                                            manualBypassed, manualBypassCaptured });
+                continue;
+            }
+
+            auto* processor = device->node->getProcessor();
+            if (processor == nullptr)
+                continue;
             const juce::ScopedLock pluginCallbackLock (processor->getCallbackLock());
             int index = 0;
             juce::AudioProcessorParameter* match = nullptr;
@@ -1438,13 +1465,14 @@ public:
                     manualValue = current->manualValue;
                     manualValueCaptured = current->manualValueCaptured;
                 }
-                bindings.push_back ({ processor, match, envelope, std::get<2> (*device),
+                bindings.push_back ({ processor, match, envelope, device->deviceIndex,
                                       manualValue, manualValueCaptured });
             }
         }
 
         const juce::SpinLock::ScopedLockType lock (bindingLock);
         pendingBindings.swap (bindings);
+        pendingBypassBindings.swap (bypassBindings);
         ++pendingVersion;
     }
 
@@ -1454,10 +1482,29 @@ public:
         const juce::SpinLock::ScopedLockType lock (bindingLock);
         pendingBindings.clear();
         localBindings.clear();
+        pendingBypassBindings.clear();
+        localBypassBindings.clear();
         ++pendingVersion;
         localVersion = pendingVersion;
         wasPlaying = false;
         needsRestore = false;
+    }
+
+    void setManualBypassState (int deviceIndex, bool bypassed)
+    {
+        const juce::SpinLock::ScopedLockType lock (bindingLock);
+        for (auto& binding : pendingBypassBindings)
+            if (binding.deviceIndex == deviceIndex)
+            {
+                binding.manualBypassed = bypassed;
+                binding.manualBypassCaptured = true;
+            }
+        for (auto& binding : localBypassBindings)
+            if (binding.deviceIndex == deviceIndex)
+            {
+                binding.manualBypassed = bypassed;
+                binding.manualBypassCaptured = true;
+            }
     }
 
     void setManualOverride (int deviceIndex, int parameterIndex, bool enabled)
@@ -1482,6 +1529,7 @@ public:
             if (lock.isLocked() && pendingVersion != localVersion)
             {
                 localBindings.swap (pendingBindings);
+                localBypassBindings.swap (pendingBypassBindings);
                 localVersion = pendingVersion;
             }
         }
@@ -1510,6 +1558,16 @@ public:
                     else
                         restored = false;
                 }
+                for (const auto& binding : localBypassBindings)
+                {
+                    if (binding.node == nullptr)
+                        continue;
+                    const bool targetBypassed = binding.manualBypassCaptured
+                        ? binding.manualBypassed
+                        : (binding.envelope.target.currentValue < 0.5);
+                    if (binding.node->isBypassed() != targetBypassed)
+                        binding.node->setBypassed (targetBypassed);
+                }
                 needsRestore = ! restored;
             }
             wasPlaying = false;
@@ -1518,6 +1576,37 @@ public:
 
         wasPlaying = true;
         needsRestore = false;
+        double activeBeat = 0.0;
+        bool hasActiveBeat = false;
+        for (int segmentIndex = 0; segmentIndex < shared.plan.count; ++segmentIndex)
+        {
+            const auto& segment = shared.plan.seg[segmentIndex];
+            if (segment.samples <= 0)
+                continue;
+            activeBeat = segment.a;
+            hasActiveBeat = true;
+            break;
+        }
+
+        if (hasActiveBeat)
+        {
+            for (auto& binding : localBypassBindings)
+            {
+                if (binding.node == nullptr)
+                    continue;
+                if (! binding.manualBypassCaptured)
+                {
+                    binding.manualBypassed = binding.node->isBypassed();
+                    binding.manualBypassCaptured = true;
+                }
+                const bool active = roll::automationValueAt (
+                    binding.envelope, activeBeat, binding.envelope.target.currentValue) >= 0.5;
+                const bool targetBypassed = ! active;
+                if (binding.node->isBypassed() != targetBypassed)
+                    binding.node->setBypassed (targetBypassed);
+            }
+        }
+
         for (auto& binding : localBindings)
         {
             if (isManuallyOverridden (binding))
@@ -1531,17 +1620,10 @@ public:
                     binding.manualValue = binding.parameter->getValue();
                     binding.manualValueCaptured = true;
                 }
-                for (int segmentIndex = 0; segmentIndex < shared.plan.count; ++segmentIndex)
-                {
-                    const auto& segment = shared.plan.seg[segmentIndex];
-                    if (segment.samples <= 0)
-                        continue;
-                    const double beat = segment.a;
+                if (hasActiveBeat)
                     binding.parameter->setValue (static_cast<float> (
                         roll::automationValueAt (
-                            binding.envelope, beat, binding.envelope.target.currentValue)));
-                    break;
-                }
+                            binding.envelope, activeBeat, binding.envelope.target.currentValue)));
             }
         }
     }
@@ -1570,6 +1652,15 @@ private:
         bool manualValueCaptured = false;
     };
 
+    struct BypassBinding
+    {
+        juce::AudioProcessorGraph::Node::Ptr node;
+        roll::AutomationEnvelope envelope;
+        int deviceIndex = -1;
+        bool manualBypassed = false;
+        bool manualBypassCaptured = false;
+    };
+
     static std::uint64_t overrideKey (int deviceIndex, int parameterIndex)
     {
         return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (deviceIndex + 1)) << 32)
@@ -1585,6 +1676,7 @@ private:
     const BlockShared& shared;
     juce::SpinLock bindingLock;
     std::vector<Binding> pendingBindings, localBindings;
+    std::vector<BypassBinding> pendingBypassBindings, localBypassBindings;
     std::uint64_t pendingVersion = 0, localVersion = 0;
     std::atomic<std::uint64_t> manualOverride { 0 };
     bool wasPlaying = false, needsRestore = false;
@@ -2548,10 +2640,10 @@ void AudioEngine::rewireMaster()
     clearConnectionsOf (m->automationNode->nodeID);
     clearConnectionsOf (m->mixer->nodeID);
     for (auto& d : m->devices) clearConnectionsOf (d.node->nodeID);
-    std::vector<std::tuple<juce::String, juce::AudioProcessor*, int>> devices;
+    std::vector<TrackAutomationProcessor::DeviceBindingTarget> devices;
     for (std::size_t i = 0; i < m->devices.size(); ++i)
-        devices.emplace_back (m->devices[i].pluginIdentifier, m->devices[i].node->getProcessor(),
-                              static_cast<int> (i));
+        devices.push_back ({ m->devices[i].pluginIdentifier, m->devices[i].node,
+                             static_cast<int> (i) });
     static_cast<TrackAutomationProcessor*> (m->automationProcessor)
         ->setAutomation (m->automation, devices);
 
@@ -2602,10 +2694,10 @@ void AudioEngine::rewire (TrackNodes& t)
 
     using AG = juce::AudioProcessorGraph;
     const int midi = AG::midiChannelIndex;
-    std::vector<std::tuple<juce::String, juce::AudioProcessor*, int>> devices;
+    std::vector<TrackAutomationProcessor::DeviceBindingTarget> devices;
     for (std::size_t i = 0; i < t.devices.size(); ++i)
-        devices.emplace_back (t.devices[i].pluginIdentifier, t.devices[i].node->getProcessor(),
-                              static_cast<int> (i));
+        devices.push_back ({ t.devices[i].pluginIdentifier, t.devices[i].node,
+                             static_cast<int> (i) });
     static_cast<TrackAutomationProcessor*> (t.automationProcessor)
         ->setAutomation (t.automation, devices);
 
@@ -2974,10 +3066,10 @@ void AudioEngine::setTrackAutomation (int trackId,
         send.processor->setAutomation (envelope != automation.end()
             ? std::make_shared<const roll::AutomationEnvelope> (*envelope) : nullptr);
     }
-    std::vector<std::tuple<juce::String, juce::AudioProcessor*, int>> devices;
+    std::vector<TrackAutomationProcessor::DeviceBindingTarget> devices;
     for (std::size_t i = 0; i < track->devices.size(); ++i)
-        devices.emplace_back (track->devices[i].pluginIdentifier,
-                              track->devices[i].node->getProcessor(), static_cast<int> (i));
+        devices.push_back ({ track->devices[i].pluginIdentifier,
+                             track->devices[i].node, static_cast<int> (i) });
     static_cast<TrackAutomationProcessor*> (track->automationProcessor)
         ->setAutomation (automation, devices);
 }
@@ -3951,6 +4043,121 @@ bool AudioEngine::canAcceptPlugin (int trackId, const juce::PluginDescription& d
     return ! t->audioTrack || ! description.isInstrument;
 }
 
+class AudioEngine::DeviceParameterObserver final : public juce::AudioProcessorParameter::Listener
+{
+public:
+    explicit DeviceParameterObserver (juce::AudioProcessor& targetProcessor)
+        : processor (targetProcessor)
+    {
+        for (auto* parameter : processor.getParameters())
+            if (parameter != nullptr && parameter->isAutomatable())
+            {
+                parameter->addListener (this);
+                observed.push_back (parameter);
+            }
+    }
+
+    ~DeviceParameterObserver() override
+    {
+        for (auto* parameter : observed)
+            if (parameter != nullptr)
+                parameter->removeListener (this);
+    }
+
+    void setSuppressed (bool shouldSuppress) noexcept
+    {
+        suppressed.store (shouldSuppress, std::memory_order_release);
+        if (! shouldSuppress)
+            clearPending();
+    }
+
+    void clearPending() noexcept
+    {
+        pending.store (false, std::memory_order_release);
+        for (std::size_t word = 0; word < wordCount; ++word)
+        {
+            startedWords[word].store (0, std::memory_order_release);
+            endedWords[word].store (0, std::memory_order_release);
+            touchedWords[word].store (0, std::memory_order_release);
+        }
+    }
+
+    void parameterValueChanged (int parameterIndex, float) override
+    {
+        if (suppressed.load (std::memory_order_acquire)
+            || parameterIndex < 0 || parameterIndex >= maxObservedParameters)
+            return;
+        const auto word = static_cast<std::size_t> (parameterIndex / 32);
+        const auto mask = std::uint32_t { 1 } << static_cast<unsigned> (parameterIndex % 32);
+        touchedWords[word].fetch_or (mask, std::memory_order_release);
+        pending.store (true, std::memory_order_release);
+    }
+
+    void parameterGestureChanged (int parameterIndex, bool gestureIsStarting) override
+    {
+        if (suppressed.load (std::memory_order_acquire)
+            || parameterIndex < 0 || parameterIndex >= maxObservedParameters)
+            return;
+        const auto word = static_cast<std::size_t> (parameterIndex / 32);
+        const auto mask = std::uint32_t { 1 } << static_cast<unsigned> (parameterIndex % 32);
+        if (gestureIsStarting)
+            startedWords[word].fetch_or (mask, std::memory_order_release);
+        else
+            endedWords[word].fetch_or (mask, std::memory_order_release);
+        pending.store (true, std::memory_order_release);
+    }
+
+    void drainEvents (int trackId, int deviceId, int parameterCount,
+                      std::vector<PluginParameterGesture>& out)
+    {
+        if (! pending.exchange (false, std::memory_order_acq_rel))
+            return;
+        const int clampedCount = std::min (parameterCount, maxObservedParameters);
+        for (std::size_t word = 0; word < wordCount; ++word)
+        {
+            const auto started = startedWords[word].exchange (0, std::memory_order_acq_rel);
+            const auto ended = endedWords[word].exchange (0, std::memory_order_acq_rel);
+            const auto touched = touchedWords[word].exchange (0, std::memory_order_acq_rel);
+            if ((started | ended | touched) == 0)
+                continue;
+            for (int bit = 0; bit < 32; ++bit)
+            {
+                const int paramIdx = static_cast<int> (word) * 32 + bit;
+                if (paramIdx >= clampedCount)
+                    break;
+                const auto mask = std::uint32_t { 1 } << static_cast<unsigned> (bit);
+                if ((started & mask) != 0)
+                    out.push_back ({ trackId, deviceId, paramIdx, PluginParameterGesture::Kind::Started });
+                if ((touched & mask) != 0 && (started & mask) == 0)
+                    out.push_back ({ trackId, deviceId, paramIdx, PluginParameterGesture::Kind::Touched });
+                if ((ended & mask) != 0)
+                    out.push_back ({ trackId, deviceId, paramIdx, PluginParameterGesture::Kind::Ended });
+            }
+        }
+    }
+
+private:
+    static constexpr int maxObservedParameters = 4096;
+    static constexpr std::size_t wordCount = (maxObservedParameters + 31) / 32;
+    juce::AudioProcessor& processor;
+    std::vector<juce::AudioProcessorParameter*> observed;
+    std::atomic<bool> suppressed { false };
+    std::atomic<bool> pending { false };
+    std::array<std::atomic<std::uint32_t>, wordCount> startedWords {}, endedWords {}, touchedWords {};
+};
+
+namespace
+{
+void attachDeviceParameterObserver (
+    juce::AudioProcessorGraph::Node::Ptr node,
+    std::shared_ptr<AudioEngine::DeviceParameterObserver>& observer)
+{
+    if (node != nullptr)
+        if (auto* processor = node->getProcessor())
+            observer = std::make_shared<AudioEngine::DeviceParameterObserver> (*processor);
+}
+}
+
 void AudioEngine::addDevice (int trackId, const juce::PluginDescription& desc,
                              std::function<void (const juce::String&, int)> onDone,
                              int insertionIndex, bool allowDuplicate)
@@ -4021,6 +4228,7 @@ void AudioEngine::addDevice (int trackId, const juce::PluginDescription& desc,
                 onDone ("Could not add the plugin to the audio graph.", 0);
                 return;
             }
+            attachDeviceParameterObserver (d.node, d.parameterObserver);
 
             if (d.instrument)
             {
@@ -4072,6 +4280,7 @@ int AudioEngine::addDrumRack (int trackId)
     device.node = seqGraph.addNode (std::make_unique<DrumRackProcessor>());
     if (device.node == nullptr)
         return 0;
+    attachDeviceParameterObserver (device.node, device.parameterObserver);
 
     if (! track->devices.empty() && track->devices.front().instrument)
     {
@@ -4179,6 +4388,7 @@ int AudioEngine::addNativeEffect (int trackId, const juce::String& identifier, i
                         dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
                     parameterWithId != nullptr && parameterWithId->paramID == "mix")
                     parameter->setValueNotifyingHost (1.0f);
+    attachDeviceParameterObserver (device.node, device.parameterObserver);
 
     const int firstEffect = ! track->devices.empty() && track->devices.front().instrument ? 1 : 0;
     const int index = insertionIndex < 0
@@ -4487,10 +4697,13 @@ bool AudioEngine::ungroupDevices (int trackId, const std::vector<int>& deviceIds
 void AudioEngine::setDeviceBypassed (int trackId, int deviceId, bool bypassed)
 {
     if (auto* t = find (trackId))
-        for (auto& d : t->devices)
-            if (d.id == deviceId)
+        for (std::size_t i = 0; i < t->devices.size(); ++i)
+            if (t->devices[i].id == deviceId)
             {
-                d.node->setBypassed (bypassed);
+                t->devices[i].node->setBypassed (bypassed);
+                if (t->automationProcessor != nullptr)
+                    static_cast<TrackAutomationProcessor*> (t->automationProcessor)
+                        ->setManualBypassState (static_cast<int> (i), bypassed);
                 break;
             }
 }
@@ -4574,12 +4787,34 @@ std::vector<PluginParameterGesture> AudioEngine::consumePluginParameterGestures(
     std::vector<PluginParameterGesture> gestures;
     for (auto& [trackId, track] : tracks)
         for (auto& device : track.devices)
-            if (device.node != nullptr)
-                if (auto* remote = dynamic_cast<RemotePluginProcessor*> (device.node->getProcessor()))
-                    for (const auto& [parameterIndex, gestureIsStarting]
-                         : remote->consumeParameterGestureEvents())
-                        gestures.push_back (
-                            { trackId, device.id, parameterIndex, gestureIsStarting });
+        {
+            if (device.node == nullptr)
+                continue;
+            auto* processor = device.node->getProcessor();
+            if (processor == nullptr)
+                continue;
+            if (device.parameterObserver != nullptr)
+                device.parameterObserver->drainEvents (
+                    trackId, device.id, processor->getParameters().size(), gestures);
+            if (auto* remote = dynamic_cast<RemotePluginProcessor*> (processor))
+                for (const auto& event : remote->consumeParameterGestureEvents())
+                {
+                    auto kind = PluginParameterGesture::Kind::Started;
+                    switch (event.kind)
+                    {
+                        case RemotePluginProcessor::ParameterGestureEvent::Kind::Started:
+                            kind = PluginParameterGesture::Kind::Started;
+                            break;
+                        case RemotePluginProcessor::ParameterGestureEvent::Kind::Ended:
+                            kind = PluginParameterGesture::Kind::Ended;
+                            break;
+                        case RemotePluginProcessor::ParameterGestureEvent::Kind::Touched:
+                            kind = PluginParameterGesture::Kind::Touched;
+                            break;
+                    }
+                    gestures.push_back ({ trackId, device.id, event.parameterIndex, kind });
+                }
+        }
     return gestures;
 }
 
@@ -4650,8 +4885,12 @@ bool AudioEngine::restorePluginState (int trackId, int deviceId, const juce::Mem
             if (device.id == deviceId)
                 if (auto* processor = device.node->getProcessor())
                 {
+                    if (device.parameterObserver != nullptr)
+                        device.parameterObserver->setSuppressed (true);
                     if (state.getSize() > 0)
                         processor->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+                    if (device.parameterObserver != nullptr)
+                        device.parameterObserver->setSuppressed (false);
                     if (auto* remote = dynamic_cast<RemotePluginProcessor*> (processor);
                         remote != nullptr && remote->hasFailed())
                         return false;
@@ -4799,7 +5038,17 @@ DeviceParameterBridge AudioEngine::deviceParameterBridge (int trackId, int devic
 DeviceTelemetry AudioEngine::deviceTelemetry (int trackId, int deviceId) const
 {
     DeviceTelemetry telemetry;
-    auto* processor = deviceProcessor (trackId, deviceId);
+    const auto* track = find (trackId);
+    if (track == nullptr)
+        return telemetry;
+    juce::AudioProcessor* processor = nullptr;
+    for (const auto& device : track->devices)
+        if (device.id == deviceId && device.node != nullptr)
+        {
+            telemetry.bypassed = device.node->isBypassed();
+            processor = device.node->getProcessor();
+            break;
+        }
     if (processor == nullptr)
         return telemetry;
 

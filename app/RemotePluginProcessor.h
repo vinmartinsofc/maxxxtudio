@@ -19,9 +19,16 @@ public:
                                                            juce::String& error);
     ~RemotePluginProcessor() override;
 
+    struct ParameterGestureEvent
+    {
+        enum class Kind { Started, Ended, Touched };
+        int parameterIndex = -1;
+        Kind kind = Kind::Started;
+    };
+
     bool hasFailed() const noexcept { return failed.load (std::memory_order_acquire); }
     bool isInstrument() const noexcept { return instrument; }
-    std::vector<std::pair<int, bool>> consumeParameterGestureEvents();
+    std::vector<ParameterGestureEvent> consumeParameterGestureEvents();
     static bool isPluginEditorForeground();
     static std::vector<juce::Rectangle<int>> pluginEditorWindowBounds();
     static void movePluginEditorWindows (int deltaX);
@@ -63,6 +70,7 @@ private:
 #if defined(_WIN32)
     bool startWorker (const juce::PluginDescription&, juce::String& error);
     bool sendCommand (pluginworker::Command, int timeoutMs, int editorX = -1, int editorY = -1);
+    void drainSharedParameterEvents() noexcept;
 #endif
     void updateParameter (int index, float value) noexcept;
     float readParameter (int index) const noexcept;
@@ -77,7 +85,7 @@ private:
     std::function<void (const juce::String&, const juce::String&)> onFailure;
 #if defined(_WIN32)
     std::array<std::atomic<std::uint32_t>, pluginworker::parameterGestureWordCount>
-        lastParameterGestureStarted {}, lastParameterGestureEnded {};
+        lastParameterGestureStarted {}, lastParameterGestureEnded {}, lastParameterTouched {};
     juce::CriticalSection requestLock;
     juce::CriticalSection stateLock;
     juce::MemoryBlock cachedState;

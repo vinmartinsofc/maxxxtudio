@@ -177,7 +177,7 @@ private:
     void requestMidiLearn (int trackId, MidiMappingTarget);
     void clearMidiMapping (int trackId, MidiMappingTarget);
     void handlePluginParameterGesture (int trackId, int deviceId, int parameterIndex,
-                                       bool gestureIsStarting);
+                                       PluginParameterGesture::Kind kind);
     void samplePluginAutomation (int trackId, int deviceId, int parameterIndex);
     void finishPluginAutomationRecording (bool discard);
     void handleMidiMessageOnMessageThread (int channel, MidiMappingMessageType,

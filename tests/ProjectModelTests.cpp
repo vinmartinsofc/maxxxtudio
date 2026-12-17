@@ -1419,3 +1419,37 @@ TEST_CASE ("ProjectModel does not duplicate a group bus by itself")
     REQUIRE (project.duplicateTrack (groupId) == -1);
     REQUIRE (project.tracks.size() == 3);
 }
+
+TEST_CASE ("ProjectModel preserves 90-degree vertical automation steps across undo and cutTime",
+           "[automation]")
+{
+    ProjectModel project;
+    auto* track = project.addTrack();
+    REQUIRE (track != nullptr);
+    const int trackId = track->id;
+
+    roll::AutomationEnvelope envelope;
+    envelope.target.type = roll::AutomationParameterType::Volume;
+    envelope.target.currentValue = 1.0;
+    envelope.points = { { 0.0, 0.2 }, { 2.0, 0.2 }, { 2.0, 1.0 }, { 6.0, 1.0 } };
+
+    REQUIRE (project.setAutomationEnvelope (trackId, envelope));
+    REQUIRE (project.track (trackId)->automation.size() == 1);
+    REQUIRE (project.track (trackId)->automation.front().points.size() == 4);
+    CHECK (roll::automationValueAt (project.track (trackId)->automation.front(), 1.99, 0.0) < 0.25);
+    CHECK (roll::automationValueAt (project.track (trackId)->automation.front(), 2.0, 0.0) == 1.0);
+
+    REQUIRE (project.undo());
+    REQUIRE (project.track (trackId)->automation.empty());
+    REQUIRE (project.redo());
+    REQUIRE (project.track (trackId)->automation.front().points.size() == 4);
+
+    // Cutting time after the 90-degree step must keep both points at beat 2.0 intact.
+    REQUIRE (project.cutTime (3.0, 4.0));
+    const auto& points = project.track (trackId)->automation.front().points;
+    REQUIRE (points.size() >= 4);
+    CHECK (points[1].beat == 2.0);
+    CHECK (points[2].beat == 2.0);
+    CHECK (points[1].value == 0.2);
+    CHECK (points[2].value == 1.0);
+}

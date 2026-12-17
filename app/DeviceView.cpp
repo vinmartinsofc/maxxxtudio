@@ -1559,11 +1559,14 @@ public:
     bool canMoveRight() const noexcept { return moveRightButton.isEnabled(); }
     void setBypassed (bool bypassed)
     {
+        if (info.isBypassed == bypassed)
+            return;
         info.isBypassed = bypassed;
         bypassButton.setToggleState (bypassed, juce::dontSendNotification);
         bypassButton.setTooltip (bypassed ? "Enable Plugin" : "Bypass Plugin");
         bypassButton.setName (bypassed ? "Plugin Bypassed" : "Active Plugin");
         bypassButton.repaint();
+        repaint();
     }
 
     void setRackState (bool isHeader, bool collapsed, int size)
@@ -2359,8 +2362,14 @@ void DeviceView::timerCallback()
     if (! isVisible() || ! telemetryProvider)
         return;
     for (auto& box : boxes)
-        if (box->isVisible() && box->isNativeDevice())
-            box->updateTelemetry (telemetryProvider (trackId, box->deviceInfo().id));
+    {
+        if (! box->isVisible())
+            continue;
+        const auto telemetry = telemetryProvider (trackId, box->deviceInfo().id);
+        box->setBypassed (telemetry.bypassed);
+        if (box->isNativeDevice())
+            box->updateTelemetry (telemetry);
+    }
 }
 
 bool DeviceView::keyPressed (const juce::KeyPress& key)
