@@ -33,8 +33,7 @@ class MainComponent : public juce::Component, public juce::DragAndDropContainer,
                       private juce::ChangeListener, private juce::Timer
 {
 public:
-    explicit MainComponent (
-        std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged = {});
+    MainComponent();
     ~MainComponent() override;
 
     void paint (juce::Graphics&) override;
@@ -80,7 +79,6 @@ private:
     };
 
     void startSimulatedTask();
-    void applyThemeVariant (theme::ThemeColors::Variant);
     void loadDevice (const juce::PluginDescription&, int trackId = -1, int insertionIndex = -1);
     void addNativeDrumRackToTrack (int trackId);
     juce::String addNativeEffectToTrack (
@@ -246,7 +244,6 @@ private:
     std::unique_ptr<juce::FileChooser> audioExportChooser;
     std::unique_ptr<juce::FileChooser> midiExportChooser;
     std::unique_ptr<class OptionsWindow> optionsWindow;
-    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged;
     std::unique_ptr<GrooveBrowserWindow> grooveBrowserWindow;
     std::unique_ptr<ReferenceMasterWindow> referenceMasterWindow;
     juce::File currentProjectFile;

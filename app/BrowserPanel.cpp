@@ -567,7 +567,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
       scopeMasterCard ("Scope Master", "Real-time waveform",
                        "plugin:MaXXXtudio.ScopeMaster",
                        NativeCategory::Meter, "SCOPE", NativeIconKind::Scope),
-      filterMasterCard ("Filter Master", "4 filters & spectrum",
+      filterMasterCard ("Filter Master", "Filter & spectrum",
                         "plugin:MaXXXtudio.FilterMaster",
                         NativeCategory::Eq, "FILTER", NativeIconKind::Filter),
       meterMasterCard ("Meter Master", "Peak, RMS, DR & corr",

@@ -191,6 +191,8 @@ double estimateAudioBpmInternal (const juce::AudioBuffer<float>& samples, double
     const int numSamples = samples.getNumSamples();
     const int numChannels = samples.getNumChannels();
     const int maxSamples = std::min (numSamples, static_cast<int> (sampleRate * 180.0));
+    if (maxSamples < static_cast<int> (sampleRate * 1.1))
+        return 0.0;
     std::vector<double> energy;
     energy.reserve (static_cast<std::size_t> (maxSamples / hopSize) + 1);
 
@@ -239,6 +241,8 @@ double estimateAudioBpmInternal (const juce::AudioBuffer<float>& samples, double
     }
 
     std::vector<double> candidates;
+    if (peaks.size() < 3)
+        return 0.0;
     candidates.reserve (peaks.size());
     for (std::size_t i = 1; i < peaks.size(); ++i)
     {
@@ -992,6 +996,110 @@ double integratedWarpSourceSamples (const std::vector<roll::AudioWarpMarker>& ma
     return samples;
 }
 
+double findWsolaGrainStart (
+    const juce::AudioBuffer<float>& source,
+    double loopStartSamples,
+    double loopEndSamples,
+    double loopLengthSamples,
+    double targetAnchor,
+    double referenceReadPos,
+    double direction,
+    int searchRadius,
+    int grainSize) noexcept
+{
+    const auto wrapPos = [loopStartSamples, loopEndSamples, loopLengthSamples] (double position) noexcept
+    {
+        if (loopLengthSamples <= 0.0
+            || (position >= loopStartSamples && position < loopEndSamples))
+            return position;
+        double wrapped = std::fmod (position - loopStartSamples, loopLengthSamples);
+        if (wrapped < 0.0)
+            wrapped += loopLengthSamples;
+        return loopStartSamples + wrapped;
+    };
+
+    targetAnchor = wrapPos (targetAnchor);
+    if (searchRadius <= 4 || loopLengthSamples <= 128.0 || source.getNumChannels() <= 0)
+        return targetAnchor;
+
+    const float* mono = source.getReadPointer (0);
+    const int totalSamples = source.getNumSamples();
+    const int corrLen = std::clamp (grainSize / 3, 64, 240);
+    constexpr int coarseStep = 4;
+
+    double refEnergy = 0.0;
+    for (int k = 0; k < corrLen; k += coarseStep)
+    {
+        const int idx = std::clamp (
+            static_cast<int> (wrapPos (referenceReadPos + direction * static_cast<double> (k))),
+            0, totalSamples - 1);
+        const double s = static_cast<double> (mono[idx]);
+        refEnergy += s * s;
+    }
+    if (refEnergy <= 1.0e-8)
+        return targetAnchor;
+
+    const auto scoreDelta = [&] (int delta, int step) noexcept -> double
+    {
+        double dot = 0.0, candEnergy = 0.0;
+        const double base = targetAnchor + direction * static_cast<double> (delta);
+        for (int k = 0; k < corrLen; k += step)
+        {
+            const int rIdx = std::clamp (
+                static_cast<int> (wrapPos (referenceReadPos + direction * static_cast<double> (k))),
+                0, totalSamples - 1);
+            const int cIdx = std::clamp (
+                static_cast<int> (wrapPos (base + direction * static_cast<double> (k))),
+                0, totalSamples - 1);
+            const double r = static_cast<double> (mono[rIdx]);
+            const double c = static_cast<double> (mono[cIdx]);
+            dot += r * c;
+            candEnergy += c * c;
+        }
+        const double norm = std::sqrt (refEnergy * candEnergy + 1.0e-12);
+        const double penalty = 1.0 - 0.04 * (static_cast<double> (std::abs (delta))
+                                             / static_cast<double> (std::max (1, searchRadius)));
+        return (dot / norm) * penalty;
+    };
+
+    int bestDelta = 0;
+    double bestScore = -2.0;
+    for (int delta = -searchRadius; delta <= searchRadius; delta += coarseStep)
+    {
+        const double score = scoreDelta (delta, coarseStep);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestDelta = delta;
+        }
+    }
+
+    const int refineMin = std::max (-searchRadius, bestDelta - coarseStep + 1);
+    const int refineMax = std::min (searchRadius, bestDelta + coarseStep - 1);
+    double fineRefEnergy = 0.0;
+    for (int k = 0; k < corrLen; k += 2)
+    {
+        const int idx = std::clamp (
+            static_cast<int> (wrapPos (referenceReadPos + direction * static_cast<double> (k))),
+            0, totalSamples - 1);
+        const double s = static_cast<double> (mono[idx]);
+        fineRefEnergy += s * s;
+    }
+    refEnergy = std::max (fineRefEnergy, 1.0e-9);
+    bestScore = -2.0;
+    for (int delta = refineMin; delta <= refineMax; ++delta)
+    {
+        const double score = scoreDelta (delta, 2);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestDelta = delta;
+        }
+    }
+
+    return wrapPos (targetAnchor + direction * static_cast<double> (bestDelta));
+}
+
 bool sameAutomation (const std::vector<roll::AutomationEnvelope>& first,
                      const std::vector<roll::AutomationEnvelope>& second)
 {
@@ -1010,6 +1118,83 @@ bool sameAutomation (const std::vector<roll::AutomationEnvelope>& first,
 double AudioEngine::estimateAudioBpm (const juce::AudioBuffer<float>& samples, double sampleRate)
 {
     return estimateAudioBpmInternal (samples, sampleRate);
+}
+
+double AudioEngine::extractBpmFromFileName (const juce::String& fileNameWithoutExtension)
+{
+    if (fileNameWithoutExtension.isEmpty())
+        return 0.0;
+
+    const auto lower = fileNameWithoutExtension.toLowerCase();
+    const auto tokens = juce::StringArray::fromTokens (lower, " _-()[]{}", "");
+
+    const auto isUnitWord = [] (const juce::String& w)
+    {
+        return w == "bit" || w == "hz" || w == "khz" || w == "db"
+            || w == "bar" || w == "bars" || w == "ms" || w == "sec"
+            || w == "v" || w == "pt" || w == "vol" || w == "no" || w == "take";
+    };
+
+    const auto parseNumber = [] (const juce::String& text, double& out)
+    {
+        if (text.isEmpty() || text.startsWithChar ('0'))
+            return false;
+        bool hasDigit = false, hasDot = false;
+        for (int i = 0; i < text.length(); ++i)
+        {
+            const auto ch = text[i];
+            if (ch >= '0' && ch <= '9')
+                hasDigit = true;
+            else if (ch == '.' && ! hasDot)
+                hasDot = true;
+            else
+                return false;
+        }
+        if (! hasDigit)
+            return false;
+        out = text.getDoubleValue();
+        return std::isfinite (out);
+    };
+
+    // 1. Explicit "<num>bpm" or "<num> bpm" / "bpm <num>" tags
+    for (int i = 0; i < tokens.size(); ++i)
+    {
+        const auto& tok = tokens[i];
+        double bpm = 0.0;
+        if (tok.endsWith ("bpm") && tok.length() > 3
+            && parseNumber (tok.dropLastCharacters (3), bpm)
+            && bpm >= 20.0 && bpm <= 300.0)
+            return bpm;
+        if (tok.startsWith ("bpm") && tok.length() > 3
+            && parseNumber (tok.substring (3), bpm)
+            && bpm >= 20.0 && bpm <= 300.0)
+            return bpm;
+        if (tok == "bpm")
+        {
+            if (i > 0 && parseNumber (tokens[i - 1], bpm) && bpm >= 20.0 && bpm <= 300.0)
+                return bpm;
+            if (i + 1 < tokens.size() && parseNumber (tokens[i + 1], bpm)
+                && bpm >= 20.0 && bpm <= 300.0)
+                return bpm;
+        }
+    }
+
+    // 2. Standalone musical tempo token (60..195) such as TOP_SONICS_120_bass_chord
+    for (int i = 0; i < tokens.size(); ++i)
+    {
+        double bpm = 0.0;
+        if (! parseNumber (tokens[i], bpm))
+            continue;
+        if (bpm < 60.0 || bpm > 195.0)
+            continue;
+        if (i > 0 && isUnitWord (tokens[i - 1]))
+            continue;
+        if (i + 1 < tokens.size() && isUnitWord (tokens[i + 1]))
+            continue;
+        return bpm;
+    }
+
+    return 0.0;
 }
 
 // ======================================================= TrackSource
@@ -1086,6 +1271,7 @@ void TrackAudioSource::publishClips (const std::vector<AudioClipPlayback>& clips
 {
     const juce::SpinLock::ScopedLockType lock (clipsLock);
     pendingClips = clips;
+    pendingStretchStates.assign (clips.size(), {});
     ++pendingVersion;
 }
 
@@ -1099,13 +1285,31 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const juce::SpinLock::ScopedTryLockType lock (clipsLock);
         if (lock.isLocked() && pendingVersion != localVersion)
         {
+            for (std::size_t i = 0; i < pendingClips.size(); ++i)
+            {
+                const auto& nextClip = pendingClips[i];
+                for (const auto& prev : localStretchStates)
+                {
+                    if (prev.sourcePtr == nextClip.source.get()
+                        && std::abs (prev.startBeat - nextClip.startBeat) < 1.0e-6
+                        && prev.activeWarpMode == nextClip.warpMode
+                        && prev.reverse == nextClip.reverse)
+                    {
+                        pendingStretchStates[i] = prev;
+                        break;
+                    }
+                }
+            }
             std::swap (localClips, pendingClips);
+            std::swap (localStretchStates, pendingStretchStates);
             localVersion = pendingVersion;
         }
     }
 
     const double outputRate = getSampleRate();
     if (outputRate <= 0.0)
+        return;
+    if (localStretchStates.size() < localClips.size())
         return;
 
     for (int segmentIndex = 0; segmentIndex < shared.plan.count; ++segmentIndex)
@@ -1114,8 +1318,10 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (segment.samples <= 0)
             continue;
 
-        for (const auto& clip : localClips)
+        for (std::size_t clipIdx = 0; clipIdx < localClips.size(); ++clipIdx)
         {
+            const auto& clip = localClips[clipIdx];
+            auto& stretchState = localStretchStates[clipIdx];
             if (clip.source == nullptr || clip.source->samples == nullptr
                 || clip.source->sampleRate <= 0.0 || clip.lengthBeats <= 0.0)
                 continue;
@@ -1189,28 +1395,37 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                             segment.offset + segment.samples);
             const int frameCount = std::max (0, std::min (outputEnd - outputStart,
                 static_cast<int> (std::ceil ((activeEnd - activeStart) / shared.plan.beatsPerSample))));
-            double sourcePosition = sourceStart;
 
-            for (int i = 0; i < frameCount; ++i)
+            const bool needsTimeOrPitchStretch = ! rePitchMode
+                && ((clip.warpEnabled && (useManualWarp || std::abs (warpRatio - 1.0) > 1.0e-4))
+                    || pitchEnvelope != nullptr
+                    || std::abs (clip.pitchSemitones) > 1.0e-4);
+
+            const auto computeTimelineStep = [&] (double beat)
             {
-                const double beat = activeStart + i * shared.plan.beatsPerSample;
-                sourcePosition = wrapSourcePosition (sourcePosition);
-                const double pitch = pitchEnvelope != nullptr
-                    ? roll::automationValueAt (*pitchEnvelope, beat, clip.pitchSemitones)
-                    : clip.pitchSemitones;
-                const double pitchRatio = rePitchMode
-                    ? 1.0
-                    : std::pow (2.0, pitch / 12.0);
-                const double pitchReadPosition = wrapSourcePosition (
-                    sourceOffsetSamples + (sourcePosition - sourceOffsetSamples) * pitchRatio);
-                const int sourceIndex = static_cast<int> (pitchReadPosition);
-                if (sourceIndex < 0 || sourceIndex >= source.getNumSamples())
-                    break;
+                if (! useManualWarp)
+                    return direction * sourceStep;
+                const double relativeBeat = std::clamp (
+                    beat - clip.startBeat, 0.0, clip.lengthBeats);
+                const auto nextMarker = std::upper_bound (
+                    clip.warpMarkers.begin(), clip.warpMarkers.end(), relativeBeat,
+                    [] (double position, const roll::AudioWarpMarker& marker)
+                    {
+                        return position < marker.beat;
+                    });
+                const std::size_t markerNextIndex = std::clamp<std::size_t> (
+                    static_cast<std::size_t> (nextMarker - clip.warpMarkers.begin()),
+                    1, clip.warpMarkers.size() - 1);
+                const auto& previous = clip.warpMarkers[markerNextIndex - 1];
+                const auto& next = clip.warpMarkers[markerNextIndex];
+                const double sourceSamplesPerBeat =
+                    (next.sourceSeconds - previous.sourceSeconds)
+                    / (next.beat - previous.beat) * clip.source->sampleRate;
+                return direction * sourceSamplesPerBeat * shared.plan.beatsPerSample;
+            };
 
-                const double nextPosition = wrapSourcePosition (pitchReadPosition + 1.0);
-                const int nextIndex = std::clamp (static_cast<int> (nextPosition),
-                                                  0, source.getNumSamples() - 1);
-                const float fraction = static_cast<float> (pitchReadPosition - sourceIndex);
+            const auto computeClipGain = [&] (double beat)
+            {
                 const double gainDb = gainEnvelope != nullptr
                     ? roll::automationValueAt (*gainEnvelope, beat, clip.gainDb) : clip.gainDb;
                 const double automatedFadeIn = fadeInEnvelope != nullptr
@@ -1221,8 +1436,7 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                     : clip.fadeOutBeats;
                 const double currentFadeIn = std::min (maximumFadeBeats,
                     std::max (automatedFadeIn, safetyFadeBeats));
-                double gain = 1.0;
-                gain *= std::pow (10.0, gainDb / 20.0);
+                double gain = std::pow (10.0, gainDb / 20.0);
                 if (currentFadeIn > 0.0)
                     gain *= roll::audioFadeCurveValue ((beat - clip.startBeat) / currentFadeIn,
                                                        clip.fadeInCurve);
@@ -1230,38 +1444,151 @@ void TrackAudioSource::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                     gain *= 1.0 - roll::audioFadeCurveValue (
                         1.0 - (clip.startBeat + clip.lengthBeats - beat) / automatedFadeOut,
                         clip.fadeOutCurve);
-                for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                return gain;
+            };
+
+            if (! needsTimeOrPitchStretch)
+            {
+                double sourcePosition = sourceStart;
+                for (int i = 0; i < frameCount; ++i)
                 {
-                    const int sourceChannel = std::min (channel, source.getNumChannels() - 1);
-                    const float first = source.getSample (sourceChannel, sourceIndex);
-                    const float next = source.getSample (sourceChannel, nextIndex);
-                    buffer.addSample (channel, outputStart + i,
-                                      (first + (next - first) * fraction) * static_cast<float> (gain));
+                    const double beat = activeStart + i * shared.plan.beatsPerSample;
+                    sourcePosition = wrapSourcePosition (sourcePosition);
+                    const int sourceIndex = static_cast<int> (sourcePosition);
+                    if (sourceIndex < 0 || sourceIndex >= source.getNumSamples())
+                        break;
+
+                    const double nextPosition = wrapSourcePosition (sourcePosition + 1.0);
+                    const int nextIndex = std::clamp (static_cast<int> (nextPosition),
+                                                      0, source.getNumSamples() - 1);
+                    const float fraction = static_cast<float> (sourcePosition - sourceIndex);
+                    const double gain = computeClipGain (beat);
+                    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                    {
+                        const int sourceChannel = std::min (channel, source.getNumChannels() - 1);
+                        const float first = source.getSample (sourceChannel, sourceIndex);
+                        const float next = source.getSample (sourceChannel, nextIndex);
+                        buffer.addSample (channel, outputStart + i,
+                                          (first + (next - first) * fraction) * static_cast<float> (gain));
+                    }
+                    sourcePosition += computeTimelineStep (beat);
                 }
-                if (useManualWarp)
-                {
-                    const double relativeBeat = std::clamp (
-                        beat - clip.startBeat, 0.0, clip.lengthBeats);
-                    const auto nextMarker = std::upper_bound (
-                        clip.warpMarkers.begin(), clip.warpMarkers.end(), relativeBeat,
-                        [] (double position, const roll::AudioWarpMarker& marker)
-                        {
-                            return position < marker.beat;
-                        });
-                    const std::size_t markerNextIndex = std::clamp<std::size_t> (
-                        static_cast<std::size_t> (nextMarker - clip.warpMarkers.begin()),
-                        1, clip.warpMarkers.size() - 1);
-                    const auto& previous = clip.warpMarkers[markerNextIndex - 1];
-                    const auto& next = clip.warpMarkers[markerNextIndex];
-                    const double sourceSamplesPerBeat =
-                        (next.sourceSeconds - previous.sourceSeconds)
-                        / (next.beat - previous.beat) * clip.source->sampleRate;
-                    sourcePosition += direction * sourceSamplesPerBeat
-                                    * shared.plan.beatsPerSample;
-                }
-                else
-                    sourcePosition += direction * sourceStep;
+                stretchState.sourcePtr = clip.source.get();
+                stretchState.startBeat = clip.startBeat;
+                stretchState.lastEndBeat = activeStart + frameCount * shared.plan.beatsPerSample;
+                stretchState.activeWarpMode = clip.warpMode;
+                stretchState.reverse = clip.reverse;
+                stretchState.grains[0].active = false;
+                stretchState.grains[1].active = false;
+                continue;
             }
+
+            // Pitch-preserving WSOLA overlap-add time-stretcher (decouples BPM sync from pitch).
+            double grainSec = 0.048, searchSec = 0.016;
+            if (clip.warpMode == 0)      { grainSec = 0.028; searchSec = 0.008; } // Beats
+            else if (clip.warpMode == 1) { grainSec = 0.044; searchSec = 0.016; } // Tones
+            else if (clip.warpMode == 2) { grainSec = 0.070; searchSec = 0.020; } // Texture
+
+            const int grainSize = std::max (256, (static_cast<int> (std::lround (grainSec * outputRate)) / 2) * 2);
+            const int halfGrain = grainSize / 2;
+            const int searchRadius = std::max (16, static_cast<int> (std::lround (searchSec * clip.source->sampleRate)));
+            const double unityReadStepBase = clip.source->sampleRate / outputRate;
+
+            const bool continuous = stretchState.sourcePtr == clip.source.get()
+                && std::abs (stretchState.startBeat - clip.startBeat) < 1.0e-6
+                && stretchState.activeWarpMode == clip.warpMode
+                && stretchState.reverse == clip.reverse
+                && (stretchState.grains[0].active || stretchState.grains[1].active)
+                && std::abs (activeStart - stretchState.lastEndBeat)
+                       <= std::max (1.0e-6, shared.plan.beatsPerSample * 2.5);
+
+            if (! continuous)
+            {
+                stretchState.timelineSourcePos = wrapSourcePosition (sourceStart);
+                stretchState.grains[0] = { true, stretchState.timelineSourcePos, 0, grainSize };
+                stretchState.grains[1] = {};
+            }
+
+            const int outChannels = buffer.getNumChannels();
+            for (int i = 0; i < frameCount; ++i)
+            {
+                const double beat = activeStart + i * shared.plan.beatsPerSample;
+                const double pitch = pitchEnvelope != nullptr
+                    ? roll::automationValueAt (*pitchEnvelope, beat, clip.pitchSemitones)
+                    : clip.pitchSemitones;
+                const double pitchRatio = std::pow (2.0, pitch / 12.0);
+                const double sampleReadStep = direction * unityReadStepBase * pitchRatio;
+                const double timelineStep = computeTimelineStep (beat);
+                const double gain = computeClipGain (beat);
+
+                if (! stretchState.grains[0].active && ! stretchState.grains[1].active)
+                    stretchState.grains[0] = {
+                        true, wrapSourcePosition (stretchState.timelineSourcePos), 0, grainSize
+                    };
+
+                // Trigger WSOLA overlap grain at the 50% Hann point.
+                for (int gIdx = 0; gIdx < 2; ++gIdx)
+                {
+                    const auto& activeGrain = stretchState.grains[static_cast<std::size_t> (gIdx)];
+                    auto& partner = stretchState.grains[static_cast<std::size_t> (1 - gIdx)];
+                    if (activeGrain.active && ! partner.active && activeGrain.ageSamples >= halfGrain)
+                    {
+                        const double anchoredPos = findWsolaGrainStart (
+                            source, loopStartSamples, loopEndSamples, loopLengthSamples,
+                            stretchState.timelineSourcePos, activeGrain.readPosition,
+                            direction, searchRadius, grainSize);
+                        partner = { true, anchoredPos, 0, grainSize };
+                        break;
+                    }
+                }
+
+                float accum[8] {};
+                double weightSum = 0.0;
+                const int activeOutChannels = std::min (outChannels, 8);
+                for (auto& grain : stretchState.grains)
+                {
+                    if (! grain.active)
+                        continue;
+
+                    const double pos = wrapSourcePosition (grain.readPosition);
+                    const int sIdx = std::clamp (static_cast<int> (pos), 0, source.getNumSamples() - 1);
+                    const int nIdx = std::clamp (static_cast<int> (wrapSourcePosition (pos + 1.0)),
+                                                 0, source.getNumSamples() - 1);
+                    const float frac = static_cast<float> (pos - sIdx);
+                    const double phase = (static_cast<double> (grain.ageSamples) + 0.5)
+                                       / static_cast<double> (grain.grainSize);
+                    const double w = 0.5 * (1.0 - std::cos (2.0 * juce::MathConstants<double>::pi * phase));
+                    weightSum += w;
+
+                    for (int ch = 0; ch < activeOutChannels; ++ch)
+                    {
+                        const int srcCh = std::min (ch, source.getNumChannels() - 1);
+                        const float first = source.getSample (srcCh, sIdx);
+                        const float next = source.getSample (srcCh, nIdx);
+                        accum[ch] += (first + (next - first) * frac) * static_cast<float> (w);
+                    }
+
+                    grain.readPosition = wrapSourcePosition (pos + sampleReadStep);
+                    ++grain.ageSamples;
+                    if (grain.ageSamples >= grain.grainSize)
+                        grain.active = false;
+                }
+
+                if (weightSum > 1.0e-6)
+                {
+                    const float scale = static_cast<float> (gain / weightSum);
+                    for (int ch = 0; ch < activeOutChannels; ++ch)
+                        buffer.addSample (ch, outputStart + i, accum[ch] * scale);
+                }
+
+                stretchState.timelineSourcePos = wrapSourcePosition (stretchState.timelineSourcePos + timelineStep);
+            }
+
+            stretchState.sourcePtr = clip.source.get();
+            stretchState.startBeat = clip.startBeat;
+            stretchState.lastEndBeat = activeStart + frameCount * shared.plan.beatsPerSample;
+            stretchState.activeWarpMode = clip.warpMode;
+            stretchState.reverse = clip.reverse;
         }
     }
 }
@@ -2923,16 +3250,19 @@ void AudioEngine::rewireChainSidechains()
             if (device.pluginIdentifier != chainMasterPluginIdentifier
                 || device.node->getProcessor()->getTotalNumInputChannels() < 4)
                 continue;
-            for (const auto& source : tracks)
-            {
-                if (source.first == target.first || source.second.isMaster
-                    || source.second.mixer == nullptr)
-                    continue;
-                for (int channel = 0; channel < 2; ++channel)
-                    seqGraph.addConnection ({
-                        { source.second.mixer->nodeID, channel },
-                        { device.node->nodeID, channel + 2 } });
-            }
+            const auto* chain = dynamic_cast<const ChainMasterProcessor*> (device.node->getProcessor());
+            const int sourceTrackId = chain != nullptr ? chain->getSidechainSourceTrackId() : 0;
+            if (sourceTrackId <= 0 || sourceTrackId == target.first)
+                continue;
+
+            const auto sourceIt = tracks.find (sourceTrackId);
+            if (sourceIt == tracks.end() || sourceIt->second.isMaster || sourceIt->second.mixer == nullptr)
+                continue;
+
+            for (int channel = 0; channel < 2; ++channel)
+                seqGraph.addConnection ({
+                    { sourceIt->second.mixer->nodeID, channel },
+                    { device.node->nodeID, channel + 2 } });
         }
 }
 
@@ -4730,6 +5060,43 @@ void AudioEngine::setDeviceBypassed (int trackId, int deviceId, bool bypassed)
             }
 }
 
+bool AudioEngine::setChainMasterSidechainTrack (int targetTrackId, int deviceId, int sourceTrackId)
+{
+    auto* target = find (targetTrackId);
+    if (target == nullptr)
+        return false;
+    for (auto& device : target->devices)
+    {
+        if (device.id != deviceId || device.node == nullptr)
+            continue;
+        if (auto* chain = dynamic_cast<ChainMasterProcessor*> (device.node->getProcessor()))
+        {
+            int resolvedSourceId = 0;
+            if (sourceTrackId > 0 && sourceTrackId != targetTrackId)
+                if (const auto* source = find (sourceTrackId); source != nullptr && ! source->isMaster)
+                    resolvedSourceId = sourceTrackId;
+
+            if (chain->getSidechainSourceTrackId() != resolvedSourceId)
+            {
+                chain->setSidechainSourceTrackId (resolvedSourceId);
+                rewireChainSidechains();
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+int AudioEngine::chainMasterSidechainTrack (int targetTrackId, int deviceId) const
+{
+    if (const auto* target = find (targetTrackId))
+        for (const auto& device : target->devices)
+            if (device.id == deviceId && device.node != nullptr)
+                if (const auto* chain = dynamic_cast<const ChainMasterProcessor*> (device.node->getProcessor()))
+                    return chain->getSidechainSourceTrackId();
+    return 0;
+}
+
 std::vector<DeviceInfo> AudioEngine::devices (int trackId) const
 {
     std::vector<DeviceInfo> out;
@@ -4914,6 +5281,8 @@ bool AudioEngine::restorePluginState (int trackId, int deviceId, const juce::Mem
                         return false;
                     if (auto* rack = dynamic_cast<DrumRackProcessor*> (processor))
                         return rack->stateRestoreSucceeded();
+                    if (dynamic_cast<ChainMasterProcessor*> (processor) != nullptr)
+                        rewireChainSidechains();
                     return true;
                 }
     return false;
@@ -5090,9 +5459,11 @@ DeviceTelemetry AudioEngine::deviceTelemetry (int trackId, int deviceId) const
         telemetry.inputPeak = chain->sidechainLevel();
         telemetry.outputLeft = chain->outputLevel();
         telemetry.outputRight = chain->outputLevel();
+        telemetry.gainReductionDb = -juce::Decibels::gainToDecibels (
+            std::max (1.0f - chain->currentGainReduction(), 0.01f));
         telemetry.phase = chain->phase();
         for (int i = 0; i < 32; ++i)
-            telemetry.trace[static_cast<std::size_t> (i)] = chain->shapeValueAt (static_cast<float> (i) / 31.0f);
+            telemetry.trace[static_cast<std::size_t> (i)] = chain->envelopeValueAt (static_cast<float> (i) / 31.0f);
         telemetry.traceCount = 32;
     }
     else if (const auto* chorus = dynamic_cast<const ChorusMasterProcessor*> (processor))

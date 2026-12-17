@@ -42,10 +42,7 @@ const std::vector<SecondaryKnobSpec>& nativeSecondaryKnobs (const juce::String& 
         { "makeup", "Makeup", false }
     };
     static const std::vector<SecondaryKnobSpec> filterSpecs {
-        { "filter_2_cutoff", "Cut 2", false },
-        { "filter_2_q", "Res 2", false },
-        { "filter_1_drive", "Drive", false },
-        { "lfo_rate_hz", "LFO Hz", false },
+        { "gain", "Shelf", true },
         { "output_gain_db", "Out", true }
     };
     static const std::vector<SecondaryKnobSpec> reverbSpecs {
@@ -74,10 +71,8 @@ const std::vector<SecondaryKnobSpec>& nativeSecondaryKnobs (const juce::String& 
         { "feedback", "Fback", false }
     };
     static const std::vector<SecondaryKnobSpec> chainSpecs {
-        { "swing", "Swing", false },
-        { "phase", "Phase", true },
-        { "threshold", "Thresh", false },
-        { "free_rate", "Rate", false }
+        { "low_freq", "Low Hz", false },
+        { "high_freq", "High Hz", false }
     };
     static const std::vector<SecondaryKnobSpec> utilitySpecs {
         { "pan_amount", "PanAmt", false },
@@ -104,9 +99,14 @@ const std::vector<SecondaryToggleSpec>& nativeSecondaryToggles (const juce::Stri
         { "bass_mono", "Bass M" },
         { "invert_phase", "Phase" }
     };
+    static const std::vector<SecondaryToggleSpec> chainToggles {
+        { "band_enabled", "Band" }
+    };
     static const std::vector<SecondaryToggleSpec> emptyToggles;
     if (id == AudioEngine::utilityPluginIdentifier)
         return utilityToggles;
+    if (id == AudioEngine::chainMasterPluginIdentifier)
+        return chainToggles;
     return emptyToggles;
 }
 
@@ -1992,7 +1992,8 @@ public:
             baseWidth = 236;
         else if (id == AudioEngine::harmonicMasterPluginIdentifier)
             baseWidth = 292;
-        else if (id == AudioEngine::compMasterPluginIdentifier)
+        else if (id == AudioEngine::compMasterPluginIdentifier
+              || id == AudioEngine::chainMasterPluginIdentifier)
             baseWidth = 316;
         else if (id == AudioEngine::drumRackPluginIdentifier)
             baseWidth = 328;
@@ -2071,6 +2072,12 @@ public:
         }
         if (inlineDrumGrid != nullptr)
             inlineDrumGrid->updateFromTelemetry (nextTelemetry);
+        if (filterModeBadgeButton != nullptr)
+        {
+            const auto nextLabel = filterBadgeText();
+            if (filterModeBadgeButton->getButtonText() != nextLabel)
+                filterModeBadgeButton->setButtonText (nextLabel);
+        }
         for (auto& knob : inlineKnobs)
             knob->repaint();
         for (auto& toggle : inlineToggles)
@@ -2271,9 +2278,19 @@ private:
         }
         else if (id == AudioEngine::chainMasterPluginIdentifier)
         {
-            addKnob ("depth", "Depth");
-            addKnob ("smoothing", "Smooth");
+            addKnob ("attack", "Attack");
+            addKnob ("sustain", "Sustain");
+            addKnob ("decay", "Decay");
+            addKnob ("release", "Release");
             addKnob ("mix", "Mix");
+
+            sidechainBadgeButton = std::make_unique<MiniTextBadgeButton> (
+                sidechainBadgeText(), MiniTextBadgeButton::Style::ActionWarm,
+                "Selecionar canal de trigger (sidechain) ou Sync");
+            sidechainBadgeButton->setClickingTogglesState (false);
+            sidechainBadgeButton->setToggleState (currentSidechainId() > 0, juce::dontSendNotification);
+            sidechainBadgeButton->onClick = [this] { showSidechainMenu(); };
+            addAndMakeVisible (*sidechainBadgeButton);
         }
         else if (id == AudioEngine::utilityPluginIdentifier)
         {
@@ -2307,9 +2324,16 @@ private:
         }
         else if (id == AudioEngine::filterMasterPluginIdentifier)
         {
-            addKnob ("filter_1_cutoff", "Cutoff");
-            addKnob ("filter_1_q", "Res");
+            addKnob ("cutoff", "Cutoff");
+            addKnob ("q", "Res");
             addKnob ("mix", "Mix");
+
+            filterModeBadgeButton = std::make_unique<MiniTextBadgeButton> (
+                filterBadgeText(), MiniTextBadgeButton::Style::ActionWarm,
+                "Selecionar tipo e inclinacao do filtro");
+            filterModeBadgeButton->setClickingTogglesState (false);
+            filterModeBadgeButton->onClick = [this] { showFilterModeMenu(); };
+            addAndMakeVisible (*filterModeBadgeButton);
         }
         else if (id == AudioEngine::scopeMasterPluginIdentifier)
         {
@@ -2875,6 +2899,18 @@ private:
             inlineToggles[0]->toFront (false);
             inlineToggles[1]->toFront (false);
         }
+        else if (id == AudioEngine::chainMasterPluginIdentifier && sidechainBadgeButton != nullptr)
+        {
+            const int badgeW = std::clamp (body.getWidth() - 16, 68, 108);
+            sidechainBadgeButton->setBounds (body.getX() + 5, body.getY() + 5, badgeW, 17);
+            sidechainBadgeButton->toFront (false);
+        }
+        else if (id == AudioEngine::filterMasterPluginIdentifier && filterModeBadgeButton != nullptr)
+        {
+            const int badgeW = std::clamp (body.getWidth() - 16, 64, 86);
+            filterModeBadgeButton->setBounds (body.getX() + 5, body.getY() + 5, badgeW, 17);
+            filterModeBadgeButton->toFront (false);
+        }
         const int count = static_cast<int> (inlineKnobs.size());
         const int colW = knobRow.getWidth() / std::max (1, count);
         for (int i = 0; i < count; ++i)
@@ -3089,20 +3125,70 @@ private:
             }
             g.setColour (curveAccent);
             g.strokePath (curve, juce::PathStrokeType (1.8f));
-            const float phaseX = box.getX() + 4.0f + std::clamp (telemetry.phase, 0.0f, 1.0f) * (box.getWidth() - 8.0f);
-            g.setColour (theme::text().withAlpha (0.75f));
-            g.drawVerticalLine (juce::roundToInt (phaseX), box.getY() + 2.0f, box.getBottom() - 2.0f);
+            if (telemetry.phase > 0.0f)
+            {
+                const float phaseX = box.getX() + 4.0f + std::clamp (telemetry.phase, 0.0f, 1.0f) * (box.getWidth() - 8.0f);
+                g.setColour (theme::text().withAlpha (0.75f));
+                g.drawVerticalLine (juce::roundToInt (phaseX), box.getY() + 2.0f, box.getBottom() - 2.0f);
+            }
         }
         else if (id == AudioEngine::filterMasterPluginIdentifier)
         {
-            const float cutoff = readParamNormalized (bridge, "filter_1_cutoff", 0.7f);
-            const float res = readParamNormalized (bridge, "filter_1_q", 0.25f);
+            const float cutoff = readParamNormalized (bridge, "cutoff", 0.7f);
+            const float res = readParamNormalized (bridge, "q", 0.25f);
+            const int filterType = std::clamp (static_cast<int> (
+                std::lround (readParamNormalized (bridge, "type", 0.0f) * 5.0f)), 0, 5);
+            const float shelfOffset = (readParamNormalized (bridge, "gain", 0.5f) - 0.5f) * 0.72f;
             for (int i = 0; i <= steps; ++i)
             {
                 const float t = static_cast<float> (i) / static_cast<float> (steps);
-                const float slope = t <= cutoff ? 1.0f : std::exp (-(t - cutoff) * 14.0f);
-                const float bump = res * 0.45f * std::exp (-std::pow ((t - cutoff) * 16.0f, 2.0f));
-                const float val = std::clamp (slope * 0.62f + bump, 0.05f, 0.95f);
+                float val = 0.58f;
+                switch (filterType)
+                {
+                    case 0: // Low Pass
+                    {
+                        const float slope = t <= cutoff ? 1.0f : std::exp (-(t - cutoff) * 14.0f);
+                        const float bump = res * 0.42f * std::exp (-std::pow ((t - cutoff) * 16.0f, 2.0f));
+                        val = slope * 0.62f + bump;
+                        break;
+                    }
+                    case 1: // High Pass
+                    {
+                        const float slope = t >= cutoff ? 1.0f : std::exp (-(cutoff - t) * 14.0f);
+                        const float bump = res * 0.42f * std::exp (-std::pow ((t - cutoff) * 16.0f, 2.0f));
+                        val = slope * 0.62f + bump;
+                        break;
+                    }
+                    case 2: // Band Pass
+                    {
+                        const float width = std::max (0.04f, 0.22f - res * 0.14f);
+                        const float dist = (t - cutoff) / width;
+                        val = 0.12f + (0.64f + res * 0.2f) * std::exp (-dist * dist);
+                        break;
+                    }
+                    case 3: // Notch
+                    {
+                        const float width = std::max (0.03f, 0.16f - res * 0.10f);
+                        const float dist = (t - cutoff) / width;
+                        val = 0.62f - 0.52f * std::exp (-dist * dist);
+                        break;
+                    }
+                    case 4: // Low Shelf
+                    {
+                        const float shape = 1.0f / (1.0f + std::exp ((t - cutoff) * 18.0f));
+                        val = 0.52f + shelfOffset * shape;
+                        break;
+                    }
+                    case 5: // High Shelf
+                    {
+                        const float shape = 1.0f / (1.0f + std::exp (-(t - cutoff) * 18.0f));
+                        val = 0.52f + shelfOffset * shape;
+                        break;
+                    }
+                    default:
+                        break;
+                }
+                val = std::clamp (val, 0.05f, 0.95f);
                 const float px = box.getX() + 3.0f + t * (box.getWidth() - 6.0f);
                 const float py = box.getBottom() - 4.0f - val * (box.getHeight() - 8.0f);
                 if (i == 0) curve.startNewSubPath (px, py);
@@ -3327,6 +3413,130 @@ private:
         repaint();
     }
 
+    juce::String filterBadgeText() const
+    {
+        static constexpr const char* shortTypes[] { "LPF", "HPF", "BPF", "Notch", "LShelf", "HShelf" };
+        static constexpr const char* shortSlopes[] { "6dB", "12dB", "24dB", "48dB" };
+        const int typeIdx = std::clamp (static_cast<int> (
+            std::lround (readParamNormalized (bridge, "type", 0.0f) * 5.0f)), 0, 5);
+        int slopeIdx = std::clamp (static_cast<int> (
+            std::lround (readParamNormalized (bridge, "slope", 1.0f / 3.0f) * 3.0f)), 0, 3);
+        if ((typeIdx == 2 || typeIdx == 3) && slopeIdx == 0)
+            slopeIdx = 1;
+        if (typeIdx >= 4)
+            return shortTypes[typeIdx];
+        return juce::String (shortTypes[typeIdx]) + " " + shortSlopes[slopeIdx];
+    }
+
+    void showFilterModeMenu()
+    {
+        const int currentType = std::clamp (static_cast<int> (
+            std::lround (readParamNormalized (bridge, "type", 0.0f) * 5.0f)), 0, 5);
+        const int currentSlope = std::clamp (static_cast<int> (
+            std::lround (readParamNormalized (bridge, "slope", 1.0f / 3.0f) * 3.0f)), 0, 3);
+
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("Filter Type");
+        static constexpr const char* typeNames[] {
+            "Low Pass", "High Pass", "Band Pass", "Notch", "Low Shelf", "High Shelf"
+        };
+        for (int i = 0; i < 6; ++i)
+            menu.addItem (100 + i, typeNames[i], true, currentType == i);
+
+        if (currentType < 4)
+        {
+            menu.addSeparator();
+            menu.addSectionHeader ("Slope");
+            static constexpr const char* slopeNames[] {
+                "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct"
+            };
+            const int startSlope = (currentType == 2 || currentType == 3) ? 1 : 0;
+            for (int s = startSlope; s < 4; ++s)
+                menu.addItem (200 + s, slopeNames[s], true, currentSlope == s);
+        }
+
+        menu.showMenuAsync (
+            juce::PopupMenu::Options().withTargetComponent (filterModeBadgeButton.get()),
+            [safe = juce::Component::SafePointer<Box> (this)] (int picked)
+            {
+                if (safe == nullptr || picked <= 0 || safe->bridge.setNormalized == nullptr)
+                    return;
+                if (picked >= 100 && picked < 106)
+                {
+                    if (safe->bridge.beginGesture != nullptr) safe->bridge.beginGesture ("type");
+                    safe->bridge.setNormalized ("type", static_cast<float> (picked - 100) / 5.0f);
+                    if (safe->bridge.endGesture != nullptr) safe->bridge.endGesture ("type");
+                }
+                else if (picked >= 200 && picked < 204)
+                {
+                    if (safe->bridge.beginGesture != nullptr) safe->bridge.beginGesture ("slope");
+                    safe->bridge.setNormalized ("slope", static_cast<float> (picked - 200) / 3.0f);
+                    if (safe->bridge.endGesture != nullptr) safe->bridge.endGesture ("slope");
+                }
+                if (safe->filterModeBadgeButton != nullptr)
+                    safe->filterModeBadgeButton->setButtonText (safe->filterBadgeText());
+                safe->repaint();
+            });
+    }
+
+    int currentSidechainId() const
+    {
+        return owner.chainSidechainProvider != nullptr
+            ? owner.chainSidechainProvider (owner.trackId, info.id)
+            : 0;
+    }
+
+    juce::String sidechainBadgeText() const
+    {
+        const int sourceId = currentSidechainId();
+        if (sourceId > 0 && owner.sidechainSourcesProvider != nullptr)
+        {
+            for (const auto& [srcId, srcName] : owner.sidechainSourcesProvider (owner.trackId))
+                if (srcId == sourceId)
+                    return "SC: " + srcName;
+        }
+        return "SC: Sync";
+    }
+
+    void showSidechainMenu()
+    {
+        if (owner.onChainSidechainSelected == nullptr)
+            return;
+        const int selectedId = currentSidechainId();
+        juce::PopupMenu menu;
+        menu.addItem (1, "None (Tempo Sync)", true, selectedId == 0);
+        std::vector<int> sourceTrackIds;
+        if (owner.sidechainSourcesProvider != nullptr)
+        {
+            const auto sources = owner.sidechainSourcesProvider (owner.trackId);
+            if (! sources.empty())
+                menu.addSeparator();
+            for (const auto& [srcId, srcName] : sources)
+            {
+                const int itemId = static_cast<int> (sourceTrackIds.size()) + 2;
+                sourceTrackIds.push_back (srcId);
+                menu.addItem (itemId, "Track: " + srcName, true, selectedId == srcId);
+            }
+        }
+        menu.showMenuAsync (
+            juce::PopupMenu::Options().withTargetComponent (sidechainBadgeButton.get()),
+            [safe = juce::Component::SafePointer<Box> (this), sourceTrackIds] (int picked)
+            {
+                if (safe == nullptr || picked <= 0 || safe->owner.onChainSidechainSelected == nullptr)
+                    return;
+                const int nextSourceId = picked == 1
+                    ? 0
+                    : sourceTrackIds[static_cast<std::size_t> (picked - 2)];
+                safe->owner.onChainSidechainSelected (safe->owner.trackId, safe->info.id, nextSourceId);
+                if (safe->sidechainBadgeButton != nullptr)
+                {
+                    safe->sidechainBadgeButton->setButtonText (safe->sidechainBadgeText());
+                    safe->sidechainBadgeButton->setToggleState (nextSourceId > 0, juce::dontSendNotification);
+                }
+                safe->repaint();
+            });
+    }
+
     SourceDetails detailsInOwner (const SourceDetails& details) const
     {
         auto ownerDetails = details;
@@ -3341,7 +3551,8 @@ private:
     std::vector<std::unique_ptr<InlineKnob>> inlineKnobs, extraKnobs;
     std::vector<std::unique_ptr<InlineTogglePill>> inlineToggles, extraToggles;
     std::unique_ptr<MiniTextBadgeButton> expandButton, searchButton, configureButton,
-        pinnedTabButton, banksTabButton, prevBankButton, nextBankButton;
+        pinnedTabButton, banksTabButton, prevBankButton, nextBankButton,
+        sidechainBadgeButton, filterModeBadgeButton;
     std::vector<std::unique_ptr<MiniUnpinBadgeButton>> unpinButtons;
     std::vector<std::unique_ptr<EmptyPinSlotButton>> emptyPinSlots;
     std::vector<juce::String> pinnedIds;

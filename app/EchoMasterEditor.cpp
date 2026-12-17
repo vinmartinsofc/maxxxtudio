@@ -1396,6 +1396,85 @@ public:
             { "pattern_length_beats", "4 beats" }, { "warp", "12%" },
             { "grid_beats", "1/16" }, { "rhythm_shape", "Decay" }
         }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "15 ips Vocal Plate", {
+            { "mode", "Single Echo" }, { "style", "Master Tape" },
+            { "sync_mode", "Host" }, { "division_left", "1/8" },
+            { "feedback", "28%" }, { "mix", "26%" },
+            { "saturation", "22%" }, { "low_cut_hz", "180 Hz" },
+            { "high_cut_hz", "9000 Hz" }, { "diffusion_amount", "32%" },
+            { "diffusion_size_ms", "26 ms" }, { "output_gain_db", "-0.5 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Echoplex Guitar", {
+            { "mode", "Single Echo" }, { "style", "EchoPlex" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "285 ms" },
+            { "feedback", "44%" }, { "mix", "34%" },
+            { "saturation", "35%" }, { "low_cut_hz", "90 Hz" },
+            { "high_cut_hz", "7200 Hz" }, { "wobble_depth_ms", "2.2 ms" },
+            { "wobble_rate_hz", "0.45 Hz" }, { "width", "65%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "BBD Analog Memory", {
+            { "mode", "Dual Echo" }, { "style", "Memory Man" },
+            { "sync_mode", "BPM" }, { "division_left", "1/4" },
+            { "division_right", "1/8 dotted" }, { "feedback", "48%" },
+            { "mix", "32%" }, { "saturation", "28%" },
+            { "low_cut_hz", "100 Hz" }, { "high_cut_hz", "4800 Hz" },
+            { "wobble_depth_ms", "4.5 ms" }, { "wobble_rate_hz", "0.65 Hz" },
+            { "width", "135%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "DM-2 Tight Slap", {
+            { "mode", "Single Echo" }, { "style", "DM-2" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "95 ms" },
+            { "feedback", "18%" }, { "mix", "28%" },
+            { "saturation", "24%" }, { "low_cut_hz", "110 Hz" },
+            { "high_cut_hz", "5200 Hz" }, { "width", "40%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Pink Binson Swirl", {
+            { "mode", "Dual Echo" }, { "style", "Binsonette" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "310 ms" },
+            { "delay_right_ms", "465 ms" }, { "feedback", "62%" },
+            { "mix", "36%" }, { "saturation", "40%" },
+            { "diffusion_amount", "24%" }, { "wobble_depth_ms", "2.8 ms" },
+            { "wobble_rate_hz", "0.38 Hz" }, { "width", "150%" },
+            { "output_gain_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Dark Oil Can", {
+            { "mode", "Ping Pong" }, { "style", "TelRay" },
+            { "sync_mode", "BPM" }, { "division_left", "1/8" },
+            { "division_right", "1/4" }, { "feedback", "52%" },
+            { "mix", "34%" }, { "low_cut_hz", "140 Hz" },
+            { "high_cut_hz", "4200 Hz" }, { "wobble_depth_ms", "5 ms" },
+            { "wobble_rate_hz", "0.42 Hz" }, { "wobble_shape", "Random Walk" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Stereo CE-1 Chorus", {
+            { "mode", "Dual Echo" }, { "style", "CE-1 Chorus" },
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "14 ms" },
+            { "delay_right_ms", "22 ms" }, { "feedback", "8%" },
+            { "mix", "45%" }, { "wobble_depth_ms", "3.5 ms" },
+            { "wobble_rate_hz", "0.55 Hz" }, { "width", "165%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Lo-Fi AM Throw", {
+            { "mode", "Single Echo" }, { "style", "AM Radio" },
+            { "sync_mode", "Host" }, { "division_left", "1/4" },
+            { "feedback", "45%" }, { "mix", "30%" },
+            { "saturation", "52%" }, { "low_cut_hz", "320 Hz" },
+            { "high_cut_hz", "3800 Hz" }, { "output_gain_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Shimmering Diffused", {
+            { "mode", "Ping Pong" }, { "style", "Ambient" },
+            { "sync_mode", "Host" }, { "division_left", "1/4" },
+            { "division_right", "1/8 dotted" }, { "feedback", "68%" },
+            { "mix", "38%" }, { "diffusion_amount", "65%" },
+            { "diffusion_size_ms", "42 ms" }, { "high_cut_hz", "8500 Hz" },
+            { "width", "175%" }, { "output_gain_db", "-1.5 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Syncopated Rhythm", {
+            { "mode", "Rhythm Echo" }, { "style", "Analog Delay" },
+            { "sync_mode", "BPM" }, { "feedback", "30%" },
+            { "mix", "32%" }, { "repeat_count", "8 taps" },
+            { "pattern_length_beats", "4 beats" }, { "warp", "-15%" },
+            { "grid_beats", "1/16" }, { "rhythm_shape", "Swell" },
+            { "pan_shape", "Sweep" }
+        }));
         presetManager = std::make_unique<mx::MxPresetManager> (
             processor, "Echo Master", std::move (presets),
             state.state.getProperty ("presetName").toString().isEmpty()

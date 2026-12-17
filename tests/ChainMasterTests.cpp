@@ -11,89 +11,210 @@
 
 namespace
 {
-void setNormalizedParameter (ChainMasterProcessor& processor, const juce::String& id, float value)
+void setDenormalizedParameter (ChainMasterProcessor& processor, const juce::String& id, float physicalValue)
 {
-    if (auto* parameter = processor.parameters.getParameter (id))
-        parameter->setValueNotifyingHost (value);
-}
+    if (auto* parameter = dynamic_cast<juce::RangedAudioParameter*> (processor.parameters.getParameter (id)))
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (physicalValue));
 }
 
-TEST_CASE ("Chain Master applies its editable envelope and persists its shape")
+float rmsOfSineBandDucking (float toneHz, bool bandEnabled)
 {
     ChainMasterProcessor processor;
-    processor.prepareToPlay (48000.0, 512);
-    processor.setShape ({ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } });
-    setNormalizedParameter (processor, "depth", 1.0f);
-    setNormalizedParameter (processor, "mix", 1.0f);
-    setNormalizedParameter (processor, "smoothing", 0.0f);
-    setNormalizedParameter (processor, "time_mode", 1.0f);
+    constexpr double sampleRate = 48000.0;
+    constexpr int blockSize = 512;
+    processor.prepareToPlay (sampleRate, blockSize);
+    processor.setSidechainSourceTrackId (2);
 
-    juce::AudioBuffer<float> buffer (4, 256);
-    buffer.clear();
+    setDenormalizedParameter (processor, "attack", 0.5f);
+    setDenormalizedParameter (processor, "sustain", 0.0f);
+    setDenormalizedParameter (processor, "decay", 600.0f);
+    setDenormalizedParameter (processor, "release", 400.0f);
+    setDenormalizedParameter (processor, "mix", 100.0f);
+    setDenormalizedParameter (processor, "band_enabled", bandEnabled ? 1.0f : 0.0f);
+    setDenormalizedParameter (processor, "low_freq", 40.0f);
+    setDenormalizedParameter (processor, "high_freq", 250.0f);
+
+    double phase = 0.0;
+    const double phaseIncrement = juce::MathConstants<double>::twoPi * static_cast<double> (toneHz) / sampleRate;
+
+    double lastBlockSumSq = 0.0;
+    juce::AudioBuffer<float> buffer (4, blockSize);
+    juce::MidiBuffer midi;
+
+    for (int block = 0; block < 8; ++block)
+    {
+        for (int sample = 0; sample < blockSize; ++sample)
+        {
+            const float tone = static_cast<float> (std::sin (phase));
+            phase += phaseIncrement;
+            buffer.setSample (0, sample, tone);
+            buffer.setSample (1, sample, tone);
+            buffer.setSample (2, sample, 0.5f);
+            buffer.setSample (3, sample, 0.5f);
+        }
+        processor.processBlock (buffer, midi);
+
+        if (block == 7)
+        {
+            lastBlockSumSq = 0.0;
+            for (int sample = 0; sample < blockSize; ++sample)
+            {
+                const float y = buffer.getSample (0, sample);
+                lastBlockSumSq += static_cast<double> (y) * static_cast<double> (y);
+            }
+        }
+    }
+    return static_cast<float> (std::sqrt (lastBlockSumSq / static_cast<double> (blockSize)));
+}
+}
+
+TEST_CASE ("Chain Master exposes ASDR and mix, ducks on sidechain, and persists state")
+{
+    ChainMasterProcessor processor;
+    CHECK (processor.parameters.getParameter ("attack") != nullptr);
+    CHECK (processor.parameters.getParameter ("sustain") != nullptr);
+    CHECK (processor.parameters.getParameter ("decay") != nullptr);
+    CHECK (processor.parameters.getParameter ("release") != nullptr);
+    CHECK (processor.parameters.getParameter ("mix") != nullptr);
+    CHECK (processor.parameters.getParameter ("band_enabled") != nullptr);
+    CHECK (processor.parameters.getParameter ("low_freq") != nullptr);
+    CHECK (processor.parameters.getParameter ("high_freq") != nullptr);
+    CHECK (processor.parameters.getParameter ("bypass") != nullptr);
+
+    // Legacy shape / time parameters must be removed.
+    CHECK (processor.parameters.getParameter ("depth") == nullptr);
+    CHECK (processor.parameters.getParameter ("smoothing") == nullptr);
+    CHECK (processor.parameters.getParameter ("time_mode") == nullptr);
+    CHECK (processor.parameters.getParameter ("swing") == nullptr);
+    CHECK (processor.parameters.getParameter ("threshold") == nullptr);
+    CHECK (processor.parameters.getParameter ("free_rate") == nullptr);
+
+    processor.prepareToPlay (48000.0, 512);
+    processor.setSidechainSourceTrackId (3);
+    setDenormalizedParameter (processor, "attack", 0.5f);
+    setDenormalizedParameter (processor, "sustain", 0.0f);
+    setDenormalizedParameter (processor, "decay", 400.0f);
+    setDenormalizedParameter (processor, "release", 200.0f);
+    setDenormalizedParameter (processor, "mix", 100.0f);
+
+    juce::AudioBuffer<float> buffer (4, 512);
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
     {
         buffer.setSample (0, sample, 1.0f);
         buffer.setSample (1, sample, 1.0f);
+        buffer.setSample (2, sample, sample < 64 ? 0.8f : 0.0f);
+        buffer.setSample (3, sample, sample < 64 ? 0.8f : 0.0f);
     }
     juce::MidiBuffer midi;
     processor.processBlock (buffer, midi);
-    CHECK (std::abs (buffer.getSample (0, 200)) < 0.02f);
+    CHECK (std::abs (buffer.getSample (0, 200)) < 0.25f);
+    CHECK (processor.currentGainReduction() > 0.5f);
 
+    // Mix at 0% leaves dry signal untouched even while triggered.
+    setDenormalizedParameter (processor, "mix", 0.0f);
+    for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+    {
+        buffer.setSample (0, sample, 1.0f);
+        buffer.setSample (1, sample, 1.0f);
+        buffer.setSample (2, sample, 0.8f);
+        buffer.setSample (3, sample, 0.8f);
+    }
+    processor.processBlock (buffer, midi);
+    CHECK (std::abs (buffer.getSample (0, 400) - 1.0f) < 0.01f);
+
+    // State roundtrip persists ASDR, Band, Mix, and Sidechain source track ID.
+    setDenormalizedParameter (processor, "attack", 12.0f);
+    setDenormalizedParameter (processor, "sustain", 42.0f);
+    setDenormalizedParameter (processor, "mix", 75.0f);
+    setDenormalizedParameter (processor, "band_enabled", 1.0f);
     juce::MemoryBlock state;
     processor.getStateInformation (state);
+
     ChainMasterProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    REQUIRE (restored.getShape().size() == 2);
-    CHECK (std::abs (restored.shapeValueAt (0.5f)) < 0.001f);
+    CHECK (restored.getSidechainSourceTrackId() == 3);
+    CHECK (std::abs (restored.parameters.getRawParameterValue ("attack")->load() - 12.0f) < 0.2f);
+    CHECK (std::abs (restored.parameters.getRawParameterValue ("sustain")->load() - 42.0f) < 0.5f);
+    CHECK (std::abs (restored.parameters.getRawParameterValue ("mix")->load() - 75.0f) < 0.5f);
+    CHECK (restored.parameters.getRawParameterValue ("band_enabled")->load() >= 0.5f);
 }
 
-TEST_CASE ("Chain Master exposes factory patterns and routes track sidechains")
+TEST_CASE ("Chain Master frequency band limits ducking to chosen spectrum")
 {
-    const auto names = ChainMasterProcessor::factoryPresetNames();
-    REQUIRE (names.size() >= 16);
-    CHECK (names.contains ("Kick Gap 1/16"));
-    CHECK (names.contains ("Sine"));
-    CHECK (names.contains ("Square"));
+    const float inBandDuckedRms = rmsOfSineBandDucking (110.0f, true);
+    const float outOfBandRms = rmsOfSineBandDucking (4000.0f, true);
 
-    ChainMasterProcessor presets;
-    REQUIRE (presets.shapeValueAt (0.5f) > 0.9f);
-    const auto risingSaw = names.indexOf ("Rising Saw");
-    REQUIRE (risingSaw >= 0);
-    presets.loadFactoryPreset (risingSaw);
-    CHECK (std::abs (presets.shapeValueAt (0.25f) - 0.25f) < 0.01f);
-    presets.loadFactoryPreset (names.indexOf ("Square"));
-    CHECK (presets.shapeValueAt (0.25f) > 0.9f);
-    CHECK (presets.shapeValueAt (0.75f) < 0.1f);
+    CHECK (inBandDuckedRms < 0.15f);
+    CHECK (outOfBandRms > 0.60f);
+}
 
+TEST_CASE ("Chain Master routes sidechain only from the chosen trigger track")
+{
     AudioEngine engine;
     engine.addTrack (1, roll::TrackType::Audio);
     engine.addTrack (2, roll::TrackType::Audio);
+    engine.addTrack (3, roll::TrackType::Audio);
+
     const int deviceId = engine.addNativeEffect (1, AudioEngine::chainMasterPluginIdentifier);
     REQUIRE (deviceId > 0);
     CHECK (AudioEngine::isNativeEffectIdentifier (AudioEngine::chainMasterPluginIdentifier));
+    CHECK (engine.chainMasterSidechainTrack (1, deviceId) == 0);
 
-    int sidechainConnections = 0;
-    for (const auto& node : engine.graph().getNodes())
-        if (node->getProcessor()->getName() == "Chain Master")
-            for (const auto& connection : engine.graph().getConnections())
-                if (connection.destination.nodeID == node->nodeID
-                    && (connection.destination.channelIndex == 2
-                        || connection.destination.channelIndex == 3))
-                    ++sidechainConnections;
-    CHECK (sidechainConnections == 2);
+    const auto countSidechainConnections = [&engine] ()
+    {
+        int count = 0;
+        for (const auto& node : engine.graph().getNodes())
+            if (node->getProcessor()->getName() == "Chain Master")
+                for (const auto& connection : engine.graph().getConnections())
+                    if (connection.destination.nodeID == node->nodeID
+                        && (connection.destination.channelIndex == 2
+                            || connection.destination.channelIndex == 3))
+                        ++count;
+        return count;
+    };
+
+    // Unassigned trigger has zero sidechain connections.
+    CHECK (countSidechainConnections() == 0);
+
+    // Assigning track 2 connects only 2 stereo channels from track 2.
+    REQUIRE (engine.setChainMasterSidechainTrack (1, deviceId, 2));
+    CHECK (engine.chainMasterSidechainTrack (1, deviceId) == 2);
+    CHECK (countSidechainConnections() == 2);
+
+    // Self-sidechain is disallowed and resolves to None (0).
+    REQUIRE (engine.setChainMasterSidechainTrack (1, deviceId, 1));
+    CHECK (engine.chainMasterSidechainTrack (1, deviceId) == 0);
+    CHECK (countSidechainConnections() == 0);
 }
 
-TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
+TEST_CASE ("Chain Master editor hosts ASDR, band controls, and sidechain selector")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     ChainMasterProcessor processor;
+    int selectedFromUi = -1;
+    processor.sidechainSourcesProvider = [] ()
+    {
+        return std::vector<std::pair<int, juce::String>> {
+            { 0, "None (Tempo Sync)" },
+            { 2, "Kick" },
+            { 3, "Snare" }
+        };
+    };
+    processor.onSidechainSourceSelected = [&selectedFromUi, &processor] (int sourceTrackId)
+    {
+        selectedFromUi = sourceTrackId;
+        processor.setSidechainSourceTrackId (sourceTrackId);
+    };
+
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     REQUIRE (editor != nullptr);
     CHECK (editor->getWidth() == mx::MxLayoutTokens::chainSizeMWidth);
     CHECK (editor->getHeight() == mx::MxLayoutTokens::chainSizeMHeight);
+
     mx::MxPluginShell* shell = nullptr;
     mx::MxComboBox* preset = nullptr;
-    mx::MxComboBox* shapePreset = nullptr;
+    mx::MxComboBox* sidechainBox = nullptr;
+    std::vector<StereoLevelMeter*> meters;
     std::function<void (juce::Component&)> visit = [&] (juce::Component& parent)
     {
         if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (&parent))
@@ -102,121 +223,26 @@ TEST_CASE ("Chain Master editor is hosted by the shared Mx UI shell")
         {
             if (combo->getName() == "preset")
                 preset = combo;
-            else if (combo->getName() == "chain_shape_preset")
-                shapePreset = combo;
+            else if (combo->getName() == "sidechain_source")
+                sidechainBox = combo;
         }
+        if (auto* meter = dynamic_cast<StereoLevelMeter*> (&parent))
+            meters.push_back (meter);
         for (int index = 0; index < parent.getNumChildComponents(); ++index)
             visit (*parent.getChildComponent (index));
     };
     visit (*editor);
+
     REQUIRE (shell != nullptr);
     REQUIRE (preset != nullptr);
-    REQUIRE (shapePreset != nullptr);
+    REQUIRE (sidechainBox != nullptr);
+    REQUIRE (meters.size() == 3);
     CHECK (shell->arePresetControlsVisible());
-    CHECK (shapePreset->isVisible());
-    CHECK (preset->getComboBox().getNumItems() >= 5);
-    CHECK (shapePreset->getComboBox().getNumItems()
-           == ChainMasterProcessor::factoryPresetNames().size());
-    const auto shapePresetNames = ChainMasterProcessor::factoryPresetNames();
-    CHECK (shapePreset->getWidth()
-           == mx::MxPresetBar::selectorWidthForNames (shapePresetNames));
-    CHECK (shapePreset->getComboBox().getTooltip() == shapePresetNames[0]);
-    const auto longShapeNameIndex = shapePresetNames.indexOf ("Kick Gap 1 Bar Triplet");
-    REQUIRE (longShapeNameIndex >= 0);
-    shapePreset->setSelectedId (longShapeNameIndex + 1);
-    CHECK (shapePreset->getComboBox().getTooltip()
-           == shapePresetNames[longShapeNameIndex]);
-    CHECK (preset->getComboBox().getItemText (1).startsWith ("Soft Pump"));
-    CHECK (preset->getSelectedId() == 1);
-    preset->getComboBox().setSelectedId (2, juce::sendNotificationSync);
-    CHECK (preset->getSelectedId() == 2);
-    CHECK (std::abs (processor.parameters.getRawParameterValue ("depth")->load()
-                     - 0.4f) < 0.001f);
+    CHECK (preset->getComboBox().getNumItems() >= 4);
+    REQUIRE (sidechainBox->getComboBox().getNumItems() == 3);
 
-    const auto captureDirectory = juce::SystemStats::getEnvironmentVariable (
-        "MAXXXTUDIO_CHAIN_MASTER_SCREENSHOTS", {});
-    if (captureDirectory.isNotEmpty())
-    {
-        const juce::File outputDirectory (captureDirectory);
-        REQUIRE (outputDirectory.createDirectory().wasOk());
-        editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
-        editor->setVisible (true);
-        mx::MxPluginShell* captureShell = nullptr;
-        for (int index = 0; index < editor->getNumChildComponents(); ++index)
-            if (auto* candidate = dynamic_cast<mx::MxPluginShell*> (
-                    editor->getChildComponent (index)))
-                captureShell = candidate;
-        REQUIRE (captureShell != nullptr);
-        processor.prepareToPlay (48000.0, 256);
-        juce::AudioBuffer<float> buffer (4, 256);
-        buffer.clear();
-        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-        {
-            buffer.setSample (0, sample, 0.25f);
-            buffer.setSample (1, sample, 0.25f);
-            buffer.setSample (2, sample, 0.125f);
-            buffer.setSample (3, sample, 0.125f);
-        }
-        juce::MidiBuffer midi;
-        processor.processBlock (buffer, midi);
-        REQUIRE (processor.inputLevel() > 0.0f);
-        REQUIRE (processor.outputLevel() > 0.0f);
-        REQUIRE (processor.sidechainLevel() > 0.0f);
-        std::vector<StereoLevelMeter*> meters;
-        const std::function<void (juce::Component&)> collectMeters =
-            [&] (juce::Component& component)
-        {
-            if (auto* meter = dynamic_cast<StereoLevelMeter*> (&component))
-                meters.push_back (meter);
-            for (auto* child : component.getChildren())
-                collectMeters (*child);
-        };
-        collectMeters (*editor);
-        REQUIRE (meters.size() == 3);
-        for (auto* meter : meters)
-            CHECK (meter->getChannelCount() == 1);
-
-        juce::PNGImageFormat png;
-        const auto capture = [&] (int width, int height, const juce::String& filename)
-        {
-            editor->setSize (width, height);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-            for (auto* meter : meters)
-            {
-                if (meter->getName() == "input_level_meter")
-                    meter->setLevels (processor.inputLevel(), 0.0f);
-                else if (meter->getName() == "output_level_meter")
-                    meter->setLevels (processor.outputLevel(), 0.0f);
-                else if (meter->getName() == "sidechain_level_meter")
-                    meter->setLevels (processor.sidechainLevel(), 0.0f);
-            }
-            editor->repaint();
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-            auto image = editor->createComponentSnapshot (
-                editor->getLocalBounds(), {}, true);
-            REQUIRE (image.isValid());
-            auto* displayPanel = meters.front()->getParentComponent();
-            REQUIRE (displayPanel != nullptr);
-            const auto displayImage = displayPanel->createComponentSnapshot (
-                displayPanel->getLocalBounds(), {}, true);
-            REQUIRE (displayImage.isValid());
-            juce::Graphics imageGraphics (image);
-            const auto displayBounds = shell->getDisplayBounds();
-            imageGraphics.drawImageAt (displayImage,
-                                       shell->getX() + displayBounds.getX(),
-                                       shell->getY() + displayBounds.getY());
-            const auto screenshotFile = outputDirectory.getChildFile (filename);
-            if (screenshotFile.existsAsFile())
-                REQUIRE (screenshotFile.deleteFile());
-            auto output = screenshotFile.createOutputStream();
-            REQUIRE (output != nullptr);
-            REQUIRE (png.writeImageToStream (image, *output));
-        };
-        capture (mx::MxLayoutTokens::chainSizeSWidth,
-                 mx::MxLayoutTokens::chainSizeSHeight, "Chain-Master-S.png");
-        capture (mx::MxLayoutTokens::chainSizeMWidth,
-                 mx::MxLayoutTokens::chainSizeMHeight, "Chain-Master-M.png");
-        capture (mx::MxLayoutTokens::chainSizeLWidth,
-                 mx::MxLayoutTokens::chainSizeLHeight, "Chain-Master-L.png");
-    }
+    // Select Track 2 ("Kick", item ID 2 + 1 = 3).
+    sidechainBox->getComboBox().setSelectedId (3, juce::sendNotificationSync);
+    CHECK (selectedFromUi == 2);
+    CHECK (processor.getSidechainSourceTrackId() == 2);
 }

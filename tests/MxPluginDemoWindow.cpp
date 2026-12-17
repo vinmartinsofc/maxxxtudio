@@ -355,7 +355,6 @@ public:
             button->setPluginStandardStyle (true);
             addAndMakeVisible (*button);
         }
-        theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
         viewLabel.setSkin (mx::MxSkin::currentAppTheme());
 
         chainEditor.reset (chainProcessor.createEditor());

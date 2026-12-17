@@ -143,14 +143,6 @@ class ChainMasterProcessor final : public juce::AudioProcessor
 {
 public:
     static constexpr const char* pluginIdentifier = "MaXXXtudio.ChainMaster";
-    static constexpr int maximumShapeNodes = 32;
-
-    struct ShapeNode
-    {
-        float x = 0.0f;
-        float y = 1.0f;
-        float tension = 0.0f;
-    };
 
     ChainMasterProcessor();
     const juce::String getName() const override { return "Chain Master"; }
@@ -172,34 +164,77 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState parameters;
-    std::vector<ShapeNode> getShape() const;
-    void setShape (const std::vector<ShapeNode>&);
-    float shapeValueAt (float phase) const;
-    static juce::StringArray factoryPresetNames();
-    void loadFactoryPreset (int index);
+
+    void setSidechainSourceTrackId (int trackId) noexcept
+    {
+        sidechainSourceTrackId.store (std::max (0, trackId), std::memory_order_release);
+    }
+    int getSidechainSourceTrackId() const noexcept
+    {
+        return sidechainSourceTrackId.load (std::memory_order_acquire);
+    }
+
+    std::function<std::vector<std::pair<int, juce::String>>()> sidechainSourcesProvider;
+    std::function<void (int sourceTrackId)> onSidechainSourceSelected;
+
+    float envelopeValueAt (float normalizedTime) const noexcept;
     float phase() const noexcept { return displayPhase.load (std::memory_order_relaxed); }
+    float currentGainReduction() const noexcept { return displayGainReduction.load (std::memory_order_relaxed); }
     float inputLevel() const noexcept { return inputPeak.load (std::memory_order_relaxed); }
     float outputLevel() const noexcept { return outputPeak.load (std::memory_order_relaxed); }
     float sidechainLevel() const noexcept { return sidechainPeak.load (std::memory_order_relaxed); }
 
 private:
+    enum class Stage { Idle, Attack, Decay, Sustain, Release };
+
+    struct Biquad
+    {
+        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+        float z1 = 0.0f, z2 = 0.0f;
+
+        void reset() noexcept { z1 = z2 = 0.0f; }
+        void setLowpass (double sampleRateHz, double cutoffHz, double q) noexcept;
+        void setHighpass (double sampleRateHz, double cutoffHz, double q) noexcept;
+        float process (float x) noexcept
+        {
+            const float y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+    };
+
+    struct LinkwitzRiley4Channel
+    {
+        Biquad lp1, lp2, hp1, hp2;
+        void reset() noexcept { lp1.reset(); lp2.reset(); hp1.reset(); hp2.reset(); }
+        void setCutoff (double sampleRateHz, double cutoffHz) noexcept;
+        void split (float x, float& lowOut, float& highOut) noexcept
+        {
+            lowOut = lp2.process (lp1.process (x));
+            highOut = hp2.process (hp1.process (x));
+        }
+    };
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    static float evaluateShape (const ShapeNode*, int, float) noexcept;
-    bool applyPresetData (const juce::var&);
+    void updateCrossoverFilters (double sampleRateHz, float lowHz, float highHz) noexcept;
 
     double sampleRate = 44100.0;
-    juce::SpinLock shapeLock;
-    std::array<ShapeNode, maximumShapeNodes> shapeNodes {};
-    int shapeNodeCount = 2;
-    std::array<ShapeNode, maximumShapeNodes> audioShapeNodes {};
-    int audioShapeNodeCount = 2;
-    float localPhase = 0.0f;
-    float triggeredPhase = 0.0f;
+    std::atomic<int> sidechainSourceTrackId { 0 };
+    Stage stage = Stage::Idle;
+    float envGain = 1.0f;
+    float stageStartGain = 1.0f;
+    int stageSamples = 0;
     float sidechainEnvelope = 0.0f;
-    float currentGain = 1.0f;
-    bool wasAboveThreshold = false;
-    std::atomic<float> displayPhase { 0.0f }, inputPeak { 0.0f },
-                       outputPeak { 0.0f }, sidechainPeak { 0.0f };
+    bool gateActive = false;
+    std::int64_t lastSyncBeat = -1;
+
+    float cachedLowHz = -1.0f, cachedHighHz = -1.0f;
+    double cachedRate = 0.0;
+    std::array<LinkwitzRiley4Channel, 2> lowSplits {}, highSplits {};
+
+    std::atomic<float> displayPhase { 0.0f }, displayGainReduction { 0.0f };
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f }, sidechainPeak { 0.0f };
 };
 
 class EqMasterProcessor final : public juce::AudioProcessor

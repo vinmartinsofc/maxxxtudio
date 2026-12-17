@@ -1314,7 +1314,7 @@ roll::AudioPlacement* ProjectModel::addAudioClip (int trackId, double start, dou
 roll::AudioPlacement* ProjectModel::addAudioClipReplacingRange (
     int trackId, double start, double length, const std::string& filePath, const std::string& name,
     const std::vector<roll::WaveformRange>& waveform, double durationSeconds, double sourceBpm,
-    double edgeFadeBeats)
+    double edgeFadeBeats, bool warpEnabled)
 {
     auto* t = track (trackId);
     if (t == nullptr || t->type != roll::TrackType::Audio || ! std::isfinite (start)
@@ -1331,6 +1331,7 @@ roll::AudioPlacement* ProjectModel::addAudioClipReplacingRange (
                                             durationSeconds, sourceBpm);
     if (clip == nullptr)
         return nullptr;
+    clip->warpEnabled = warpEnabled;
     clip->fadeInBeats = clip->fadeOutBeats = std::min (edgeFadeBeats, length * 0.5);
 
     const int clipId = clip->id;

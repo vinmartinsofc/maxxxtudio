@@ -394,6 +394,9 @@ TEST_CASE ("Delay Master editor puts all controls on a single L-size screen",
     REQUIRE (resetButton != nullptr);
     auto* presetSelector = findNamedComponent<mx::MxComboBox> (*editor, "preset");
     REQUIRE (presetSelector != nullptr);
+    CHECK (presetSelector->getComboBox().getNumItems() >= 16);
+    for (int id = 1; id <= presetSelector->getComboBox().getNumItems(); ++id)
+        presetSelector->setSelectedId (id, juce::sendNotificationSync);
     presetSelector->setSelectedId (2, juce::sendNotificationSync);
     CHECK (std::abs (processor.getParameters().getRawParameterValue ("delay_ms")->load()
                      - 95.0f) < 0.01f);

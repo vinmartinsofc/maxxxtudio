@@ -265,7 +265,7 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     CHECK (shell->isSecondaryPanelVisible());
     auto* preset = findNamedComponent<juce::ComboBox> (*editor, "preset");
     REQUIRE (preset != nullptr);
-    CHECK (preset->getNumItems() >= 5);
+    CHECK (preset->getNumItems() >= 15);
     preset->setSelectedId (2, juce::sendNotificationSync);
     CHECK (std::abs (processor.getParameters().getRawParameterValue ("delay_ms")->load()
                      - 120.0f) < 0.01f);
@@ -518,4 +518,6 @@ TEST_CASE ("Echo Master keeps main controls visible while secondary panels switc
     }
     savedPatternSelector->setSelectedId (1, juce::sendNotificationSync);
     CHECK (savedPatternSelector->getComboBox().getTooltip() == longPatternName);
+    for (int id = 1; id <= preset->getNumItems(); ++id)
+        preset->setSelectedId (id, juce::sendNotificationSync);
 }

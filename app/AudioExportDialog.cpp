@@ -35,8 +35,18 @@ public:
         : juce::TextButton (std::move (label)), format (fmt)
     {
         setMouseClickGrabsKeyboardFocus (false);
-        setWantsKeyboardFocus (false);
+        setWantsKeyboardFocus (true);
         onClick = std::move (callback);
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+        {
+            triggerClick();
+            return true;
+        }
+        return false;
     }
 
     void setSelected (bool isSelected)
@@ -50,14 +60,16 @@ public:
     void paintButton (juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+        const bool focused = hasKeyboardFocus (true);
         const auto fill = selected
             ? theme::accent()
             : (isButtonDown ? theme::pressed() : (isMouseOver ? theme::hover() : theme::control()));
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 5.0f);
 
-        g.setColour (selected ? theme::accent() : theme::controlBorder());
-        g.drawRoundedRectangle (bounds, 5.0f, 1.0f);
+        g.setColour (focused ? theme::accent().brighter (0.25f)
+                             : (selected ? theme::accent() : theme::controlBorder()));
+        g.drawRoundedRectangle (bounds, 5.0f, focused ? 1.5f : 1.0f);
 
         g.setColour (selected ? theme::panel() : theme::text());
         g.setFont (theme::fontOptions (12.5f, selected ? juce::Font::bold : juce::Font::plain));
@@ -77,23 +89,34 @@ public:
         : juce::TextButton (std::move (label)), primary (isPrimary)
     {
         setMouseClickGrabsKeyboardFocus (false);
-        setWantsKeyboardFocus (false);
+        setWantsKeyboardFocus (true);
         onClick = std::move (callback);
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+        {
+            triggerClick();
+            return true;
+        }
+        return false;
     }
 
     void paintButton (juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+        const bool focused = hasKeyboardFocus (true);
         const auto fill = isButtonDown ? theme::pressed()
             : isMouseOver ? theme::accent()
-            : primary ? theme::control() : theme::ThemeColors::transparent;
+            : (primary || focused) ? theme::control() : theme::ThemeColors::transparent;
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 6.0f);
 
-        if (primary && ! isMouseOver && ! isButtonDown)
+        if ((focused || primary) && ! isMouseOver && ! isButtonDown)
         {
-            g.setColour (theme::accent().withAlpha (0.6f));
-            g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+            g.setColour (focused ? theme::accent() : theme::accent().withAlpha (0.6f));
+            g.drawRoundedRectangle (bounds, 6.0f, focused ? 1.5f : 1.0f);
         }
 
         const auto textColour = isMouseOver && ! isButtonDown ? theme::panel()
@@ -119,6 +142,7 @@ AudioExportDialog::AudioExportDialog (juce::Component& owner,
       onCancel (std::move (cancelCallback))
 {
     setWantsKeyboardFocus (true);
+    setFocusContainerType (FocusContainerType::focusContainer);
     setInterceptsMouseClicks (true, true);
     owner.addComponentListener (this);
 
@@ -231,7 +255,10 @@ void AudioExportDialog::show (juce::Component& parent,
     dialog->setBounds (owner.getLocalBounds());
     dialog->toFront (true);
     dialog->enterModalState (true);
-    dialog->grabKeyboardFocus();
+    if (dialog->exportButton != nullptr)
+        dialog->exportButton->grabKeyboardFocus();
+    else
+        dialog->grabKeyboardFocus();
 }
 
 void AudioExportDialog::selectFormat (AudioExportFormat format)
@@ -540,8 +567,50 @@ bool AudioExportDialog::keyPressed (const juce::KeyPress& key)
         dismiss (false);
         return true;
     }
+
+    std::vector<juce::Component*> focusOrder;
+    for (auto& btn : formatButtons)
+        focusOrder.push_back (btn.get());
+    focusOrder.push_back (&qualityBox);
+    focusOrder.push_back (&sampleRateBox);
+    focusOrder.push_back (&rangeBox);
+    focusOrder.push_back (&tailEditor);
+    focusOrder.push_back (&normalizeToggle);
+    if (cancelButton != nullptr)
+        focusOrder.push_back (cancelButton.get());
+    if (exportButton != nullptr)
+        focusOrder.push_back (exportButton.get());
+
+    const bool insideText = tailEditor.hasKeyboardFocus (true);
+    if ((key == juce::KeyPress::tabKey
+         || (! insideText && (key == juce::KeyPress::downKey || key == juce::KeyPress::upKey)))
+        && ! focusOrder.empty())
+    {
+        const bool reverse = (key == juce::KeyPress::tabKey && key.getModifiers().isShiftDown())
+                          || key == juce::KeyPress::upKey;
+        int current = -1;
+        for (int i = 0; i < static_cast<int> (focusOrder.size()); ++i)
+        {
+            if (focusOrder[static_cast<std::size_t> (i)]->hasKeyboardFocus (true))
+            {
+                current = i;
+                break;
+            }
+        }
+        const int count = static_cast<int> (focusOrder.size());
+        const int next = current < 0 ? 0 : (current + (reverse ? count - 1 : 1)) % count;
+        focusOrder[static_cast<std::size_t> (next)]->grabKeyboardFocus();
+        repaint();
+        return true;
+    }
+
     if (key == juce::KeyPress::returnKey)
     {
+        if (cancelButton != nullptr && cancelButton->hasKeyboardFocus (true))
+        {
+            cancelButton->triggerClick();
+            return true;
+        }
         confirmExport();
         return true;
     }

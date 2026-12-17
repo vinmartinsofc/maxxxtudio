@@ -25,11 +25,8 @@
 
 TEST_CASE ("MxUi uses the Matte Studio Graphite Precision skin and its embedded assets", "[mx-ui]")
 {
-    const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto dark = mx::MxSkin::current (40, 40);
-    const auto& palette = mx::MxTheme::paletteFor (
-        mx::MxTheme::Variant::neutralStudioGraphite);
+    const auto& palette = mx::MxTheme::palette();
     const auto buttonFace = mx::MxAssets::getOriginalImage (mx::Asset::buttonFaceDark);
     const auto brightKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobFaceBright);
     const auto darkKnobFace = mx::MxAssets::getOriginalImage (mx::Asset::knobCapDark);
@@ -100,7 +97,6 @@ TEST_CASE ("MxUi uses the Matte Studio Graphite Precision skin and its embedded 
     CHECK (dark.meterRed == mx::MxTheme::meter_red);
     CHECK (dark.meterSegmentOff == palette.pill_inactive_bg);
     CHECK (dark.accentGlow.getAlpha() > 0);
-    theme::ThemeColors::setVariant (originalVariant);
 }
 
 TEST_CASE ("Analytical blue tokens and knob geometry match Precision Graphite", "[mx-ui]")
@@ -122,74 +118,30 @@ TEST_CASE ("Analytical blue tokens and knob geometry match Precision Graphite", 
     CHECK (mx::MxLavaKnob::diameterFor (mx::MxPluginKnobSize::Secondary) == 36);
 }
 
-TEST_CASE ("MxTheme provides the documented palettes and warm material tint", "[mx-ui]")
+TEST_CASE ("MxTheme provides the fixed Matte Studio Graphite palette", "[mx-ui]")
 {
-    const auto& graphite = mx::MxTheme::paletteFor (
-        mx::MxTheme::Variant::neutralStudioGraphite);
-    const auto& warmAsh = mx::MxTheme::paletteFor (
-        mx::MxTheme::Variant::darkTitaniumWarmAsh);
-    CHECK (graphite.bg_canvas == juce::Colour (0xff0c0c0e));
-    CHECK (graphite.bg_panel == juce::Colour (0xff151518));
-    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1f1f24));
-    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2e2e36));
-    CHECK (graphite.pill_inactive_border == juce::Colour (0xff2b2b32));
-    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffececef));
-    CHECK (graphite.pill_active_bg == juce::Colour (0xff2e2e36));
-    CHECK (graphite.pill_active_border == juce::Colour (0xff5a5a66));
+    const auto& graphite = mx::MxTheme::palette();
+    CHECK (graphite.bg_canvas == juce::Colour (0xff0d0f13));
+    CHECK (graphite.bg_panel == juce::Colour (0xff16181e));
+    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1c1f27));
+    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2a2e38));
+    CHECK (graphite.pill_inactive_border == juce::Colour (0xff282c36));
+    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffedf0f5));
+    CHECK (graphite.pill_active_bg == juce::Colour (0xff2a2e38));
+    CHECK (graphite.pill_active_border == juce::Colour (0xff3b4150));
     CHECK (graphite.pill_active_fg == juce::Colour (0xffffffff));
-    CHECK (graphite.accent_neutral == juce::Colour (0xffd4d4dc));
-    CHECK (graphite.text_secondary == juce::Colour (0xff858592));
-    CHECK (warmAsh.bg_canvas == juce::Colour (0xff100f0e));
-    CHECK (warmAsh.bg_panel == juce::Colour (0xff181716));
-    CHECK (warmAsh.pill_inactive_bg == juce::Colour (0xff232220));
-    CHECK (warmAsh.bg_surface_hover == juce::Colour (0xff33312e));
-    CHECK (warmAsh.pill_inactive_border == juce::Colour (0xff312f2c));
-    CHECK (warmAsh.pill_inactive_fg == juce::Colour (0xffeae7e1));
-    CHECK (warmAsh.pill_active_bg == juce::Colour (0xff33312e));
-    CHECK (warmAsh.pill_active_border == juce::Colour (0xff6e6a63));
-    CHECK (warmAsh.pill_active_fg == juce::Colour (0xfff5f3ef));
-    CHECK (warmAsh.accent_neutral == juce::Colour (0xffc8c3b8));
-    CHECK (warmAsh.text_secondary == juce::Colour (0xff8c877e));
-    CHECK (theme::ThemeColors::palettes.size() == 2);
-    CHECK (theme::ThemeColors::variantIndex (
-               theme::ThemeColors::Variant::neutralStudioGraphite) == 0);
-    CHECK (theme::ThemeColors::variantIndex (
-               theme::ThemeColors::Variant::darkTitaniumWarmAsh) == 1);
-    CHECK (theme::ThemeColors::variantFromIndex (99)
-           == theme::ThemeColors::Variant::neutralStudioGraphite);
-    CHECK (juce::String (theme::ThemeColors::variantName (
-        theme::ThemeColors::Variant::neutralStudioGraphite)) == "Neutral Studio Graphite");
-    CHECK (juce::String (theme::ThemeColors::variantName (
-        theme::ThemeColors::Variant::darkTitaniumWarmAsh)) == "Dark Titanium & Warm Ash");
+    CHECK (graphite.accent_neutral == juce::Colour (0xff8ec5f0));
+    CHECK (graphite.text_secondary == juce::Colour (0xff8d95a5));
 
-    const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
     const auto graphiteSkin = mx::MxSkin::current();
     CHECK (graphiteSkin.panelTint.getAlpha() == 0);
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-    const auto warmSkin = mx::MxSkin::currentAppTheme();
-    CHECK (warmSkin.panelTint == mx::MxTheme::warmTint (warmAsh));
-    CHECK (warmSkin.capTint == mx::MxTheme::warmTint (warmAsh));
-    theme::ThemeColors::setVariant (originalVariant);
-}
+    CHECK (graphiteSkin.capTint.getAlpha() == 0);
 
-TEST_CASE ("Open MxUi controls follow active app color theme", "[mx-ui]")
-{
-    const auto originalAppVariant = theme::ThemeColors::activeVariant;
     auto& messageManager = *juce::MessageManager::getInstance();
     juce::ignoreUnused (messageManager);
-
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-    mx::MxValueField field ("LIVE THEME");
+    mx::MxValueField field ("MATTE GRAPHITE");
     field.setSize (140, 28);
-    const auto warmText = field.findColour (juce::Label::textColourId);
-
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
-    mx::MxSkinManager::getInstance().notifyThemeChanged();
-    CHECK (field.findColour (juce::Label::textColourId) != warmText);
-
-    theme::ThemeColors::setVariant (originalAppVariant);
-    mx::MxSkinManager::getInstance().notifyThemeChanged();
+    CHECK (field.findColour (juce::Label::textColourId) == graphite.pill_inactive_fg);
 }
 
 TEST_CASE ("Minimum text tokens and theme contrast remain readable", "[mx-ui]")

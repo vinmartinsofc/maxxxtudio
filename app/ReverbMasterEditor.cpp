@@ -227,6 +227,36 @@ public:
         presets.push_back (makePreset ("Ambience", {
             {"mode", 0.0f}, {"predelay_ms", 5.0f}, {"decay_s", 1.2f},
             {"size", 20.0f}, {"damping", 65.0f}, {"width", 75.0f}, {"mix", 18.0f} }));
+        presets.push_back (makePreset ("Tight Drum Room", {
+            {"mode", 0.0f}, {"predelay_ms", 8.0f}, {"decay_s", 0.65f},
+            {"size", 32.0f}, {"damping", 42.0f}, {"width", 85.0f}, {"mix", 22.0f} }));
+        presets.push_back (makePreset ("Snare Plate", {
+            {"mode", 1.0f}, {"predelay_ms", 14.0f}, {"decay_s", 1.35f},
+            {"size", 52.0f}, {"damping", 25.0f}, {"width", 95.0f}, {"mix", 30.0f} }));
+        presets.push_back (makePreset ("Dark Vintage Plate", {
+            {"mode", 1.0f}, {"predelay_ms", 28.0f}, {"decay_s", 2.4f},
+            {"size", 62.0f}, {"damping", 72.0f}, {"width", 88.0f}, {"mix", 26.0f} }));
+        presets.push_back (makePreset ("Warm Chamber", {
+            {"mode", 0.0f}, {"predelay_ms", 18.0f}, {"decay_s", 1.9f},
+            {"size", 58.0f}, {"damping", 52.0f}, {"width", 90.0f}, {"mix", 24.0f} }));
+        presets.push_back (makePreset ("Concert Hall", {
+            {"mode", 2.0f}, {"predelay_ms", 42.0f}, {"decay_s", 3.4f},
+            {"size", 82.0f}, {"damping", 40.0f}, {"width", 100.0f}, {"mix", 28.0f} }));
+        presets.push_back (makePreset ("Cathedral Tail", {
+            {"mode", 2.0f}, {"predelay_ms", 55.0f}, {"decay_s", 9.5f},
+            {"size", 96.0f}, {"damping", 48.0f}, {"width", 100.0f}, {"mix", 34.0f} }));
+        presets.push_back (makePreset ("Guitar Spring", {
+            {"mode", 1.0f}, {"predelay_ms", 2.0f}, {"decay_s", 1.45f},
+            {"size", 38.0f}, {"damping", 32.0f}, {"width", 65.0f}, {"mix", 26.0f} }));
+        presets.push_back (makePreset ("Lush Synth Pad", {
+            {"mode", 2.0f}, {"predelay_ms", 48.0f}, {"decay_s", 7.2f},
+            {"size", 90.0f}, {"damping", 22.0f}, {"width", 100.0f}, {"mix", 38.0f} }));
+        presets.push_back (makePreset ("Slap Tightener", {
+            {"mode", 0.0f}, {"predelay_ms", 60.0f}, {"decay_s", 0.45f},
+            {"size", 24.0f}, {"damping", 60.0f}, {"width", 70.0f}, {"mix", 18.0f} }));
+        presets.push_back (makePreset ("Infinite Wash", {
+            {"mode", 2.0f}, {"predelay_ms", 30.0f}, {"decay_s", 14.0f},
+            {"size", 95.0f}, {"damping", 30.0f}, {"width", 100.0f}, {"mix", 100.0f} }));
         presetManager = std::make_unique<mx::MxPresetManager> (
             processor, "Reverb Master", std::move (presets),
             processor.getPresetName().isEmpty() ? "Init" : processor.getPresetName(),

@@ -2302,9 +2302,7 @@ struct MainComponent::RecordingSession
     std::atomic<bool> overflow { false }, inputLost { false };
 };
 
-MainComponent::MainComponent (
-    std::function<void (theme::ThemeColors::Variant)> onThemeVariantChangedToUse)
-    : onThemeVariantChanged (std::move (onThemeVariantChangedToUse))
+MainComponent::MainComponent()
 {
     tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 600);
     tooltipWindow->setOpaque (false);
@@ -3431,6 +3429,28 @@ MainComponent::MainComponent (
     deviceView.telemetryProvider = [this] (int trackId, int deviceId)
     {
         return engine.deviceTelemetry (trackId, deviceId);
+    };
+    deviceView.sidechainSourcesProvider = [this] (int targetTrackId)
+    {
+        std::vector<std::pair<int, juce::String>> sources;
+        for (const auto& track : project.tracks)
+        {
+            if (track != nullptr && track->id > 0 && track->id != targetTrackId)
+                sources.emplace_back (track->id, juce::String (track->name));
+        }
+        return sources;
+    };
+    deviceView.chainSidechainProvider = [this] (int trackId, int deviceId)
+    {
+        return engine.chainMasterSidechainTrack (trackId, deviceId);
+    };
+    deviceView.onChainSidechainSelected = [this] (int trackId, int deviceId, int sourceTrackId)
+    {
+        project.beginExternalEdit ({ trackId });
+        engine.setChainMasterSidechainTrack (trackId, deviceId, sourceTrackId);
+        project.endEdit();
+        refreshDeviceView();
+        project.sendChangeMessage();
     };
     deviceView.onTriggerDrumPad = [this] (int trackId, int deviceId, int pad)
     {
@@ -5122,19 +5142,46 @@ void MainComponent::loadAudioFile (const juce::File& file, int trackId, double s
                 return candidate != nullptr && candidate->type == roll::TrackType::Audio
                     && (! candidate->audioClips.empty() || candidate->frozenAudioClip != nullptr);
             });
+        const double existingProjectBpm = engine.graph().getBpm();
+        const double filenameBpm = AudioEngine::extractBpmFromFileName (file.getFileNameWithoutExtension());
         const bool hasUsableBpmEstimate = std::isfinite (data->estimatedBpm)
             && data->estimatedBpm >= 20.0 && data->estimatedBpm <= 300.0;
-        const double sourceBpm = hasUsableBpmEstimate
-            ? data->estimatedBpm : engine.graph().getBpm();
-        if (! hasAudioClips && hasUsableBpmEstimate)
+        const bool isLikelyLoop = filenameBpm > 0.0
+            || (hasUsableBpmEstimate && data->durationSeconds >= 1.8);
+
+        double sourceBpm = existingProjectBpm;
+        if (filenameBpm > 0.0)
+        {
+            sourceBpm = filenameBpm;
+        }
+        else if (isLikelyLoop)
+        {
+            sourceBpm = data->estimatedBpm;
+            if (hasAudioClips && existingProjectBpm > 0.0)
+            {
+                double best = sourceBpm;
+                double bestDiff = std::abs (best - existingProjectBpm);
+                for (const double candidate : { sourceBpm * 0.5, sourceBpm * 2.0 })
+                    if (candidate >= 60.0 && candidate <= 195.0
+                        && std::abs (candidate - existingProjectBpm) < bestDiff)
+                    {
+                        best = candidate;
+                        bestDiff = std::abs (candidate - existingProjectBpm);
+                    }
+                sourceBpm = best;
+            }
+        }
+        if (! hasAudioClips && isLikelyLoop)
             transport.setBpm (sourceBpm);
         const double projectBpm = engine.graph().getBpm();
-        const double lengthBeats = data->durationSeconds * sourceBpm / 60.0;
+        const double effectiveBpm = isLikelyLoop ? sourceBpm : projectBpm;
+        const double lengthBeats = data->durationSeconds * effectiveBpm / 60.0;
         const double edgeFadeBeats = createFadesOnClipEdges
             ? projectBpm * 0.004 / 60.0 : 0.0;
         if (project.addAudioClipReplacingRange (trackId, startBeat, lengthBeats, path,
                                                 file.getFileName().toStdString(), data->waveform,
-                                                data->durationSeconds, sourceBpm, edgeFadeBeats) == nullptr)
+                                                data->durationSeconds, effectiveBpm, edgeFadeBeats,
+                                                isLikelyLoop) == nullptr)
         {
             publishAudioTrack (trackId);
             audioBrowser.setStatus ("Could not insert the audio at this position on the track.");
@@ -7166,10 +7213,6 @@ void MainComponent::showOptionsWindow (bool showShortcuts)
                     liveAudioInputPeaks[1].load (std::memory_order_relaxed)
                 };
             },
-            [this] (theme::ThemeColors::Variant variant)
-            {
-                applyThemeVariant (variant);
-            },
             showShortcuts);
     }
     else if (showShortcuts)
@@ -7179,36 +7222,6 @@ void MainComponent::showOptionsWindow (bool showShortcuts)
 
     optionsWindow->setVisible (true);
     optionsWindow->toFront (true);
-}
-
-void MainComponent::applyThemeVariant (theme::ThemeColors::Variant variant)
-{
-    const auto previous = theme::ThemeColors::activePalette();
-    theme::ThemeColors::setVariant (variant);
-    mx::MxSkinManager::getInstance().notifyThemeChanged();
-    const auto& current = theme::ThemeColors::activePalette();
-
-    auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
-        juce::LookAndFeel::getDefaultLookAndFeel());
-    defaultLookAndFeel.refreshThemeColors();
-
-    if (onThemeVariantChanged)
-        onThemeVariantChanged (variant);
-
-    if (mainWindow != nullptr)
-        theme::refreshComponentColors (*mainWindow, previous, current);
-    else
-        theme::refreshComponentColors (*this, previous, current);
-
-    themeBackground.refresh();
-    if (tooltipWindow != nullptr)
-        theme::refreshComponentColors (*tooltipWindow, previous, current);
-    if (referenceMasterWindow != nullptr)
-        theme::refreshComponentColors (*referenceMasterWindow, previous, current);
-    if (grooveBrowserWindow != nullptr)
-        theme::refreshComponentColors (*grooveBrowserWindow, previous, current);
-    if (optionsWindow != nullptr)
-        theme::refreshComponentColors (*optionsWindow, previous, current);
 }
 
 double MainComponent::enabledArrangementEndBeat() const
@@ -9061,6 +9074,36 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
         it->second->setVisible (true);
         it->second->toFront (true);
         return;
+    }
+
+    if (auto* chain = dynamic_cast<ChainMasterProcessor*> (engine.deviceProcessor (trackId, deviceId)))
+    {
+        const std::weak_ptr<std::atomic<bool>> token = lifetimeToken;
+        chain->sidechainSourcesProvider = [this, token, trackId] ()
+        {
+            std::vector<std::pair<int, juce::String>> sources;
+            sources.emplace_back (0, "None (Tempo Sync)");
+            const auto alive = token.lock();
+            if (alive == nullptr || ! alive->load())
+                return sources;
+            for (const auto& track : project.tracks)
+            {
+                if (track != nullptr && track->id > 0 && track->id != trackId)
+                    sources.emplace_back (track->id, juce::String (track->name));
+            }
+            return sources;
+        };
+        chain->onSidechainSourceSelected = [this, token, trackId, deviceId] (int sourceTrackId)
+        {
+            const auto alive = token.lock();
+            if (alive == nullptr || ! alive->load())
+                return;
+            project.beginExternalEdit ({ trackId });
+            engine.setChainMasterSidechainTrack (trackId, deviceId, sourceTrackId);
+            project.endEdit();
+            refreshDeviceView();
+            project.sendChangeMessage();
+        };
     }
 
     if (auto ed = engine.createDeviceEditor (trackId, deviceId))

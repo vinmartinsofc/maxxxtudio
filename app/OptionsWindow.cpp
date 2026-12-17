@@ -296,73 +296,6 @@ private:
     juce::ToggleButton edgeFades;
 };
 
-class AppearancePreferencesPage final : public juce::Component
-{
-public:
-    explicit AppearancePreferencesPage (
-        std::function<void (theme::ThemeColors::Variant)> onThemeChanged)
-        : themeChanged (std::move (onThemeChanged))
-    {
-        title.setFont (theme::fontOptions (15.0f, juce::Font::bold));
-        title.setColour (juce::Label::textColourId, theme::text());
-        title.setText ("Appearance", juce::dontSendNotification);
-        addAndMakeVisible (title);
-
-        description.setText ("Choose the application color theme.",
-                             juce::dontSendNotification);
-        description.setColour (juce::Label::textColourId, theme::textDim());
-        addAndMakeVisible (description);
-
-        for (int index = 0; index < static_cast<int> (theme::ThemeColors::palettes.size()); ++index)
-        {
-            const auto variant = theme::ThemeColors::variantFromIndex (index);
-            appThemeVariants.addItem (
-                theme::ui (theme::ThemeColors::variantName (variant)), index + 1);
-        }
-        appThemeVariants.setSelectedId (theme::ThemeColors::variantIndex (
-            theme::ThemeColors::activeVariant) + 1, juce::dontSendNotification);
-        appThemeVariants.onChange = [this]
-        {
-            const int selectedId = appThemeVariants.getSelectedId();
-            if (selectedId <= 0 || ! themeChanged)
-                return;
-
-            const auto variant = theme::ThemeColors::variantFromIndex (selectedId - 1);
-            if (variant == theme::ThemeColors::activeVariant)
-                return;
-
-            const auto previous = theme::ThemeColors::activePalette();
-            themeChanged (variant);
-            if (auto* tabs = findParentComponentOfClass<juce::TabbedComponent>())
-                for (int index = 0; index < tabs->getNumTabs(); ++index)
-                    tabs->setTabBackgroundColour (index, theme::ThemeColors::bg_panel);
-            if (auto* topLevel = getTopLevelComponent())
-                theme::refreshComponentColors (*topLevel, previous,
-                                               theme::ThemeColors::activePalette());
-        };
-        addAndMakeVisible (appThemeVariants);
-
-        colorThemeLabel.setText ("Color theme", juce::dontSendNotification);
-        colorThemeLabel.setColour (juce::Label::textColourId, theme::textDim());
-        addAndMakeVisible (colorThemeLabel);
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (18);
-        title.setBounds (area.removeFromTop (28));
-        description.setBounds (area.removeFromTop (32));
-        area.removeFromTop (10);
-        colorThemeLabel.setBounds (area.removeFromTop (18));
-        appThemeVariants.setBounds (area.removeFromTop (30).removeFromLeft (300));
-    }
-
-private:
-    std::function<void (theme::ThemeColors::Variant)> themeChanged;
-    juce::Label title, description, colorThemeLabel;
-    juce::ComboBox appThemeVariants;
-};
-
 class ShortcutsPreferencesPage final : public juce::Component
 {
 public:
@@ -447,7 +380,6 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
                               bool createEdgeFades,
                               std::function<void (bool)> onCreateEdgeFadesChanged,
                               std::function<std::pair<float, float>()> audioInputLevelProvider,
-                              std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
                               bool showShortcuts)
     : juce::DocumentWindow (theme::ui ("Preferences"), theme::panel(),
                             juce::DocumentWindow::closeButton)
@@ -458,14 +390,12 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
     optionsTabs->addTab (theme::ui ("Plugins"), theme::panel(), new PluginPreferencesPage (scanner), true);
     optionsTabs->addTab (theme::ui ("Record/Warp/Launch"), theme::panel(),
                   new FadePreferencesPage (createEdgeFades, std::move (onCreateEdgeFadesChanged)), true);
-    optionsTabs->addTab (theme::ui ("Appearance"), theme::panel(),
-                  new AppearancePreferencesPage (std::move (onThemeVariantChanged)), true);
     optionsTabs->addTab ("Shortcuts", theme::panel(),
                   new ShortcutsPreferencesPage(), true);
     optionsTabs->setColour (juce::TabbedComponent::outlineColourId,
                      theme::ThemeColors::transparent);
     if (showShortcuts)
-        optionsTabs->setCurrentTabIndex (4);
+        optionsTabs->setCurrentTabIndex (3);
 
     setUsingNativeTitleBar (false);
     setResizable (false, false);
@@ -480,9 +410,28 @@ OptionsWindow::OptionsWindow (juce::AudioDeviceManager& audioDeviceManager,
 void OptionsWindow::showShortcutsPage()
 {
     if (tabs != nullptr)
-        tabs->setCurrentTabIndex (4);
+        tabs->setCurrentTabIndex (3);
     toFront (true);
     setVisible (true);
+}
+
+bool OptionsWindow::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::escapeKey)
+    {
+        closeButtonPressed();
+        return true;
+    }
+    if (key == juce::KeyPress::tabKey
+        && (key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown())
+        && tabs != nullptr && tabs->getNumTabs() > 0)
+    {
+        const int count = tabs->getNumTabs();
+        const int delta = key.getModifiers().isShiftDown() ? (count - 1) : 1;
+        tabs->setCurrentTabIndex ((tabs->getCurrentTabIndex() + delta) % count);
+        return true;
+    }
+    return juce::DocumentWindow::keyPressed (key);
 }
 
 void OptionsWindow::closeButtonPressed()

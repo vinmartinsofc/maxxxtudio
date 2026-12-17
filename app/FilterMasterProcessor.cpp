@@ -35,7 +35,7 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
 
     switch (type)
     {
-        case 0:
+        case 0: // Low Pass
             b0 = (1.0f - cosine) * 0.5f;
             b1 = 1.0f - cosine;
             b2 = b0;
@@ -43,7 +43,7 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
             a1 = -2.0f * cosine;
             a2 = 1.0f - alpha;
             break;
-        case 1:
+        case 1: // High Pass
             b0 = (1.0f + cosine) * 0.5f;
             b1 = -(1.0f + cosine);
             b2 = b0;
@@ -51,7 +51,7 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
             a1 = -2.0f * cosine;
             a2 = 1.0f - alpha;
             break;
-        case 2:
+        case 2: // Band Pass
             b0 = alpha;
             b1 = 0.0f;
             b2 = -alpha;
@@ -59,7 +59,7 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
             a1 = -2.0f * cosine;
             a2 = 1.0f - alpha;
             break;
-        case 3:
+        case 3: // Notch
             b0 = 1.0f;
             b1 = -2.0f * cosine;
             b2 = 1.0f;
@@ -67,8 +67,8 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
             a1 = -2.0f * cosine;
             a2 = 1.0f - alpha;
             break;
-        case 4:
-        case 5:
+        case 4: // Low Shelf
+        case 5: // High Shelf
         {
             const float amplitude = std::pow (10.0f, gainDb / 40.0f);
             constexpr std::array<float, 4> shelfSlopes { 1.0f, 0.7f, 0.4f, 0.25f };
@@ -104,8 +104,8 @@ void calculateBiquad (int type, float frequency, float q, float gainDb,
             break;
         }
         default:
-            b0 = b1 = b2 = a1 = a2 = 0.0f;
             b0 = 1.0f;
+            b1 = b2 = a1 = a2 = 0.0f;
             return;
     }
 
@@ -132,48 +132,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout
 FilterMasterProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    const juce::StringArray types { "Low Pass", "High Pass", "Band Pass",
-                                    "Notch", "Low Shelf", "High Shelf" };
-    for (int index = 0; index < filterCount; ++index)
-    {
-        const auto prefix = "filter_" + juce::String (index + 1) + "_";
-        layout.add (std::make_unique<juce::AudioParameterBool> (
-            juce::ParameterID (prefix + "enabled", 1), "Filter " + juce::String (index + 1),
-            index == 0));
-        layout.add (std::make_unique<juce::AudioParameterChoice> (
-            juce::ParameterID (prefix + "type", 1), "Filter type", types, 0));
-        layout.add (std::make_unique<juce::AudioParameterChoice> (
-            juce::ParameterID (prefix + "slope", 1), "Filter slope",
-            juce::StringArray { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
-        addFloat (layout, prefix + "cutoff", "Cutoff",
-                  minimumFrequency, maximumFrequency,
-                  std::array<float, 4> { 12000.0f, 900.0f, 3600.0f, 9000.0f }[
-                      static_cast<std::size_t> (index)], "Hz", 0.25f);
-        addFloat (layout, prefix + "q", "Resonance", 0.3f, 20.0f, 0.707f, "Q", 0.35f);
-        addFloat (layout, prefix + "drive", "Drive", 0.0f, 24.0f, 0.0f, "dB");
-        addFloat (layout, prefix + "gain", "Shelf gain", -18.0f, 18.0f, 0.0f, "dB");
-        addFloat (layout, prefix + "lfo_cutoff_amount", "LFO cutoff amount",
-                  -4.0f, 4.0f, 0.0f, "oct");
-        addFloat (layout, prefix + "env_cutoff_amount", "Envelope cutoff amount",
-                  -4.0f, 4.0f, 0.0f, "oct");
-        addFloat (layout, prefix + "lfo_q_amount", "LFO resonance amount",
-                  -1.0f, 1.0f, 0.0f, "Q");
-        addFloat (layout, prefix + "env_q_amount", "Envelope resonance amount",
-                  -1.0f, 1.0f, 0.0f, "Q");
-    }
+    const juce::StringArray types {
+        "Low Pass", "High Pass", "Band Pass", "Notch", "Low Shelf", "High Shelf"
+    };
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID ("routing", 1), "Routing",
-        juce::StringArray { "Serial", "Parallel" }, 0));
+        juce::ParameterID ("type", 1), "Type", types, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID ("slope", 1), "Slope",
+        juce::StringArray { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
+    addFloat (layout, "cutoff", "Cutoff",
+              minimumFrequency, maximumFrequency, 12000.0f, "Hz", 0.25f);
+    addFloat (layout, "q", "Resonance", 0.3f, 20.0f, 0.707f, "Q", 0.35f);
+    addFloat (layout, "gain", "Shelf Gain", -18.0f, 18.0f, 0.0f, "dB");
     addFloat (layout, "mix", "Mix", 0.0f, 100.0f, 100.0f, "%");
-    addFloat (layout, "output_gain_db", "Output gain", -24.0f, 18.0f, 0.0f, "dB");
+    addFloat (layout, "output_gain_db", "Output", -24.0f, 18.0f, 0.0f, "dB");
     layout.add (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID ("lfo_sync", 1), "LFO tempo sync", false));
-    addFloat (layout, "lfo_rate_hz", "LFO rate", 0.02f, 20.0f, 0.5f, "Hz", 0.5f);
-    layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID ("lfo_division", 1), "LFO division",
-        juce::StringArray { "1/1", "1/2", "1/4", "1/8", "1/16", "1/32" }, 2));
-    addFloat (layout, "env_attack_ms", "Envelope attack", 1.0f, 500.0f, 10.0f, "ms", 0.4f);
-    addFloat (layout, "env_release_ms", "Envelope release", 10.0f, 2000.0f, 180.0f, "ms", 0.4f);
+        juce::ParameterID ("bypass", 1), "Bypass", false));
     return layout;
 }
 
@@ -210,17 +184,14 @@ float FilterMasterProcessor::getParameterValue (const juce::String& id) const no
 void FilterMasterProcessor::prepareToPlay (double rate, int)
 {
     sampleRate = std::max (1.0, rate);
-    lfoPhase = 0.0;
-    envelope = 0.0f;
     spectrumWritePosition.store (0, std::memory_order_relaxed);
-    for (auto& filter : filters)
-        for (auto& channel : filter.sections)
-            for (auto& section : channel)
-                section.reset();
+    for (auto& channel : filterSections)
+        for (auto& section : channel)
+            section.reset();
 }
 
 void FilterMasterProcessor::updateFilterCoefficients (
-    int filter, float cutoff, float q, float gainDb, int type, int slope) noexcept
+    float cutoff, float q, float gainDb, int type, int slope) noexcept
 {
     float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
     if (slope == 0 && (type == 0 || type == 1))
@@ -239,20 +210,16 @@ void FilterMasterProcessor::updateFilterCoefficients (
         calculateBiquad (type, cutoff, q, gainDb, static_cast<float> (sampleRate), slope,
                          b0, b1, b2, a1, a2);
     }
-    auto& state = filters[static_cast<std::size_t> (filter)];
-    for (auto& channel : state.sections)
+
+    for (auto& channel : filterSections)
         for (auto& section : channel)
             section.setCoefficients (b0, b1, b2, a1, a2);
 }
 
-float FilterMasterProcessor::processFilter (int filter, int channel, float sample,
-                                             float driveGain, int sectionCount) noexcept
+float FilterMasterProcessor::processChannelFilter (int channel, float sample, int sectionCount) noexcept
 {
-    auto& sections = filters[static_cast<std::size_t> (filter)]
-                         .sections[static_cast<std::size_t> (channel)];
+    auto& sections = filterSections[static_cast<std::size_t> (channel)];
     float output = sample;
-    if (driveGain > 1.0001f)
-        output = std::tanh (sample * driveGain) / std::tanh (driveGain);
     for (int section = 0; section < sectionCount; ++section)
         output = sections[static_cast<std::size_t> (section)].process (output);
     return output;
@@ -266,133 +233,54 @@ void FilterMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (channelCount == 0)
         return;
 
-    const auto routing = static_cast<int> (getParameterValue ("routing"));
-    const auto mix = getParameterValue ("mix") * 0.01f;
-    const auto outputGain = juce::Decibels::decibelsToGain (
-        getParameterValue ("output_gain_db"));
-    const auto synced = getParameterValue ("lfo_sync") >= 0.5f;
-    const auto division = juce::jlimit (0, 5,
-        static_cast<int> (std::round (getParameterValue ("lfo_division"))));
-    constexpr std::array<float, 6> divisionBeats { 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 0.125f };
-    auto bpm = 120.0;
-    if (auto* currentPlayHead = getPlayHead())
-        if (const auto position = currentPlayHead->getPosition())
-            if (const auto hostBpm = position->getBpm())
-                bpm = juce::jlimit (20.0, 300.0, *hostBpm);
-    const auto lfoRate = synced
-        ? bpm / (60.0 * static_cast<double> (divisionBeats[static_cast<std::size_t> (division)]))
-        : static_cast<double> (getParameterValue ("lfo_rate_hz"));
-    const auto lfoIncrement = lfoRate / sampleRate;
-    const auto attackCoefficient = std::exp (-1.0f / (static_cast<float> (sampleRate)
-        * getParameterValue ("env_attack_ms") * 0.001f));
-    const auto releaseCoefficient = std::exp (-1.0f / (static_cast<float> (sampleRate)
-        * getParameterValue ("env_release_ms") * 0.001f));
+    const bool bypassed = getParameterValue ("bypass") >= 0.5f;
+    const int type = juce::jlimit (0, 5, static_cast<int> (std::round (getParameterValue ("type"))));
+    int slope = juce::jlimit (0, 3, static_cast<int> (std::round (getParameterValue ("slope"))));
+    if ((type == 2 || type == 3) && slope == 0)
+        slope = 1;
 
-    std::array<float, filterCount> baseCutoffs {}, baseQs {}, gains {}, drives {};
-    std::array<float, filterCount> lfoCutoffAmounts {}, envCutoffAmounts {};
-    std::array<float, filterCount> lfoQAmounts {}, envQAmounts {};
-    std::array<int, filterCount> types {}, slopes {}, sectionCounts {};
-    std::array<bool, filterCount> enabled {};
-    int activeFilters = 0;
-    for (int index = 0; index < filterCount; ++index)
-    {
-        const auto prefix = "filter_" + juce::String (index + 1) + "_";
-        enabled[static_cast<std::size_t> (index)] = getParameterValue (prefix + "enabled") >= 0.5f;
-        types[static_cast<std::size_t> (index)] = juce::jlimit (0, 5,
-            static_cast<int> (std::round (getParameterValue (prefix + "type"))));
-        baseCutoffs[static_cast<std::size_t> (index)] = getParameterValue (prefix + "cutoff");
-        baseQs[static_cast<std::size_t> (index)] = getParameterValue (prefix + "q");
-        gains[static_cast<std::size_t> (index)] = getParameterValue (prefix + "gain");
-        lfoCutoffAmounts[static_cast<std::size_t> (index)] =
-            getParameterValue (prefix + "lfo_cutoff_amount");
-        envCutoffAmounts[static_cast<std::size_t> (index)] =
-            getParameterValue (prefix + "env_cutoff_amount");
-        lfoQAmounts[static_cast<std::size_t> (index)] =
-            getParameterValue (prefix + "lfo_q_amount");
-        envQAmounts[static_cast<std::size_t> (index)] =
-            getParameterValue (prefix + "env_q_amount");
-        int slope = juce::jlimit (0, 3,
-            static_cast<int> (std::round (getParameterValue (prefix + "slope"))));
-        if ((types[static_cast<std::size_t> (index)] == 2
-             || types[static_cast<std::size_t> (index)] == 3) && slope == 0)
-            slope = 1;
-        slopes[static_cast<std::size_t> (index)] = slope;
-        constexpr std::array<int, 4> sectionsForSlope { 1, 1, 2, 4 };
-        sectionCounts[static_cast<std::size_t> (index)] =
-            types[static_cast<std::size_t> (index)] >= 4 ? 1
-                : sectionsForSlope[static_cast<std::size_t> (slope)];
-        drives[static_cast<std::size_t> (index)] = juce::Decibels::decibelsToGain (
-            getParameterValue (prefix + "drive"));
-        activeFilters += enabled[static_cast<std::size_t> (index)] ? 1 : 0;
-    }
+    constexpr std::array<int, 4> sectionsForSlope { 1, 1, 2, 4 };
+    const int sectionCount = type >= 4 ? 1 : sectionsForSlope[static_cast<std::size_t> (slope)];
+
+    const float cutoff = std::clamp (
+        getParameterValue ("cutoff"), minimumFrequency, static_cast<float> (sampleRate * 0.45));
+    const float q = std::clamp (getParameterValue ("q"), 0.3f, 20.0f);
+    const float gainDb = getParameterValue ("gain");
+    const float mix = std::clamp (getParameterValue ("mix") * 0.01f, 0.0f, 1.0f);
+    const float outputGain = juce::Decibels::decibelsToGain (getParameterValue ("output_gain_db"));
+
+    if (! bypassed)
+        updateFilterCoefficients (cutoff, q, gainDb, type, slope);
 
     float blockPeakLeft = 0.0f;
     float blockPeakRight = 0.0f;
-    for (int sampleIndex = 0; sampleIndex < buffer.getNumSamples(); ++sampleIndex)
+    const int sampleCount = buffer.getNumSamples();
+
+    for (int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
     {
         const float inputLeft = buffer.getSample (0, sampleIndex);
         const float inputRight = channelCount > 1 ? buffer.getSample (1, sampleIndex) : inputLeft;
-        const float detector = std::max (std::abs (inputLeft), std::abs (inputRight));
-        const auto coefficient = detector > envelope ? attackCoefficient : releaseCoefficient;
-        envelope = coefficient * envelope + (1.0f - coefficient) * detector;
-        const auto lfoValue = static_cast<float> (std::sin (2.0 * juce::MathConstants<double>::pi
-                                                             * lfoPhase));
-        lfoPhase += lfoIncrement;
-        lfoPhase -= std::floor (lfoPhase);
 
-        if ((sampleIndex & 7) == 0)
+        float outputLeft = inputLeft;
+        float outputRight = inputRight;
+        if (! bypassed)
         {
-            for (int index = 0; index < filterCount; ++index)
-            {
-                const auto filterIndex = static_cast<std::size_t> (index);
-                const auto modulation = lfoValue * lfoCutoffAmounts[filterIndex]
-                                      + envelope * envCutoffAmounts[filterIndex];
-                const auto cutoff = std::clamp (
-                    baseCutoffs[filterIndex] * std::exp2 (modulation),
-                    minimumFrequency, static_cast<float> (sampleRate * 0.45));
-                const auto q = std::clamp (
-                    baseQs[filterIndex] + lfoValue * lfoQAmounts[filterIndex] * 10.0f
-                        + envelope * envQAmounts[filterIndex] * 10.0f,
-                    0.3f, 20.0f);
-                updateFilterCoefficients (index, cutoff, q, gains[filterIndex],
-                    types[filterIndex], slopes[filterIndex]);
-            }
+            const float wetLeft = processChannelFilter (0, inputLeft, sectionCount);
+            const float wetRight = channelCount > 1
+                ? processChannelFilter (1, inputRight, sectionCount)
+                : wetLeft;
+            outputLeft = (inputLeft + (wetLeft - inputLeft) * mix) * outputGain;
+            outputRight = (inputRight + (wetRight - inputRight) * mix) * outputGain;
         }
 
-        const auto processChannel = [&] (int channel, float input)
-        {
-            float wet = input;
-            if (activeFilters > 0 && routing == 0)
-            {
-                for (int index = 0; index < filterCount; ++index)
-                    if (enabled[static_cast<std::size_t> (index)])
-                        wet = processFilter (index, channel, wet,
-                            drives[static_cast<std::size_t> (index)],
-                            sectionCounts[static_cast<std::size_t> (index)]);
-            }
-            else if (activeFilters > 0)
-            {
-                wet = 0.0f;
-                for (int index = 0; index < filterCount; ++index)
-                    if (enabled[static_cast<std::size_t> (index)])
-                        wet += processFilter (index, channel, input,
-                            drives[static_cast<std::size_t> (index)],
-                            sectionCounts[static_cast<std::size_t> (index)]);
-                wet /= static_cast<float> (activeFilters);
-            }
-            return (input + (wet - input) * mix) * outputGain;
-        };
-
-        const auto outputLeft = processChannel (0, inputLeft);
-        const auto outputRight = channelCount > 1
-            ? processChannel (1, inputRight) : outputLeft;
         buffer.setSample (0, sampleIndex, outputLeft);
         if (channelCount > 1)
             buffer.setSample (1, sampleIndex, outputRight);
-        blockPeakLeft = std::max (blockPeakLeft, std::abs (outputLeft));
-        blockPeakRight = std::max (blockPeakRight, std::abs (outputRight));
         for (int channel = 2; channel < buffer.getNumChannels(); ++channel)
             buffer.setSample (channel, sampleIndex, 0.0f);
+
+        blockPeakLeft = std::max (blockPeakLeft, std::abs (outputLeft));
+        blockPeakRight = std::max (blockPeakRight, std::abs (outputRight));
 
         const auto position = spectrumWritePosition.load (std::memory_order_relaxed);
         spectrumSamples[static_cast<std::size_t> (position)].store (
@@ -400,6 +288,7 @@ void FilterMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         spectrumWritePosition.store ((position + 1) % spectrumBufferSize,
                                      std::memory_order_release);
     }
+
     outputPeaks[0].store (std::max (blockPeakLeft,
         outputPeaks[0].load (std::memory_order_relaxed) * 0.88f), std::memory_order_relaxed);
     outputPeaks[1].store (std::max (blockPeakRight,

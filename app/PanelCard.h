@@ -54,17 +54,6 @@ public:
         repaint();
     }
 
-    void refreshThemeColors (const theme::ThemeColors::Palette& previous,
-                             const theme::ThemeColors::Palette& current)
-    {
-        if (accentLineColour.withAlpha (1.0f) == previous.accent_neutral.withAlpha (1.0f))
-            accentLineColour = current.accent_neutral.withAlpha (accentLineColour.getFloatAlpha());
-
-        backgroundValid = false;
-        rebuildBackground();
-        repaint();
-    }
-
     void paint (juce::Graphics& g) override
     {
         paintCardSurface (g);

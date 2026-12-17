@@ -11,10 +11,10 @@ public:
     OptionsWindow (juce::AudioDeviceManager&, PluginScanner&, bool createEdgeFades,
                    std::function<void (bool)> onCreateEdgeFadesChanged,
                    std::function<std::pair<float, float>()> audioInputLevelProvider,
-                   std::function<void (theme::ThemeColors::Variant)> onThemeVariantChanged,
                    bool showShortcuts = false);
 
     void showShortcutsPage();
+    bool keyPressed (const juce::KeyPress&) override;
     void closeButtonPressed() override;
 
 private:

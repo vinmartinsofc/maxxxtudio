@@ -7,26 +7,22 @@ namespace mx
 {
 namespace
 {
-MxSkin makeSkin (MxTheme::Variant, int, int, float,
+MxSkin makeSkin (int, int, float,
                  bool usePluginAccent = true);
 }
 
 MxSkin MxSkin::current (int imageWidth, int imageHeight, float scaleFactor)
 {
-    return makeSkin (theme::ThemeColors::activeVariant,
-                     imageWidth, imageHeight, scaleFactor, true);
+    return makeSkin (imageWidth, imageHeight, scaleFactor, true);
 }
 
 namespace
 {
-MxSkin makeSkin (MxTheme::Variant variant,
-                 int imageWidth, int imageHeight, float scaleFactor,
+MxSkin makeSkin (int imageWidth, int imageHeight, float scaleFactor,
                  bool usePluginAccent)
 {
-    const auto& palette = MxTheme::paletteFor (variant);
-    const auto isWarm = variant == MxTheme::Variant::darkTitaniumWarmAsh;
-    const auto warmTint = isWarm ? MxTheme::warmTint (palette)
-                                 : juce::Colours::transparentBlack;
+    const auto& palette = MxTheme::palette();
+    const auto warmTint = juce::Colours::transparentBlack;
 
     // Unified Matte Studio Graphite Precision tokens (replaces Dark Carbon Lava).
     const juce::Colour precisionBlueDeep   { 0xff2563eb };
@@ -136,7 +132,6 @@ MxSkin makeSkin (MxTheme::Variant variant,
 
 MxSkin MxSkin::currentAppTheme (int imageWidth, int imageHeight, float scaleFactor)
 {
-    return makeSkin (theme::ThemeColors::activeVariant,
-                     imageWidth, imageHeight, scaleFactor, false);
+    return makeSkin (imageWidth, imageHeight, scaleFactor, false);
 }
 }

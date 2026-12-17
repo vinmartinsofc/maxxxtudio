@@ -982,6 +982,80 @@ public:
             { "mix", "43%" }, { "output_db", "-2.5 dB" },
             { "dual", "On" }, { "analog_mode", "Valve" }
         }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Vocal Dotted 1/8", {
+            { "sync_mode", "Host" }, { "division_left", "1/8 dotted" },
+            { "division_right", "1/8 dotted" }, { "feedback", "36%" },
+            { "hp_enabled", "On" }, { "hp_hz", "240 Hz" },
+            { "lp_enabled", "On" }, { "lp_hz", "5200 Hz" },
+            { "analog_mode", "Warm" }, { "mix", "26%" },
+            { "output_db", "0 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Quarter Note Throw", {
+            { "sync_mode", "Host" }, { "division_left", "1/4" },
+            { "division_right", "1/4" }, { "feedback", "42%" },
+            { "hp_enabled", "On" }, { "hp_hz", "180 Hz" },
+            { "lp_enabled", "On" }, { "lp_hz", "6800 Hz" },
+            { "analog_mode", "Tape" }, { "mix", "28%" },
+            { "output_db", "-0.5 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Haas Stereo Widen", {
+            { "sync_mode", "Milliseconds" }, { "dual", "On" },
+            { "delay_ms", "11 ms" }, { "delay_right_ms", "23 ms" },
+            { "feedback", "0%" }, { "invert_right", "On" },
+            { "hp_enabled", "On" }, { "hp_hz", "120 Hz" },
+            { "analog_mode", "Clean" }, { "mix", "50%" },
+            { "output_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Jet Flanger", {
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "4 ms" },
+            { "delay_right_ms", "6 ms" }, { "feedback", "64%" },
+            { "mod_depth", "3.5 ms" }, { "mod_rate", "0.28 Hz" },
+            { "mod_shape", "Triangle" }, { "analog_mode", "Clean" },
+            { "mix", "45%" }, { "output_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Classic Vocal Slap", {
+            { "sync_mode", "Milliseconds" }, { "delay_ms", "115 ms" },
+            { "delay_right_ms", "115 ms" }, { "feedback", "12%" },
+            { "hp_enabled", "On" }, { "hp_hz", "220 Hz" },
+            { "lp_enabled", "On" }, { "lp_hz", "4500 Hz" },
+            { "analog_mode", "Valve" }, { "mix", "34%" },
+            { "output_db", "0 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Ping Pong 1/16", {
+            { "sync_mode", "Host" }, { "division_left", "1/16" },
+            { "division_right", "1/16" }, { "ping_pong", "On" },
+            { "feedback", "48%" }, { "hp_enabled", "On" },
+            { "hp_hz", "300 Hz" }, { "lp_enabled", "On" },
+            { "lp_hz", "7500 Hz" }, { "mix", "30%" },
+            { "output_db", "-0.5 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Lo-Fi Cassette Dub", {
+            { "sync_mode", "BPM" }, { "division_left", "1/8" },
+            { "division_right", "1/4" }, { "dual", "On" },
+            { "lofi", "On" }, { "analog_mode", "Dust" },
+            { "feedback", "58%" }, { "mod_depth", "2.5 ms" },
+            { "mod_rate", "0.32 Hz" }, { "hp_enabled", "On" },
+            { "hp_hz", "260 Hz" }, { "lp_enabled", "On" },
+            { "lp_hz", "3600 Hz" }, { "mix", "38%" },
+            { "output_db", "-1 dB" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Bandpass Radio Echo", {
+            { "sync_mode", "Host" }, { "division_left", "1/8" },
+            { "division_right", "1/8" }, { "feedback", "40%" },
+            { "filter_link", "On" }, { "hp_enabled", "On" },
+            { "hp_hz", "450 Hz" }, { "lp_enabled", "On" },
+            { "lp_hz", "3200 Hz" }, { "analog_mode", "Warm" },
+            { "mix", "32%" }
+        }));
+        presets.push_back (mx::makeNativeFactoryPreset (processor, "Endless Dub Build", {
+            { "sync_mode", "Host" }, { "division_left", "1/4 dotted" },
+            { "division_right", "1/8" }, { "dual", "On" },
+            { "ping_pong", "On" }, { "feedback", "94%" },
+            { "hp_enabled", "On" }, { "hp_hz", "200 Hz" },
+            { "lp_enabled", "On" }, { "lp_hz", "4200 Hz" },
+            { "analog_mode", "Tape" }, { "mix", "35%" },
+            { "output_db", "-2 dB" }
+        }));
         presetManager = std::make_unique<mx::MxPresetManager> (
             processor, "Delay Master", std::move (presets),
             state.state.getProperty ("presetName").toString().isEmpty()

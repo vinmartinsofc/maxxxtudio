@@ -792,14 +792,6 @@ public:
             return;
         }
 
-        theme::ThemeColors::setVariant (
-            theme::ThemeColors::Variant::neutralStudioGraphite);
-        if (commandLine.contains ("--dark"))
-        {
-            theme::ThemeColors::setVariant (
-                theme::ThemeColors::Variant::neutralStudioGraphite);
-        }
-
         if (commandLine.contains ("--carbon-screenshot"))
         {
             KnobShowcase showcase;

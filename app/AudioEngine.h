@@ -387,9 +387,29 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
+    struct WarpGrain
+    {
+        bool active = false;
+        double readPosition = 0.0;
+        int ageSamples = 0;
+        int grainSize = 2048;
+    };
+
+    struct ClipStretchState
+    {
+        const AudioFileData* sourcePtr = nullptr;
+        double startBeat = -1.0;
+        double lastEndBeat = -1.0;
+        double timelineSourcePos = 0.0;
+        int activeWarpMode = -1;
+        bool reverse = false;
+        std::array<WarpGrain, 2> grains {};
+    };
+
     const BlockShared& shared;
     juce::SpinLock clipsLock;
     std::vector<AudioClipPlayback> pendingClips, localClips;
+    std::vector<ClipStretchState> pendingStretchStates, localStretchStates;
     std::uint64_t pendingVersion = 0, localVersion = 0;
 };
 
@@ -446,6 +466,7 @@ class AudioEngine : private juce::ChangeListener
 public:
     enum class IsolatedEditorResult { notIsolated, opened, noEditor, failed };
     static double estimateAudioBpm (const juce::AudioBuffer<float>&, double sampleRate);
+    static double extractBpmFromFileName (const juce::String& fileNameWithoutExtension);
     std::function<void (int trackId, int deviceId, const juce::String& pluginName,
                         const juce::String& failureReason)> onPluginCrashed;
 
@@ -573,6 +594,8 @@ public:
     bool groupDevices (int trackId, const std::vector<int>& deviceIds);
     bool ungroupDevices (int trackId, const std::vector<int>& deviceIds);
     void setDeviceBypassed (int trackId, int deviceId, bool bypassed);
+    bool setChainMasterSidechainTrack (int targetTrackId, int deviceId, int sourceTrackId);
+    int chainMasterSidechainTrack (int targetTrackId, int deviceId) const;
     std::vector<DeviceInfo> devices (int trackId) const;
     juce::String pluginParameterValueText (int trackId, const roll::AutomationTarget&,
                                            double normalizedValue) const;

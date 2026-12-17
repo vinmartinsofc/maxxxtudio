@@ -7,7 +7,6 @@
 #include "Fonts.h"
 #include "Icons.h"
 #include "MainComponent.h"
-#include "PluginInterfaceThemeSettings.h"
 #include "Theme.h"
 #include "ThemeKnobSlider.h"
 #include "WindowPlacement.h"
@@ -158,8 +157,6 @@ private:
             options.osxLibrarySubFolder = "Application Support";
             appProperties.setStorageParameters (options);
             userSettings = appProperties.getUserSettings();
-            theme::ThemeColors::setVariant (
-                pluginInterfaceThemeSettings::loadAppColorTheme (userSettings));
             auto& defaultLookAndFeel = static_cast<MaxxLookAndFeel&> (
                 juce::LookAndFeel::getDefaultLookAndFeel());
             defaultLookAndFeel.refreshThemeColors();
@@ -171,22 +168,7 @@ private:
             setIcon (icons::appIcon());
             setColour (juce::DocumentWindow::textColourId,
                        theme::ThemeColors::text_primary);
-            mainComponent = new MainComponent (
-                [this] (theme::ThemeColors::Variant variant)
-                {
-                    if (userSettings != nullptr)
-                    {
-                        userSettings->setValue (pluginInterfaceThemeSettings::appThemePropertyKey,
-                            theme::ThemeColors::variantIndex (variant));
-                        appProperties.saveIfNeeded();
-                    }
-
-                    setColour (juce::DocumentWindow::backgroundColourId,
-                               theme::ThemeColors::bg_canvas);
-                    setColour (juce::DocumentWindow::textColourId,
-                               theme::ThemeColors::text_primary);
-                    repaint();
-                });
+            mainComponent = new MainComponent();
             setContentOwned (mainComponent, true);
             mainComponent->setMainWindow (this);
             restoreSavedBounds();

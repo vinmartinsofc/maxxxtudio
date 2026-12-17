@@ -4,11 +4,11 @@
 #include <array>
 #include <atomic>
 
+// Single-stage multimode filter processor (LP/HP/BP/Notch/Shelf) with spectrum snapshot.
 class FilterMasterProcessor final : public juce::AudioProcessor
 {
 public:
     static constexpr const char* pluginIdentifier = "MaXXXtudio.FilterMaster";
-    static constexpr int filterCount = 4;
     static constexpr int spectrumBufferSize = 1024;
 
     FilterMasterProcessor();
@@ -54,22 +54,15 @@ private:
         void reset() noexcept { z1 = z2 = 0.0f; }
     };
 
-    struct FilterState
-    {
-        std::array<std::array<Biquad, 4>, 2> sections;
-    };
-
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    void updateFilterCoefficients (int filter, float cutoff, float q,
+    void updateFilterCoefficients (float cutoff, float q,
                                    float gainDb, int type, int slope) noexcept;
-    float processFilter (int filter, int channel, float sample,
-                         float driveGain, int sections) noexcept;
+    float processChannelFilter (int channel, float sample, int sections) noexcept;
+
     juce::AudioProcessorValueTreeState parameters;
-    std::array<FilterState, filterCount> filters;
+    std::array<std::array<Biquad, 4>, 2> filterSections {};
     std::array<std::atomic<float>, spectrumBufferSize> spectrumSamples {};
     std::array<std::atomic<float>, 2> outputPeaks {};
     std::atomic<int> spectrumWritePosition { 0 };
     double sampleRate = 44100.0;
-    double lfoPhase = 0.0;
-    float envelope = 0.0f;
 };

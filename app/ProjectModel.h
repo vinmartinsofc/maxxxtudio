@@ -128,7 +128,7 @@ public:
         int trackId, double start, double length, const std::string& filePath, const std::string& name,
         const std::vector<roll::WaveformRange>& waveform,
         double durationSeconds = 0.0, double sourceBpm = 120.0,
-        double edgeFadeBeats = 0.0);
+        double edgeFadeBeats = 0.0, bool warpEnabled = true);
     void deleteAudioClip (int trackId, int clipId);
     int copyAudioClip (int fromTrack, int clipId, int toTrack, double start);
     int copyAudioClip (const roll::AudioPlacement& source, int toTrack, double start);

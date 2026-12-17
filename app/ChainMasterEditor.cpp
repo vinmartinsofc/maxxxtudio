@@ -1,7 +1,6 @@
 #include "ChainMasterEditor.h"
 #include "NativeEffectProcessors.h"
 
-#include "MxButton.h"
 #include "MxComboBox.h"
 #include "MxGlassDisplay.h"
 #include "MxLavaKnobControl.h"
@@ -24,283 +23,15 @@
 #include <numeric>
 #include <vector>
 
-namespace chainMasterOptions
-{
-const juce::StringArray& divisionNames()
-{
-    static const juce::StringArray names {
-        "1/32", "1/32 dotted", "1/32 triplet",
-        "1/16", "1/16 dotted", "1/16 triplet",
-        "1/8", "1/8 dotted", "1/8 triplet",
-        "1/4", "1/4 dotted", "1/4 triplet",
-        "1/2", "1/2 dotted", "1/2 triplet",
-        "1 bar", "1 bar dotted", "1 bar triplet",
-        "2 bars", "4 bars"
-    };
-    return names;
-}
-
-const juce::StringArray& rateUnitNames()
-{
-    static const juce::StringArray names { "Hz", "ms" };
-    return names;
-}
-
-const juce::StringArray& loopNames()
-{
-    static const juce::StringArray names { "1x", "2x", "4x" };
-    return names;
-}
-
-const juce::StringArray& triggerNames()
-{
-    static const juce::StringArray names { "Free", "MIDI", "Audio", "Follower" };
-    return names;
-}
-
-const juce::StringArray& timingNames()
-{
-    static const juce::StringArray names { "Sync", "Free" };
-    return names;
-}
-}
-
 namespace
 {
-class ChainShapeEditorController final
-{
-public:
-    ChainShapeEditorController (ChainMasterProcessor& source, mx::MxGlassDisplay& target)
-        : processor (source), display (target)
-    {
-        display.setMouseCursor (juce::MouseCursor::CrosshairCursor);
-        display.setSkin (mx::MxSkin::current());
-        display.setContentPainter ([this] (juce::Graphics& g, juce::Rectangle<float> area)
-        {
-            paintContent (g, area);
-        });
-        display.onMouseDown = [this] (const juce::MouseEvent& event) { handleMouseDown (event); };
-        display.onMouseDrag = [this] (const juce::MouseEvent& event) { handleMouseDrag (event); };
-        display.onMouseWheelMove = [this] (
-            const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
-        {
-            handleMouseWheel (event, wheel);
-        };
-    }
-
-    ~ChainShapeEditorController()
-    {
-        display.setContentPainter ({});
-        display.onMouseDown = {};
-        display.onMouseDrag = {};
-        display.onMouseWheelMove = {};
-    }
-
-    void setSnapEnabled (bool enabled) { snapEnabled = enabled; }
-    void setClipboard (std::vector<ChainMasterProcessor::ShapeNode> nodes)
-    {
-        clipboard = std::move (nodes);
-    }
-    const std::vector<ChainMasterProcessor::ShapeNode>& getClipboard() const { return clipboard; }
-    void invert()
-    {
-        auto nodes = processor.getShape();
-        for (auto& node : nodes)
-            node.y = 1.0f - node.y;
-        processor.setShape (nodes);
-        display.repaint();
-    }
-    void flip()
-    {
-        auto nodes = processor.getShape();
-        std::reverse (nodes.begin(), nodes.end());
-        for (auto& node : nodes)
-            node.x = 1.0f - node.x;
-        std::sort (nodes.begin(), nodes.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-        processor.setShape (nodes);
-        display.repaint();
-    }
-    void shift()
-    {
-        auto nodes = processor.getShape();
-        constexpr float offset = 1.0f / 16.0f;
-        std::vector<ChainMasterProcessor::ShapeNode> shifted;
-        shifted.reserve (nodes.size());
-        for (const auto& node : nodes)
-        {
-            auto x = std::fmod (node.x + offset, 1.0f);
-            if (x < 0.0f)
-                x += 1.0f;
-            shifted.push_back ({ x, node.y, node.tension });
-        }
-        std::sort (shifted.begin(), shifted.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-        processor.setShape (shifted);
-        display.repaint();
-    }
-    void paste()
-    {
-        if (! clipboard.empty())
-            processor.setShape (clipboard);
-        display.repaint();
-    }
-
-private:
-    void paintContent (juce::Graphics& g, juce::Rectangle<float> bounds)
-    {
-        const auto& skin = display.getSkin();
-        const auto plot = bounds.reduced (
-            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetX),
-            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetY));
-        const auto nodes = processor.getShape();
-        std::vector<float> samples;
-        samples.reserve (static_cast<std::size_t> (
-            mx::MxLayoutTokens::chainCurveSampleCount + 1));
-        for (int sample = 0; sample <= mx::MxLayoutTokens::chainCurveSampleCount; ++sample)
-        {
-            const auto phaseValue = static_cast<float> (sample)
-                                  / static_cast<float> (mx::MxLayoutTokens::chainCurveSampleCount);
-            samples.push_back (processor.shapeValueAt (phaseValue));
-        }
-        mx::drawLavaCurveDisplay (g, plot, samples, skin);
-
-        const float playhead = processor.phase();
-        const float playheadX = plot.getX() + playhead * plot.getWidth();
-        g.setColour (skin.lavaGlowToken.withAlpha (0.28f));
-        g.drawLine (playheadX, plot.getY(), playheadX, plot.getBottom(),
-                    mx::MxLayoutTokens::curvePlayheadGlowWidth);
-        g.setColour (skin.lavaAmberToken);
-        g.drawLine (playheadX, plot.getY(), playheadX, plot.getBottom(),
-                    mx::MxLayoutTokens::curvePlayheadStroke);
-        for (std::size_t index = 0; index < nodes.size(); ++index)
-        {
-            const auto& node = nodes[index];
-            const auto centre = juce::Point<float> (
-                plot.getX() + node.x * plot.getWidth(),
-                plot.getBottom() - node.y * plot.getHeight());
-            const auto diameter = mx::MxLayoutTokens::curveNodeRadius * 2.0f;
-            const auto nodeBounds = juce::Rectangle<float> (
-                centre.x - mx::MxLayoutTokens::curveNodeRadius,
-                centre.y - mx::MxLayoutTokens::curveNodeRadius,
-                diameter, diameter);
-            const bool selected = index == selectedNode;
-            g.setColour (skin.lavaGlowToken.withAlpha (selected ? 0.24f : 0.12f));
-            g.fillEllipse (nodeBounds.expanded (
-                mx::MxLayoutTokens::curveNodeGlowRadius
-                - mx::MxLayoutTokens::curveNodeRadius));
-            g.setColour (selected ? skin.lavaAmberToken : skin.lavaOrangeToken);
-            g.fillEllipse (nodeBounds);
-            g.setColour (skin.meterWell);
-            g.drawEllipse (nodeBounds, mx::MxLayoutTokens::curveNodeBorderWidth);
-        }
-    }
-
-    void handleMouseDown (const juce::MouseEvent& event)
-    {
-        auto nodes = processor.getShape();
-        const auto plot = display.getContentBounds().reduced (
-            mx::MxLayoutTokens::curvePlotInsetX,
-            mx::MxLayoutTokens::curvePlotInsetY);
-        const float x = juce::jlimit (0.0f, 1.0f, (event.position.x - plot.getX()) / plot.getWidth());
-        const float y = juce::jlimit (0.0f, 1.0f, 1.0f - (event.position.y - plot.getY()) / plot.getHeight());
-        auto nearest = nodes.size();
-        float distance = static_cast<float> (mx::MxLayoutTokens::displayTapHitRadius);
-        for (std::size_t index = 0; index < nodes.size(); ++index)
-        {
-            const float dx = (nodes[index].x - x) * plot.getWidth();
-            const float dy = (nodes[index].y - y) * plot.getHeight();
-            const float candidate = std::sqrt (dx * dx + dy * dy);
-            if (candidate < distance)
-            {
-                nearest = index;
-                distance = candidate;
-            }
-        }
-
-        if (event.mods.isRightButtonDown())
-        {
-            if (nearest > 0 && nearest + 1 < nodes.size())
-            {
-                nodes.erase (nodes.begin() + static_cast<std::ptrdiff_t> (nearest));
-                processor.setShape (nodes);
-            }
-            display.repaint();
-            return;
-        }
-
-        if (nearest == nodes.size())
-        {
-            if (nodes.size() >= static_cast<std::size_t> (ChainMasterProcessor::maximumShapeNodes))
-                return;
-            nodes.push_back ({ snap (x), y, 0.0f });
-            std::sort (nodes.begin(), nodes.end(), [] (const auto& a, const auto& b) { return a.x < b.x; });
-            processor.setShape (nodes);
-            nodes = processor.getShape();
-            nearest = static_cast<std::size_t> (std::min_element (
-                nodes.begin(), nodes.end(), [x] (const auto& a, const auto& b)
-                { return std::abs (a.x - x) < std::abs (b.x - x); }) - nodes.begin());
-        }
-        selectedNode = nearest;
-        dragNode (x, y);
-    }
-
-    void handleMouseDrag (const juce::MouseEvent& event)
-    {
-        const auto plot = display.getContentBounds().reduced (
-            mx::MxLayoutTokens::curvePlotInsetX,
-            mx::MxLayoutTokens::curvePlotInsetY);
-        const float x = juce::jlimit (0.0f, 1.0f, (event.position.x - plot.getX()) / plot.getWidth());
-        const float y = juce::jlimit (0.0f, 1.0f, 1.0f - (event.position.y - plot.getY()) / plot.getHeight());
-        dragNode (x, y);
-    }
-
-    void handleMouseWheel (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
-    {
-        auto nodes = processor.getShape();
-        if (selectedNode + 1 >= nodes.size())
-            return;
-        nodes[selectedNode].tension = juce::jlimit (-1.0f, 1.0f,
-            nodes[selectedNode].tension + wheel.deltaY * 0.15f);
-        processor.setShape (nodes);
-        display.repaint();
-    }
-
-    float snap (float x) const
-    {
-        return snapEnabled ? std::round (x * 16.0f) / 16.0f : x;
-    }
-
-    void dragNode (float x, float y)
-    {
-        auto nodes = processor.getShape();
-        if (selectedNode >= nodes.size())
-            return;
-        if (selectedNode != 0 && selectedNode + 1 != nodes.size())
-        {
-            nodes[selectedNode].x = snap (x);
-            nodes[selectedNode].y = y;
-        }
-        else
-        {
-            nodes[selectedNode].y = y;
-        }
-        processor.setShape (nodes);
-        display.repaint();
-    }
-
-    ChainMasterProcessor& processor;
-    mx::MxGlassDisplay& display;
-    std::vector<ChainMasterProcessor::ShapeNode> clipboard;
-    std::size_t selectedNode = 1;
-    bool snapEnabled = true;
-};
-
 class ChainDisplayPanel final : public juce::Component
 {
 public:
-    ChainDisplayPanel (mx::MxGlassDisplay& waveform,
-                      std::array<StereoLevelMeter*,
-                                 mx::MxLayoutTokens::chainMeterColumns> meterBars)
-        : display (waveform), meters (meterBars)
+    ChainDisplayPanel (mx::MxGlassDisplay& envelopeDisplay,
+                       std::array<StereoLevelMeter*,
+                                  mx::MxLayoutTokens::chainMeterColumns> meterBars)
+        : display (envelopeDisplay), meters (meterBars)
     {
         addAndMakeVisible (display);
         const std::array<const char*, mx::MxLayoutTokens::chainMeterColumns> labels {{
@@ -316,8 +47,7 @@ public:
             channelLabels[index].setTextRole (mx::MxValueField::TextRole::Secondary);
             channelLabels[index].setFont (Fonts::label (10.0f));
             channelLabels[index].setJustificationType (juce::Justification::centred);
-            channelLabels[index].setColour (juce::Label::textColourId,
-                                             skin.meterScale);
+            channelLabels[index].setColour (juce::Label::textColourId, skin.meterScale);
             channelLabels[index].setText (labels[index], juce::dontSendNotification);
             addAndMakeVisible (channelLabels[index]);
         }
@@ -369,70 +99,67 @@ class ChainControlPanel final : public juce::Component
 public:
     explicit ChainControlPanel (ChainMasterProcessor& processor)
         : processor (processor),
-          depth (processor.parameters, "depth", "DEPTH", mx::MxPluginKnobSize::Main,
-                 mx::MxValuePill::Unit::percent, 0.0, 100.0),
+          attack (processor.parameters, "attack", "ATTACK", mx::MxPluginKnobSize::Main,
+                  mx::MxValuePill::Unit::milliseconds, 0.5, 150.0),
+          sustain (processor.parameters, "sustain", "SUSTAIN", mx::MxPluginKnobSize::Main,
+                   mx::MxValuePill::Unit::percent, 0.0, 100.0),
+          decay (processor.parameters, "decay", "DECAY", mx::MxPluginKnobSize::Main,
+                 mx::MxValuePill::Unit::milliseconds, 5.0, 800.0),
+          release (processor.parameters, "release", "RELEASE", mx::MxPluginKnobSize::Main,
+                   mx::MxValuePill::Unit::milliseconds, 5.0, 1000.0),
           mix (processor.parameters, "mix", "MIX", mx::MxPluginKnobSize::Main,
                mx::MxValuePill::Unit::percent, 0.0, 100.0),
-          smoothing (processor.parameters, "smoothing", "SMOOTH", mx::MxPluginKnobSize::Main,
-                     mx::MxValuePill::Unit::milliseconds, 0.05, 50.0),
-          swing (processor.parameters, "swing", "SWING", mx::MxPluginKnobSize::Main,
-                 mx::MxValuePill::Unit::number, -0.5, 0.5),
-          phaseOffset (processor.parameters, "phase", "PHASE", mx::MxPluginKnobSize::Main,
-                       mx::MxValuePill::Unit::number, -1.0, 1.0),
-          threshold (processor.parameters, "threshold", "THRESH", mx::MxPluginKnobSize::Main,
-                     mx::MxValuePill::Unit::decibels, -60.0, 0.0),
-          freeRate (processor.parameters, "free_rate", "RATE", mx::MxPluginKnobSize::Main,
-                    mx::MxValuePill::Unit::hertz, 0.01, 20.0),
-          freePeriod (processor.parameters, "free_period_ms", "PERIOD",
-                      mx::MxPluginKnobSize::Main, mx::MxValuePill::Unit::milliseconds,
-                      0.1, 60000.0),
-          timing ("timing_mode"), division ("division"), loop ("loop_length"),
-          trigger ("trigger"), rateUnit ("free_rate_unit"),
+          lowFreq (processor.parameters, "low_freq", "LOW HZ", mx::MxPluginKnobSize::Main,
+                   mx::MxValuePill::Unit::hertz, 20.0, 20000.0),
+          highFreq (processor.parameters, "high_freq", "HIGH HZ", mx::MxPluginKnobSize::Main,
+                    mx::MxValuePill::Unit::hertz, 20.0, 20000.0),
+          sidechainBox ("sidechain_source"),
+          bandToggle (processor.parameters, "band_enabled", "FREQ BAND"),
           bypass (processor.parameters, "bypass", "BYPASS"),
-          snap (processor.parameters, "snap", "SNAP"),
-          modeLabel ("TIME"), divisionLabel ("DIVISION"), loopLabel ("LOOP"),
-          triggerLabel ("TRIGGER"),
-          copy ("COPY"), paste ("PASTE"), invert ("INVERT"), flip ("FLIP"),
-          shift ("SHIFT"),
-          displayAndMeters (display, { &inputMeter, &outputMeter, &sidechainMeter }),
-          shapeEditor (processor, display)
+          sidechainLabel ("SIDECHAIN TRIGGER"),
+          displayAndMeters (display, { &inputMeter, &outputMeter, &sidechainMeter })
     {
         setName ("chain_master_controls");
         const auto skin = mx::MxSkin::current();
-        for (auto* knob : { &depth, &mix, &smoothing, &swing, &phaseOffset, &threshold,
-                            &freeRate, &freePeriod })
+        for (auto* knob : { &attack, &sustain, &decay, &release, &mix, &lowFreq, &highFreq })
         {
             knob->setSkin (skin);
             addAndMakeVisible (*knob);
         }
-        timing.addItemList (chainMasterOptions::timingNames(), 1);
-        division.addItemList (chainMasterOptions::divisionNames(), 1);
-        loop.addItemList (chainMasterOptions::loopNames(), 1);
-        trigger.addItemList (chainMasterOptions::triggerNames(), 1);
-        rateUnit.addItemList (chainMasterOptions::rateUnitNames(), 1);
-        timing.attachTo (processor.parameters, "time_mode");
-        division.attachTo (processor.parameters, "division");
-        loop.attachTo (processor.parameters, "loop_length");
-        trigger.attachTo (processor.parameters, "trigger");
-        rateUnit.attachTo (processor.parameters, "free_rate_unit");
-        for (auto* combo : { &timing, &division, &loop, &trigger, &rateUnit })
+
+        display.setSkin (skin);
+        display.setContentPainter ([this] (juce::Graphics& g, juce::Rectangle<float> area)
         {
-            combo->setSkin (skin);
-            addAndMakeVisible (*combo);
-        }
+            paintEnvelopeDisplay (g, area);
+        });
+
+        sidechainBox.setSkin (skin);
+        sidechainBox.getComboBox().setTooltip ("Escolha qual canal aciona o ducking do Chain Master");
+        sidechainBox.getComboBox().onChange = [this]
+        {
+            if (updatingSidechainCombo)
+                return;
+            const int selectedId = sidechainBox.getSelectedId();
+            const int sourceTrackId = selectedId <= 1 ? 0 : selectedId - 1;
+            if (this->processor.onSidechainSourceSelected)
+                this->processor.onSidechainSourceSelected (sourceTrackId);
+            else
+                this->processor.setSidechainSourceTrackId (sourceTrackId);
+        };
+        addAndMakeVisible (sidechainBox);
+
+        sidechainLabel.setSkin (skin);
+        sidechainLabel.setTransparentBackground (true);
+        sidechainLabel.setTextRole (mx::MxValueField::TextRole::Secondary);
+        sidechainLabel.setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
+        sidechainLabel.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (sidechainLabel);
+
+        bandToggle.setSkin (skin);
         bypass.setSkin (skin);
-        snap.setSkin (skin);
+        addAndMakeVisible (bandToggle);
         addAndMakeVisible (bypass);
-        addAndMakeVisible (snap);
-        for (auto* label : { &modeLabel, &divisionLabel, &loopLabel, &triggerLabel, &rateUnitLabel })
-        {
-            label->setSkin (skin);
-            label->setTransparentBackground (true);
-            label->setTextRole (mx::MxValueField::TextRole::Secondary);
-            label->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
-            label->setJustificationType (juce::Justification::centredLeft);
-            addAndMakeVisible (*label);
-        }
+
         inputMeter.setName ("input_level_meter");
         outputMeter.setName ("output_level_meter");
         sidechainMeter.setName ("sidechain_level_meter");
@@ -441,82 +168,109 @@ public:
             meter->setChannelCount (1);
             meter->setChannelLabel (0, {});
         }
-        rateUnit.getComboBox().onChange = [this] { updateRateUnitVisibility(); };
-        updateRateUnitVisibility();
+        refreshSidechainSources();
+    }
 
-        for (auto* button : { &copy, &paste, &invert, &flip, &shift })
+    void refreshSkin()
+    {
+        const auto skin = mx::MxSkin::current();
+        for (auto* knob : { &attack, &sustain, &decay, &release, &mix, &lowFreq, &highFreq })
+            knob->setSkin (skin);
+        display.setSkin (skin);
+        sidechainBox.setSkin (skin);
+        sidechainLabel.setSkin (skin);
+        bandToggle.setSkin (skin);
+        bypass.setSkin (skin);
+    }
+
+    void refreshSidechainSources()
+    {
+        std::vector<std::pair<int, juce::String>> sources;
+        if (processor.sidechainSourcesProvider)
+            sources = processor.sidechainSourcesProvider();
+        else
+            sources.push_back ({ 0, "None (Tempo Sync)" });
+
+        const int activeSource = processor.getSidechainSourceTrackId();
+        const int targetItemId = activeSource <= 0 ? 1 : (activeSource + 1);
+
+        auto& box = sidechainBox.getComboBox();
+        bool changed = box.getNumItems() != static_cast<int> (sources.size());
+        if (! changed)
         {
-            button->setSkin (skin);
-            button->setPluginStandardStyle (true);
-            addAndMakeVisible (*button);
+            for (int i = 0; i < static_cast<int> (sources.size()); ++i)
+            {
+                const int itemId = sources[static_cast<std::size_t> (i)].first <= 0
+                    ? 1 : (sources[static_cast<std::size_t> (i)].first + 1);
+                if (box.getItemId (i) != itemId
+                    || box.getItemText (i) != sources[static_cast<std::size_t> (i)].second)
+                {
+                    changed = true;
+                    break;
+                }
+            }
         }
-        copy.onClick = [this] { shapeEditor.setClipboard (this->processor.getShape()); };
-        paste.onClick = [this] { shapeEditor.paste(); };
-        invert.onClick = [this] { shapeEditor.invert(); };
-        flip.onClick = [this] { shapeEditor.flip(); };
-        shift.onClick = [this] { shapeEditor.shift(); };
+
+        updatingSidechainCombo = true;
+        if (changed)
+        {
+            box.clear (juce::dontSendNotification);
+            for (const auto& [trackId, name] : sources)
+                box.addItem (name, trackId <= 0 ? 1 : (trackId + 1));
+        }
+        if (box.indexOfItemId (targetItemId) >= 0)
+            box.setSelectedId (targetItemId, juce::dontSendNotification);
+        else if (box.getNumItems() > 0)
+            box.setSelectedId (1, juce::dontSendNotification);
+        updatingSidechainCombo = false;
+    }
+
+    void updateBandControlsState()
+    {
+        const bool bandEnabled =
+            processor.parameters.getRawParameterValue ("band_enabled")->load (std::memory_order_relaxed) >= 0.5f;
+        lowFreq.setEnabled (bandEnabled);
+        highFreq.setEnabled (bandEnabled);
+        lowFreq.setAlpha (bandEnabled ? 1.0f : 0.45f);
+        highFreq.setAlpha (bandEnabled ? 1.0f : 0.45f);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (mx::MxLayoutTokens::outerMargin);
-        const auto selectorHeight = mx::MxLayoutTokens::controlLabelHeight
-                                  + mx::MxLayoutTokens::gap / 2
-                                  + mx::MxLayoutTokens::controlHeight;
-        const auto contentHeight = depth.getPreferredHeight()
-                                 + mx::MxLayoutTokens::gap
-                                 + selectorHeight
-                                 + mx::MxLayoutTokens::gap
+        const int selectorHeight = mx::MxLayoutTokens::controlLabelHeight
+                                 + mx::MxLayoutTokens::gap / 2
                                  + mx::MxLayoutTokens::controlHeight;
-        area.removeFromTop (juce::jmax (
-            0, (area.getHeight() - contentHeight) / 2));
+        const int contentHeight = attack.getPreferredHeight()
+                                + mx::MxLayoutTokens::gap * 2
+                                + selectorHeight;
+        area.removeFromTop (juce::jmax (0, (area.getHeight() - contentHeight) / 2));
 
-        auto knobRow = area.removeFromTop (depth.getPreferredHeight());
-        const int knobWidth = knobRow.getWidth() / 7;
+        auto knobRow = area.removeFromTop (attack.getPreferredHeight());
+        const int colW = knobRow.getWidth() / 7;
         mx::MxLavaKnobControl* knobs[] {
-            &depth, &mix, &smoothing, &swing, &phaseOffset, &threshold, &freeRate
+            &attack, &sustain, &decay, &release, &mix, &lowFreq, &highFreq
         };
         for (int index = 0; index < 7; ++index)
-            knobs[index]->setBounds (knobRow.removeFromLeft (knobWidth));
-        freePeriod.setBounds (knobs[6]->getBounds());
-        freePeriod.setVisible (rateUnit.getSelectedId() == 2);
-        freeRate.setVisible (rateUnit.getSelectedId() != 2);
+            knobs[index]->setBounds (knobRow.removeFromLeft (colW));
 
-        area.removeFromTop (mx::MxLayoutTokens::gap);
-        auto choices = area.removeFromTop (selectorHeight);
-        const int choiceWidth = (choices.getWidth()
-                                 - 4 * mx::MxLayoutTokens::gap) / 5;
-        placeChoice (modeLabel, timing, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (divisionLabel, division, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (loopLabel, loop, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (triggerLabel, trigger, choices.removeFromLeft (choiceWidth));
-        choices.removeFromLeft (mx::MxLayoutTokens::gap);
-        placeChoice (rateUnitLabel, rateUnit, choices.removeFromLeft (choiceWidth));
+        area.removeFromTop (mx::MxLayoutTokens::gap * 2);
+        auto bottomRow = area.removeFromTop (selectorHeight);
+        auto bypassArea = bottomRow.removeFromRight (mx::MxLayoutTokens::chainBypassToggleWidth);
+        bypass.setBounds (bypassArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
+        bottomRow.removeFromRight (mx::MxLayoutTokens::gap);
 
-        area.removeFromTop (mx::MxLayoutTokens::gap);
-        auto actions = area.removeFromTop (mx::MxLayoutTokens::controlHeight);
-        const auto actionWidth = (actions.getWidth()
-                                  - 6 * mx::MxLayoutTokens::gap
-                                  - mx::MxLayoutTokens::chainBypassToggleWidth
-                                  - mx::MxLayoutTokens::chainSnapToggleWidth) / 5;
-        for (auto* button : { &copy, &paste, &invert, &flip, &shift })
-        {
-            button->setBounds (actions.removeFromLeft (actionWidth));
-            actions.removeFromLeft (mx::MxLayoutTokens::gap);
-        }
-        bypass.setBounds (actions.removeFromLeft (
-            mx::MxLayoutTokens::chainBypassToggleWidth));
-        actions.removeFromLeft (mx::MxLayoutTokens::gap);
-        snap.setBounds (actions.removeFromLeft (
-            mx::MxLayoutTokens::chainSnapToggleWidth));
+        auto bandArea = bottomRow.removeFromRight (112);
+        bandToggle.setBounds (bandArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
+        bottomRow.removeFromRight (mx::MxLayoutTokens::gap * 2);
+
+        sidechainLabel.setBounds (bottomRow.removeFromTop (mx::MxLayoutTokens::controlLabelHeight));
+        bottomRow.removeFromTop (mx::MxLayoutTokens::gap / 2);
+        sidechainBox.setBounds (bottomRow.removeFromTop (mx::MxLayoutTokens::controlHeight));
     }
 
     mx::MxGlassDisplay& shapeDisplay() noexcept { return display; }
     ChainDisplayPanel& displayAndMetersPanel() noexcept { return displayAndMeters; }
-    void setSnapEnabled (bool enabled) { shapeEditor.setSnapEnabled (enabled); }
     void setLevels (float input, float output, float sidechain)
     {
         inputMeter.setLevels (input, 0.0f);
@@ -525,34 +279,115 @@ public:
     }
 
 private:
-    void updateRateUnitVisibility()
+    void paintEnvelopeDisplay (juce::Graphics& g, juce::Rectangle<float> area)
     {
-        const bool period = rateUnit.getSelectedId() == 2;
-        freePeriod.setVisible (period);
-        freeRate.setVisible (! period);
-    }
+        const auto plot = area.reduced (
+            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetX),
+            static_cast<float> (mx::MxLayoutTokens::curvePlotInsetY));
+        const auto skin = mx::MxSkin::current();
+        if (plot.getWidth() < 8.0f || plot.getHeight() < 8.0f)
+            return;
 
-    static void placeChoice (mx::MxValueField& label, mx::MxComboBox& combo,
-                             juce::Rectangle<int> bounds)
-    {
-        label.setBounds (bounds.removeFromTop (mx::MxLayoutTokens::controlLabelHeight));
-        bounds.removeFromTop (mx::MxLayoutTokens::gap / 2);
-        combo.setBounds (bounds.removeFromTop (mx::MxLayoutTokens::controlHeight));
+        g.setColour (skin.labelText.withAlpha (0.08f));
+        for (int i = 1; i < 4; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * static_cast<float> (i) * 0.25f;
+            const float y = plot.getY() + plot.getHeight() * static_cast<float> (i) * 0.25f;
+            g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
+            g.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
+        }
+
+        const bool bandEnabled =
+            processor.parameters.getRawParameterValue ("band_enabled")->load (std::memory_order_relaxed) >= 0.5f;
+        const float lowHz = processor.parameters.getRawParameterValue ("low_freq")->load (std::memory_order_relaxed);
+        const float highHz = processor.parameters.getRawParameterValue ("high_freq")->load (std::memory_order_relaxed);
+
+        // Shaded frequency band strip at bottom when Band Split is enabled
+        if (bandEnabled)
+        {
+            const auto normFreq = [] (float hz)
+            {
+                return std::clamp (std::log10 (std::max (hz, 20.0f) / 20.0f) / 3.0f, 0.0f, 1.0f);
+            };
+            const float x0 = plot.getX() + normFreq (lowHz) * plot.getWidth();
+            const float x1 = plot.getX() + normFreq (std::max (lowHz * 1.05f, highHz)) * plot.getWidth();
+            const auto bandStrip = juce::Rectangle<float> (
+                x0, plot.getBottom() - 6.0f, std::max (2.0f, x1 - x0), 4.0f);
+            g.setColour (skin.accent.withAlpha (0.55f));
+            g.fillRoundedRectangle (bandStrip, 2.0f);
+        }
+
+        juce::Path curve;
+        juce::Path fill;
+        constexpr int points = mx::MxLayoutTokens::chainCurveSampleCount;
+        for (int i = 0; i < points; ++i)
+        {
+            const float t = static_cast<float> (i) / static_cast<float> (points - 1);
+            const float val = processor.envelopeValueAt (t);
+            const float px = plot.getX() + t * plot.getWidth();
+            const float py = plot.getBottom() - val * plot.getHeight();
+            if (i == 0)
+            {
+                curve.startNewSubPath (px, py);
+                fill.startNewSubPath (px, plot.getY());
+                fill.lineTo (px, py);
+            }
+            else
+            {
+                curve.lineTo (px, py);
+                fill.lineTo (px, py);
+            }
+        }
+        fill.lineTo (plot.getRight(), plot.getY());
+        fill.closeSubPath();
+
+        g.setColour (skin.accent.withAlpha (0.14f));
+        g.fillPath (fill);
+        g.setColour (skin.accent);
+        g.strokePath (curve, juce::PathStrokeType (2.0f));
+
+        // Active trigger progress cursor & gain-reduction badge
+        const float activePhase = processor.phase();
+        if (activePhase > 0.0f)
+        {
+            const float cursorX = plot.getX() + activePhase * plot.getWidth();
+            g.setColour (skin.accent.brighter (0.4f).withAlpha (0.85f));
+            g.drawVerticalLine (juce::roundToInt (cursorX), plot.getY(), plot.getBottom());
+        }
+
+        const auto formatHz = [] (float hz)
+        {
+            return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz"
+                                 : juce::String (juce::roundToInt (hz)) + " Hz";
+        };
+        const juce::String badge = bandEnabled
+            ? "BAND  " + formatHz (lowHz) + " - " + formatHz (std::max (lowHz * 1.05f, highHz))
+            : "FULL SPECTRUM";
+        g.setFont (Fonts::label (10.0f));
+        g.setColour (bandEnabled ? skin.accent : skin.textSecondary);
+        g.drawText (badge, plot.toNearestInt().withHeight (14), juce::Justification::topLeft, false);
+
+        const float gr = processor.currentGainReduction();
+        if (gr > 0.001f)
+        {
+            const float grDb = juce::Decibels::gainToDecibels (std::max (1.0f - gr, 0.01f));
+            g.setColour (skin.accent);
+            g.drawText ("GR " + juce::String (grDb, 1) + " dB",
+                        plot.toNearestInt().withHeight (14), juce::Justification::topRight, false);
+        }
     }
 
     ChainMasterProcessor& processor;
-    mx::MxLavaKnobControl depth, mix, smoothing, swing, phaseOffset, threshold, freeRate,
-                         freePeriod;
-    mx::MxComboBox timing, division, loop, trigger, rateUnit;
-    mx::MxToggle bypass, snap;
-    mx::MxValueField modeLabel, divisionLabel, loopLabel, triggerLabel, rateUnitLabel { "RATE UNIT" };
-    mx::MxButton copy, paste, invert, flip, shift;
+    mx::MxLavaKnobControl attack, sustain, decay, release, mix, lowFreq, highFreq;
+    mx::MxComboBox sidechainBox;
+    mx::MxToggle bandToggle, bypass;
+    mx::MxValueField sidechainLabel;
     StereoLevelMeter inputMeter { StereoLevelMeter::Density::Scope, true };
     StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact };
     StereoLevelMeter sidechainMeter { StereoLevelMeter::Density::Compact };
     mx::MxGlassDisplay display;
     ChainDisplayPanel displayAndMeters;
-    ChainShapeEditorController shapeEditor;
+    bool updatingSidechainCombo = false;
 };
 
 mx::MxSizeClass sizeClassForWidth (int width)
@@ -572,7 +407,6 @@ int displayHeightForSizeClass (mx::MxSizeClass sizeClass)
         case mx::MxSizeClass::M: return mx::MxLayoutTokens::chainDisplayHeightM;
         case mx::MxSizeClass::L: return mx::MxLayoutTokens::chainDisplayHeightL;
     }
-
     return mx::MxLayoutTokens::chainDisplayHeightM;
 }
 
@@ -583,7 +417,7 @@ class ChainMasterEditor final : public juce::AudioProcessorEditor,
 public:
     explicit ChainMasterEditor (ChainMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor), chainProcessor (processor),
-          controls (processor), shapePreset ("chain_shape_preset")
+          controls (processor)
     {
         shell.setSizeClass (mx::MxSizeClass::M);
         shell.setDisplay (&controls.displayAndMetersPanel());
@@ -595,48 +429,33 @@ public:
         shell.onABToggled = [this] (bool toB)
         {
             abState.swapTo (chainProcessor, toB);
+            controls.refreshSidechainSources();
             controls.shapeDisplay().repaint();
         };
         mx::MxSkinManager::getInstance().addChangeListener (this);
-        shell.setDisplayHeightOverride (
-            displayHeightForSizeClass (mx::MxSizeClass::M));
-        shapePreset.setSkin (mx::MxSkin::current());
-        const auto shapePresetNames = ChainMasterProcessor::factoryPresetNames();
-        shapePreset.addItemList (shapePresetNames, 1);
-        shapePreset.setSelectedId (1, juce::dontSendNotification);
-        shapePreset.getComboBox().setTooltip (shapePresetNames[0]);
-        shapePreset.getComboBox().onChange = [this, shapePresetNames]
-        {
-            const auto selectedIndex = shapePreset.getSelectedId() - 1;
-            if (juce::isPositiveAndBelow (selectedIndex, shapePresetNames.size()))
-                shapePreset.getComboBox().setTooltip (shapePresetNames[selectedIndex]);
-            chainProcessor.loadFactoryPreset (selectedIndex);
-            controls.shapeDisplay().repaint();
-        };
-        shell.addExtraAction (
-            shapePreset, mx::MxPresetBar::selectorWidthForNames (shapePresetNames));
+        shell.setDisplayHeightOverride (displayHeightForSizeClass (mx::MxSizeClass::M));
+
         std::vector<mx::MxFactoryPreset> presets;
         presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Init"));
-        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Soft Pump", {
-            { "depth", "40%" }, { "mix", "70%" }, { "smoothing", "8 ms" },
-            { "time_mode", "Sync" }, { "division", "1/4" }, { "trigger", "Free" },
-            { "threshold", "-24 dB" }
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Tight Kick Duck", {
+            { "attack", "1.5 ms" }, { "sustain", "0%" }, { "decay", "110 ms" },
+            { "release", "120 ms" }, { "mix", "100%" }, { "band_enabled", "Off" }
         }));
-        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Kick Duck", {
-            { "depth", "75%" }, { "mix", "100%" }, { "smoothing", "2 ms" },
-            { "time_mode", "Sync" }, { "division", "1/4" }, { "trigger", "Audio" },
-            { "threshold", "-30 dB" }
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Deep Bass Pump", {
+            { "attack", "4.0 ms" }, { "sustain", "15%" }, { "decay", "220 ms" },
+            { "release", "240 ms" }, { "mix", "90%" }, { "band_enabled", "Off" }
         }));
-        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Sidechain Bounce", {
-            { "depth", "90%" }, { "mix", "90%" }, { "smoothing", "10 ms" },
-            { "time_mode", "Free" }, { "free_rate", "0.8 Hz" },
-            { "trigger", "Audio" }, { "threshold", "-24 dB" }
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Sub Only (<180 Hz)", {
+            { "attack", "1.5 ms" }, { "sustain", "0%" }, { "decay", "130 ms" },
+            { "release", "130 ms" }, { "mix", "100%" }, { "band_enabled", "On" },
+            { "low_freq", "20 Hz" }, { "high_freq", "180 Hz" }
         }));
-        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Gate / Trance", {
-            { "depth", "100%" }, { "mix", "100%" }, { "smoothing", "0.5 ms" },
-            { "time_mode", "Sync" }, { "division", "1/8" },
-            { "trigger", "Free" }, { "threshold", "-18 dB" }
+        presets.push_back (mx::makeNativeFactoryPreset (chainProcessor, "Mid Pocket (350-4k)", {
+            { "attack", "6.0 ms" }, { "sustain", "35%" }, { "decay", "180 ms" },
+            { "release", "200 ms" }, { "mix", "85%" }, { "band_enabled", "On" },
+            { "low_freq", "350 Hz" }, { "high_freq", "4000 Hz" }
         }));
+
         presetManager = std::make_unique<mx::MxPresetManager> (
             chainProcessor, "Chain Master", std::move (presets),
             chainProcessor.parameters.state.getProperty ("presetName").toString().isEmpty()
@@ -648,24 +467,21 @@ public:
         presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
         presetController->onPresetLoaded = [this]
         {
+            controls.updateBandControlsState();
             controls.shapeDisplay().repaint();
         };
         shell.onResetRequested = [this]
         {
             juce::String error;
             if (! presetManager->loadPreset (0, error))
-            {
-                juce::Logger::writeToLog (error);
                 return;
-            }
             if (presetController->onPresetLoaded)
                 presetController->onPresetLoaded();
             presetController->refresh();
         };
         addAndMakeVisible (shell);
         setResizable (false, false);
-        setSize (mx::MxLayoutTokens::chainSizeMWidth,
-                 mx::MxLayoutTokens::chainSizeMHeight);
+        setSize (mx::MxLayoutTokens::chainSizeMWidth, mx::MxLayoutTokens::chainSizeMHeight);
         startTimerHz (30);
     }
 
@@ -679,7 +495,7 @@ public:
     {
         const auto skin = mx::MxSkin::current();
         shell.setSkin (skin);
-        shapePreset.setSkin (skin);
+        controls.refreshSkin();
         controls.shapeDisplay().repaint();
         repaint();
     }
@@ -690,8 +506,7 @@ public:
         if (shell.getSizeClass() != newSizeClass)
         {
             shell.setSizeClass (newSizeClass);
-            shell.setDisplayHeightOverride (
-                displayHeightForSizeClass (newSizeClass));
+            shell.setDisplayHeightOverride (displayHeightForSizeClass (newSizeClass));
         }
         shell.setBounds (getLocalBounds());
     }
@@ -699,8 +514,8 @@ public:
 private:
     void timerCallback() override
     {
-        controls.setSnapEnabled (
-            chainProcessor.parameters.getRawParameterValue ("snap")->load (std::memory_order_relaxed) >= 0.5f);
+        controls.refreshSidechainSources();
+        controls.updateBandControlsState();
         controls.shapeDisplay().repaint();
         controls.setLevels (chainProcessor.inputLevel(), chainProcessor.outputLevel(),
                             chainProcessor.sidechainLevel());
@@ -708,8 +523,7 @@ private:
 
     ChainMasterProcessor& chainProcessor;
     ChainControlPanel controls;
-    mx::MxComboBox shapePreset;
-    mx::MxPluginShell shell { "Chain Master", "ENVELOPE / SIDECHAIN",
+    mx::MxPluginShell shell { "Chain Master", "ASDR SIDECHAIN & BAND",
                               mx::MxSizeClass::M };
     MxAudioProcessorABState abState;
     std::unique_ptr<mx::MxPresetManager> presetManager;

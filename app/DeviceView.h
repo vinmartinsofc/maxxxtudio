@@ -36,6 +36,9 @@ public:
     std::function<void (int trackId, const juce::String& pluginIdentifier, int insertionIndex)> onPluginDropped;
     std::function<DeviceParameterBridge (int trackId, int deviceId)> parameterBridgeProvider;
     std::function<DeviceTelemetry (int trackId, int deviceId)> telemetryProvider;
+    std::function<std::vector<std::pair<int, juce::String>> (int targetTrackId)> sidechainSourcesProvider;
+    std::function<int (int targetTrackId, int deviceId)> chainSidechainProvider;
+    std::function<void (int targetTrackId, int deviceId, int sourceTrackId)> onChainSidechainSelected;
     std::function<void (int trackId, int deviceId, int pad)> onTriggerDrumPad;
     std::function<bool (int trackId, int deviceId, int pad, const juce::File&)> onLoadDrumPadSample;
     std::function<bool (const juce::File&, juce::Point<int> screenPosition)> onAudioDropIntercept;

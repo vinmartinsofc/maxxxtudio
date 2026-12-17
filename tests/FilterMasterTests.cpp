@@ -16,12 +16,6 @@ void set (FilterMasterProcessor& processor, const juce::String& id, float value)
     processor.setParameterValue (id, value);
 }
 
-void disableOtherFilters (FilterMasterProcessor& processor)
-{
-    for (int index = 2; index <= FilterMasterProcessor::filterCount; ++index)
-        set (processor, "filter_" + juce::String (index) + "_enabled", 0.0f);
-}
-
 float processSine (FilterMasterProcessor& processor, float frequency)
 {
     constexpr double sampleRate = 48000.0;
@@ -58,62 +52,73 @@ juce::ComboBox* findComboBox (juce::Component& root, const juce::String& name)
 }
 }
 
-TEST_CASE ("Filter Master exposes four stable filters and modulation parameters",
+TEST_CASE ("Filter Master exposes a single basic filter without LFO or multi-band routing",
            "[filter-master]")
 {
     FilterMasterProcessor processor;
     auto& parameters = processor.getParameters();
-    for (int index = 1; index <= FilterMasterProcessor::filterCount; ++index)
-    {
-        const auto prefix = "filter_" + juce::String (index) + "_";
-        REQUIRE (parameters.getParameter (prefix + "enabled") != nullptr);
-        REQUIRE (parameters.getParameter (prefix + "cutoff") != nullptr);
-        REQUIRE (parameters.getParameter (prefix + "q") != nullptr);
-        REQUIRE (parameters.getParameter (prefix + "drive") != nullptr);
-        REQUIRE (parameters.getParameter (prefix + "lfo_cutoff_amount") != nullptr);
-        REQUIRE (parameters.getParameter (prefix + "env_cutoff_amount") != nullptr);
-    }
-    REQUIRE (parameters.getParameter ("routing") != nullptr);
-    REQUIRE (parameters.getParameter ("lfo_rate_hz") != nullptr);
-    REQUIRE (parameters.getParameter ("lfo_sync") != nullptr);
-    REQUIRE (parameters.getParameter ("env_attack_ms") != nullptr);
+
+    REQUIRE (parameters.getParameter ("type") != nullptr);
+    REQUIRE (parameters.getParameter ("slope") != nullptr);
+    REQUIRE (parameters.getParameter ("cutoff") != nullptr);
+    REQUIRE (parameters.getParameter ("q") != nullptr);
+    REQUIRE (parameters.getParameter ("gain") != nullptr);
+    REQUIRE (parameters.getParameter ("mix") != nullptr);
+    REQUIRE (parameters.getParameter ("output_gain_db") != nullptr);
+    REQUIRE (parameters.getParameter ("bypass") != nullptr);
+
+    // Multi-filter, routing, LFO, and envelope modulation parameters must be removed.
+    CHECK (parameters.getParameter ("filter_1_cutoff") == nullptr);
+    CHECK (parameters.getParameter ("filter_2_cutoff") == nullptr);
+    CHECK (parameters.getParameter ("routing") == nullptr);
+    CHECK (parameters.getParameter ("lfo_sync") == nullptr);
+    CHECK (parameters.getParameter ("lfo_rate_hz") == nullptr);
+    CHECK (parameters.getParameter ("lfo_division") == nullptr);
+    CHECK (parameters.getParameter ("env_attack_ms") == nullptr);
+    CHECK (parameters.getParameter ("env_release_ms") == nullptr);
 }
 
-TEST_CASE ("Filter Master low-pass cutoff and selectable slopes shape the signal",
+TEST_CASE ("Filter Master cutoff, slope, mix, and bypass shape audio cleanly",
            "[filter-master]")
 {
     FilterMasterProcessor processor;
-    set (processor, "filter_1_type", 0.0f);
-    set (processor, "filter_1_cutoff", 1000.0f);
-    set (processor, "filter_1_q", 0.707f);
-    set (processor, "filter_1_drive", 0.0f);
-    set (processor, "filter_1_slope", 1.0f);
+    set (processor, "type", 0.0f);
+    set (processor, "cutoff", 1000.0f);
+    set (processor, "q", 0.707f);
+    set (processor, "slope", 1.0f);
     set (processor, "mix", 100.0f);
-    disableOtherFilters (processor);
 
     const auto passband = processSine (processor, 100.0f);
     const auto stopband12 = processSine (processor, 10000.0f);
     REQUIRE (passband > 0.25f);
     REQUIRE (stopband12 < passband * 0.08f);
 
-    set (processor, "filter_1_slope", 3.0f);
+    set (processor, "slope", 3.0f);
     const auto stopband48 = processSine (processor, 10000.0f);
     REQUIRE (stopband48 < stopband12 * 0.2f);
+
+    set (processor, "mix", 0.0f);
+    const auto dryMix = processSine (processor, 10000.0f);
+    CHECK (std::abs (dryMix - passband) < 0.05f);
+
+    set (processor, "mix", 100.0f);
+    set (processor, "bypass", 1.0f);
+    const auto bypassed = processSine (processor, 10000.0f);
+    CHECK (std::abs (bypassed - passband) < 0.05f);
 }
 
-TEST_CASE ("Filter Master band-pass, notch, and shelf types remain finite",
+TEST_CASE ("Filter Master band-pass, notch, and shelf modes remain finite",
            "[filter-master]")
 {
     for (int type = 2; type <= 5; ++type)
     {
         FilterMasterProcessor processor;
-        set (processor, "filter_1_type", static_cast<float> (type));
-        set (processor, "filter_1_slope", 1.0f);
-        set (processor, "filter_1_cutoff", 1200.0f);
-        set (processor, "filter_1_q", 1.4f);
-        set (processor, "filter_1_gain", 6.0f);
+        set (processor, "type", static_cast<float> (type));
+        set (processor, "slope", 1.0f);
+        set (processor, "cutoff", 1200.0f);
+        set (processor, "q", 1.4f);
+        set (processor, "gain", 6.0f);
         set (processor, "mix", 100.0f);
-        disableOtherFilters (processor);
         processor.prepareToPlay (48000.0, 256);
 
         juce::AudioBuffer<float> impulse (2, 256);
@@ -131,48 +136,23 @@ TEST_CASE ("Filter Master band-pass, notch, and shelf types remain finite",
     }
 }
 
-TEST_CASE ("Filter Master serial and parallel routing have distinct behavior",
+TEST_CASE ("Filter Master preserves parameters and publishes spectrum snapshots",
            "[filter-master]")
 {
     FilterMasterProcessor processor;
-    set (processor, "filter_1_type", 0.0f);
-    set (processor, "filter_1_cutoff", 500.0f);
-    set (processor, "filter_1_q", 0.707f);
-    set (processor, "filter_1_slope", 1.0f);
-    set (processor, "filter_2_enabled", 1.0f);
-    set (processor, "filter_2_type", 1.0f);
-    set (processor, "filter_2_cutoff", 2000.0f);
-    set (processor, "filter_2_q", 0.707f);
-    set (processor, "filter_2_slope", 1.0f);
-    set (processor, "filter_3_enabled", 0.0f);
-    set (processor, "filter_4_enabled", 0.0f);
-    set (processor, "mix", 100.0f);
-
-    set (processor, "routing", 0.0f);
-    const auto serial = processSine (processor, 1000.0f);
-    set (processor, "routing", 1.0f);
-    const auto parallel = processSine (processor, 1000.0f);
-    REQUIRE (serial < parallel * 0.5f);
-    REQUIRE (parallel > 0.04f);
-}
-
-TEST_CASE ("Filter Master preserves parameters and publishes analyzer samples",
-           "[filter-master]")
-{
-    FilterMasterProcessor processor;
-    set (processor, "filter_3_type", 5.0f);
-    set (processor, "filter_3_cutoff", 4200.0f);
-    set (processor, "filter_3_env_cutoff_amount", 1.25f);
-    set (processor, "routing", 1.0f);
+    set (processor, "type", 5.0f);
+    set (processor, "cutoff", 4200.0f);
+    set (processor, "gain", 5.5f);
+    set (processor, "mix", 80.0f);
     juce::MemoryBlock state;
     processor.getStateInformation (state);
 
     FilterMasterProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    REQUIRE (restored.getParameterValue ("filter_3_type") == 5.0f);
-    REQUIRE (restored.getParameterValue ("filter_3_cutoff") == 4200.0f);
-    REQUIRE (restored.getParameterValue ("filter_3_env_cutoff_amount") == 1.25f);
-    REQUIRE (restored.getParameterValue ("routing") == 1.0f);
+    REQUIRE (restored.getParameterValue ("type") == 5.0f);
+    REQUIRE (std::abs (restored.getParameterValue ("cutoff") - 4200.0f) < 0.1f);
+    REQUIRE (std::abs (restored.getParameterValue ("gain") - 5.5f) < 0.05f);
+    REQUIRE (std::abs (restored.getParameterValue ("mix") - 80.0f) < 0.1f);
 
     restored.prepareToPlay (48000.0, 512);
     juce::AudioBuffer<float> buffer (2, FilterMasterProcessor::spectrumBufferSize + 1);
@@ -188,7 +168,7 @@ TEST_CASE ("Filter Master preserves parameters and publishes analyzer samples",
                           [] (float sample) { return std::isfinite (sample); }));
 }
 
-TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
+TEST_CASE ("Filter Master editor creates its compact MxUi shell and basic controls",
            "[filter-master][mx-ui]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -196,53 +176,34 @@ TEST_CASE ("Filter Master editor creates its MxUi shell and response display",
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
 
     REQUIRE (editor != nullptr);
-    CHECK (editor->getWidth() == mx::MxLayoutTokens::filterSizeMWidth);
-    CHECK (editor->getHeight() == mx::MxLayoutTokens::filterSizeMHeight);
+    CHECK (editor->getWidth() == mx::MxLayoutTokens::chainSizeMWidth);
+    CHECK (editor->getHeight() == mx::MxLayoutTokens::chainSizeMHeight);
     auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
     REQUIRE (shell != nullptr);
     CHECK (shell->arePresetControlsVisible());
+
     auto* preset = findComboBox (*editor, "preset");
     REQUIRE (preset != nullptr);
     CHECK (preset->getNumItems() >= 5);
-    const juce::StringArray presetNames {
-        "Init", "Subsonic Cut", "Warm Low Pass", "Vocal Presence", "Resonant Sweep"
-    };
-    CHECK (preset->getWidth()
-           == mx::MxPresetBar::selectorWidthForNames (presetNames));
     preset->setSelectedId (2, juce::sendNotificationSync);
     CHECK (preset->getTooltip() == "Subsonic Cut");
-    CHECK (std::abs (processor.getParameterValue ("filter_1_cutoff") - 30.0f) < 0.01f);
+    CHECK (std::abs (processor.getParameterValue ("cutoff") - 30.0f) < 0.01f);
+
+    CHECK (findComboBox (*editor, "filter_type") != nullptr);
+    CHECK (findComboBox (*editor, "filter_slope") != nullptr);
+    CHECK (findComboBox (*editor, "lfo_division") == nullptr);
 
     for (const auto size : std::array<juce::Point<int>, 3> {{
-             { mx::MxLayoutTokens::filterSizeSWidth,
-               mx::MxLayoutTokens::filterSizeSHeight },
-             { mx::MxLayoutTokens::filterSizeMWidth,
-               mx::MxLayoutTokens::filterSizeMHeight },
-             { mx::MxLayoutTokens::filterSizeLWidth,
-               mx::MxLayoutTokens::filterSizeLHeight }
+             { mx::MxLayoutTokens::chainSizeSWidth, mx::MxLayoutTokens::chainSizeSHeight },
+             { mx::MxLayoutTokens::chainSizeMWidth, mx::MxLayoutTokens::chainSizeMHeight },
+             { mx::MxLayoutTokens::chainSizeLWidth, mx::MxLayoutTokens::chainSizeLHeight }
          }})
     {
         editor->setSize (size.x, size.y);
         juce::Image resizedImage (juce::Image::ARGB, size.x, size.y, true);
         juce::Graphics resizedGraphics (resizedImage);
         editor->paintEntireComponent (resizedGraphics, true);
-        CHECK (shell->getDisplayBounds().getHeight()
-               >= mx::MxLayoutTokens::filterMinimumDisplayHeight);
-        CHECK (shell->getBodyBounds().getHeight()
-               >= mx::MxLayoutTokens::filterMinimumBodyHeight);
-        CHECK (shell->getDisplayBounds().getBottom()
-               <= shell->getBodyBounds().getY());
+        CHECK (shell->getDisplayBounds().getHeight() >= 96);
+        CHECK (shell->getDisplayBounds().getBottom() <= shell->getBodyBounds().getY());
     }
-
-    for (const auto width : std::array<int, 3> {
-             mx::MxLayoutTokens::filterSizeSWidth,
-             mx::MxLayoutTokens::filterSizeMWidth,
-             mx::MxLayoutTokens::filterSizeLWidth
-         })
-    {
-        editor->setSize (width, mx::MxLayoutTokens::filterSizeSHeight);
-        CHECK (shell->getBodyBounds().getHeight()
-               >= mx::MxLayoutTokens::filterMinimumBodyHeight);
-    }
-    SUCCEED();
 }

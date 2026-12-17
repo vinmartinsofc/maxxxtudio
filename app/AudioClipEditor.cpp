@@ -74,19 +74,24 @@ AudioClipEditor::AudioClipEditor()
         sourceBpm.setValue (bpm, juce::sendNotification);
     };
     autoWarpButton.setTooltip (
-        "Use the detected source BPM to sync this clip to the project tempo; playback changes pitch.");
+        "Use the detected source BPM to sync this clip to the project tempo (preserves pitch except in Re-Pitch mode).");
     autoWarpButton.onClick = [this]
     {
-        if (clip == nullptr || source == nullptr
-            || ! std::isfinite (source->estimatedBpm)
-            || source->estimatedBpm < 20.0 || source->estimatedBpm > 300.0)
+        if (clip == nullptr || source == nullptr)
+        {
+            tempoInfo.setText ("Auto-Warp unavailable: no clip loaded.",
+                               juce::dontSendNotification);
+            return;
+        }
+        const double filenameBpm = AudioEngine::extractBpmFromFileName (
+            juce::File (clip->filePath).getFileNameWithoutExtension());
+        const double estimatedBpm = filenameBpm > 0.0 ? filenameBpm : source->estimatedBpm;
+        if (! std::isfinite (estimatedBpm) || estimatedBpm < 20.0 || estimatedBpm > 300.0)
         {
             tempoInfo.setText ("Auto-Warp unavailable: no reliable BPM estimate.",
                                juce::dontSendNotification);
             return;
         }
-
-        const double estimatedBpm = source->estimatedBpm;
         if (! onSourceBpmChanged || ! onWarpChanged)
         {
             tempoInfo.setText ("Auto-Warp unavailable: the clip editor is not connected.",
@@ -107,7 +112,7 @@ AudioClipEditor::AudioClipEditor()
         tempoInfo.setText ("Auto-Warp applied at " + juce::String (estimatedBpm, 1) + " BPM.",
                            juce::dontSendNotification);
     };
-    warpButton.setTooltip ("Sync this clip to the project BPM; changing speed also changes pitch.");
+    warpButton.setTooltip ("Sync this clip to the project BPM (preserves pitch unless Warp Mode is Re-Pitch).");
     warpButton.onClick = [this]
     {
         if (clip != nullptr && onWarpChanged)
@@ -342,17 +347,20 @@ void AudioClipEditor::setClip (const roll::AudioPlacement* selected,
             std::max (0.0, selected->lengthBeats - selected->lengthBeats / waveformZoom));
     fileName.setText (clip != nullptr ? juce::String (clip->name) : "No audio selected",
                       juce::dontSendNotification);
-    const double defaultBpm = source != nullptr && source->estimatedBpm > 0.0
-        ? std::clamp (source->estimatedBpm, 20.0, 300.0)
-        : 120.0;
+    const double filenameBpm = clip != nullptr
+        ? AudioEngine::extractBpmFromFileName (juce::File (clip->filePath).getFileNameWithoutExtension())
+        : 0.0;
+    const double detectedBpm = filenameBpm > 0.0 ? filenameBpm
+        : (source != nullptr && std::isfinite (source->estimatedBpm) ? source->estimatedBpm : 0.0);
+    const double defaultBpm = detectedBpm >= 20.0 && detectedBpm <= 300.0
+        ? std::clamp (detectedBpm, 20.0, 300.0) : 120.0;
     sourceBpm.setDoubleClickReturnValue (true, defaultBpm);
     sourceBpm.setValue (clip != nullptr ? clip->sourceBpm : 120.0, juce::dontSendNotification);
     sourceBpm.setEnabled (clip != nullptr && clip->durationSeconds > 0.0);
     warpButton.setToggleState (clip != nullptr && clip->warpEnabled, juce::dontSendNotification);
     warpButton.setEnabled (clip != nullptr);
     autoWarpButton.setEnabled (clip != nullptr && source != nullptr
-        && std::isfinite (source->estimatedBpm)
-        && source->estimatedBpm >= 20.0 && source->estimatedBpm <= 300.0);
+        && detectedBpm >= 20.0 && detectedBpm <= 300.0);
     reverseButton.setToggleState (clip != nullptr && clip->reverse, juce::dontSendNotification);
     reverseButton.setEnabled (clip != nullptr);
     warpModeBox.setSelectedId (clip != nullptr

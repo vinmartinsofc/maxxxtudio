@@ -44,26 +44,50 @@ public:
         : juce::TextButton (action.text), style (action.style)
     {
         setMouseClickGrabsKeyboardFocus (false);
-        setWantsKeyboardFocus (false);
+        setWantsKeyboardFocus (true);
         onClick = std::move (callback);
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+        {
+            triggerClick();
+            return true;
+        }
+        return false;
     }
 
     void paintButton (juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+        const bool focused = hasKeyboardFocus (true);
         const auto fill = isButtonDown ? theme::pressed()
             : isMouseOver ? theme::accent()
+            : focused && style == ButtonStyle::Tertiary ? theme::control()
             : style == ButtonStyle::Primary ? theme::panel()
             : style == ButtonStyle::Tertiary ? theme::ThemeColors::transparent : theme::panel();
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, 6.0f);
 
+        if (focused && ! isMouseOver && ! isButtonDown)
+        {
+            g.setColour (theme::accent());
+            g.drawRoundedRectangle (bounds.reduced (0.5f), 6.0f, 1.5f);
+        }
+        else if (style != ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown)
+        {
+            g.setColour (theme::controlBorder());
+            g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+        }
+
         const auto textColour = isMouseOver && ! isButtonDown ? theme::panel()
             : style == ButtonStyle::Primary && ! isButtonDown ? theme::text()
-            : style == ButtonStyle::Tertiary && ! isMouseOver && ! isButtonDown
+            : style == ButtonStyle::Tertiary && ! focused && ! isMouseOver && ! isButtonDown
                 ? theme::textDim() : theme::text();
         g.setColour (textColour);
-        g.setFont (theme::fontOptions (14.0f));
+        g.setFont (theme::fontOptions (14.0f, focused || style == ButtonStyle::Primary
+                                              ? juce::Font::bold : juce::Font::plain));
         g.drawFittedText (getButtonText(), getLocalBounds().reduced (8, 0),
                           juce::Justification::centred, 1);
     }
@@ -87,6 +111,7 @@ AppModalDialog::AppModalDialog (juce::Component& owner,
       inputVisible (static_cast<bool> (onInputResult))
 {
     setWantsKeyboardFocus (true);
+    setFocusContainerType (FocusContainerType::focusContainer);
     setInterceptsMouseClicks (true, true);
     owner.addComponentListener (this);
 
@@ -145,6 +170,18 @@ void AppModalDialog::show (juce::Component& parent,
     dialog->setBounds (owner.getLocalBounds());
     dialog->toFront (true);
     dialog->enterModalState (true);
+    const juce::Component::SafePointer<AppModalDialog> safeDialog (dialog);
+    const auto focusInitialButton = [safeDialog]
+    {
+        if (safeDialog == nullptr)
+            return;
+        if (! safeDialog->buttons.empty())
+            safeDialog->buttons.front()->grabKeyboardFocus();
+        else
+            safeDialog->grabKeyboardFocus();
+    };
+    focusInitialButton();
+    juce::MessageManager::callAsync (focusInitialButton);
 }
 
 void AppModalDialog::showInput (juce::Component& parent,
@@ -270,8 +307,52 @@ bool AppModalDialog::keyPressed (const juce::KeyPress& key)
         }
     }
 
-    if (key == juce::KeyPress::returnKey && ! buttons.empty())
+    std::vector<juce::Component*> focusOrder;
+    if (inputVisible)
+        focusOrder.push_back (&input);
+    for (auto& button : buttons)
+        focusOrder.push_back (button.get());
+
+    const bool insideInput = inputVisible && input.hasKeyboardFocus (true);
+    const bool isTab = key == juce::KeyPress::tabKey;
+    const bool isForwardArrow = ! insideInput
+        && (key == juce::KeyPress::rightKey || key == juce::KeyPress::downKey);
+    const bool isBackwardArrow = ! insideInput
+        && (key == juce::KeyPress::leftKey || key == juce::KeyPress::upKey);
+
+    if ((isTab || isForwardArrow || isBackwardArrow) && ! focusOrder.empty())
     {
+        const bool reverse = (isTab && key.getModifiers().isShiftDown()) || isBackwardArrow;
+        int current = -1;
+        for (int i = 0; i < static_cast<int> (focusOrder.size()); ++i)
+        {
+            if (focusOrder[static_cast<std::size_t> (i)]->hasKeyboardFocus (true))
+            {
+                current = i;
+                break;
+            }
+        }
+        const int count = static_cast<int> (focusOrder.size());
+        const int next = current < 0
+            ? (reverse ? count - 1 : 0)
+            : (current + (reverse ? count - 1 : 1)) % count;
+        focusOrder[static_cast<std::size_t> (next)]->grabKeyboardFocus();
+        for (auto& button : buttons)
+            button->repaint();
+        return true;
+    }
+
+    if ((key == juce::KeyPress::returnKey || (! insideInput && key == juce::KeyPress::spaceKey))
+        && ! buttons.empty())
+    {
+        for (auto& button : buttons)
+        {
+            if (button->hasKeyboardFocus (true))
+            {
+                button->triggerClick();
+                return true;
+            }
+        }
         buttons.front()->triggerClick();
         return true;
     }

@@ -24,7 +24,6 @@
 #include "NativeEffectProcessors.h"
 #include "MxReverbDecay.h"
 #include "NativePluginUi.h"
-#include "PluginInterfaceThemeSettings.h"
 #include "ReferenceMasterWindow.h"
 #include "RemotePluginProcessor.h"
 #include "ReverbMasterProcessor.h"
@@ -96,41 +95,6 @@ TEST_CASE ("Waveform display scaling makes quiet audio legible and applies clip 
            != brightWaveform);
     CHECK (waveformColourForBackground (brightWaveform, juce::Colours::black)
            == brightWaveform);
-}
-
-TEST_CASE ("Appearance theme defaults to Dark and preserves saved choices", "[theme]")
-{
-    juce::PropertiesFile::Options options;
-    options.applicationName = "MaXXXtudioAppearanceTheme-" + juce::Uuid().toString();
-    options.filenameSuffix = ".xml";
-    options.folderName = "MaXXXtudioAppearanceThemeTests";
-    options.osxLibrarySubFolder = "Application Support";
-    options.storageFormat = juce::PropertiesFile::storeAsXML;
-    juce::File settingsFile;
-
-    {
-        juce::PropertiesFile settings (options);
-        settingsFile = settings.getFile();
-        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
-            == theme::ThemeColors::Variant::neutralStudioGraphite);
-        settings.setValue (pluginInterfaceThemeSettings::appThemePropertyKey,
-            theme::ThemeColors::variantIndex (theme::ThemeColors::Variant::darkTitaniumWarmAsh));
-        CHECK (settings.saveIfNeeded());
-    }
-
-    {
-        juce::PropertiesFile settings (options);
-        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
-            == theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-        settings.setValue (pluginInterfaceThemeSettings::appThemePropertyKey, 99);
-        CHECK (settings.saveIfNeeded());
-        CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (&settings)
-            == theme::ThemeColors::Variant::neutralStudioGraphite);
-    }
-
-    CHECK (pluginInterfaceThemeSettings::loadAppColorTheme (nullptr)
-        == theme::ThemeColors::Variant::neutralStudioGraphite);
-    settingsFile.deleteFile();
 }
 
 namespace
@@ -388,35 +352,20 @@ void collectDescendants (juce::Component& parent, std::vector<ComponentType*>& f
 }
 }
 
-TEST_CASE ("MaXXXtudio exposes dark palettes")
+TEST_CASE ("MaXXXtudio exposes fixed Matte Studio Graphite palette")
 {
-    const auto& graphite = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::neutralStudioGraphite);
-    CHECK (graphite.bg_canvas == juce::Colour (0xff0c0c0e));
-    CHECK (graphite.bg_panel == juce::Colour (0xff151518));
-    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1f1f24));
-    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2e2e36));
-    CHECK (graphite.pill_inactive_border == juce::Colour (0xff2b2b32));
-    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffececef));
-    CHECK (graphite.pill_active_bg == juce::Colour (0xff2e2e36));
-    CHECK (graphite.pill_active_border == juce::Colour (0xff5a5a66));
+    const auto& graphite = theme::ThemeColors::activePalette();
+    CHECK (graphite.bg_canvas == juce::Colour (0xff0d0f13));
+    CHECK (graphite.bg_panel == juce::Colour (0xff16181e));
+    CHECK (graphite.pill_inactive_bg == juce::Colour (0xff1c1f27));
+    CHECK (graphite.bg_surface_hover == juce::Colour (0xff2a2e38));
+    CHECK (graphite.pill_inactive_border == juce::Colour (0xff282c36));
+    CHECK (graphite.pill_inactive_fg == juce::Colour (0xffedf0f5));
+    CHECK (graphite.pill_active_bg == juce::Colour (0xff2a2e38));
+    CHECK (graphite.pill_active_border == juce::Colour (0xff3b4150));
     CHECK (graphite.pill_active_fg == juce::Colour (0xffffffff));
-    CHECK (graphite.accent_neutral == juce::Colour (0xffd4d4dc));
-    CHECK (graphite.text_secondary == juce::Colour (0xff858592));
-
-    const auto& titanium = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-    CHECK (titanium.bg_canvas == juce::Colour (0xff100f0e));
-    CHECK (titanium.bg_panel == juce::Colour (0xff181716));
-    CHECK (titanium.pill_inactive_bg == juce::Colour (0xff232220));
-    CHECK (titanium.bg_surface_hover == juce::Colour (0xff33312e));
-    CHECK (titanium.pill_inactive_border == juce::Colour (0xff312f2c));
-    CHECK (titanium.pill_inactive_fg == juce::Colour (0xffeae7e1));
-    CHECK (titanium.pill_active_bg == juce::Colour (0xff33312e));
-    CHECK (titanium.pill_active_border == juce::Colour (0xff6e6a63));
-    CHECK (titanium.pill_active_fg == juce::Colour (0xfff5f3ef));
-    CHECK (titanium.accent_neutral == juce::Colour (0xffc8c3b8));
-    CHECK (titanium.text_secondary == juce::Colour (0xff8c877e));
+    CHECK (graphite.accent_neutral == juce::Colour (0xff8ec5f0));
+    CHECK (graphite.text_secondary == juce::Colour (0xff8d95a5));
 
     CHECK (theme::background() == theme::ThemeColors::bg_canvas);
     CHECK (theme::panel() == theme::ThemeColors::bg_panel);
@@ -428,23 +377,9 @@ TEST_CASE ("MaXXXtudio exposes dark palettes")
     CHECK (theme::midiTrack() == theme::ThemeColors::default_track_colors[0]);
     CHECK (theme::audioTrack() == theme::ThemeColors::default_track_colors[5]);
     CHECK (theme::pressed() == theme::hover());
-    CHECK (theme::ThemeColors::palettes.size() == 2);
-
-    const auto originalVariant = theme::ThemeColors::activeVariant;
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::neutralStudioGraphite);
-    CHECK (theme::ThemeColors::bg_canvas
-           == theme::ThemeColors::paletteFor (
-               theme::ThemeColors::Variant::neutralStudioGraphite).bg_canvas);
-    CHECK (theme::hover() == graphite.bg_surface_hover);
     CHECK (theme::ThemeColors::buttonBackground (true) == graphite.pill_active_bg);
     CHECK (theme::ThemeColors::buttonBorder (false) == graphite.pill_inactive_border);
     CHECK (theme::ThemeColors::buttonForeground (true) == graphite.pill_active_fg);
-    theme::ThemeColors::setVariant (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-    CHECK (theme::ThemeColors::bg_panel
-           == theme::ThemeColors::paletteFor (
-               theme::ThemeColors::Variant::darkTitaniumWarmAsh).bg_panel);
-    CHECK (theme::hover() == titanium.bg_surface_hover);
-    theme::ThemeColors::setVariant (originalVariant);
 
     CHECK (theme::meterColour (0.0f) == theme::ThemeColors::transport_play);
     CHECK (theme::meterColour (0.5f)
@@ -456,50 +391,15 @@ TEST_CASE ("MaXXXtudio exposes dark palettes")
     CHECK (theme::meterAmount (juce::Decibels::decibelsToGain (1.0f)) > 1.0f);
 }
 
-TEST_CASE ("Theme refresh maps ambiguous colors by semantic token")
+TEST_CASE ("Popup menu highlight stays readable in Matte Studio Graphite")
 {
-    const auto& previous = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::neutralStudioGraphite);
-    const auto& current = theme::ThemeColors::paletteFor (
-        theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-
-    juce::Component root;
-    juce::TextButton selectedButton;
-    selectedButton.setColour (juce::TextButton::buttonOnColourId, previous.pill_active_bg);
-    juce::Slider rotarySlider;
-    rotarySlider.setColour (juce::Slider::rotarySliderFillColourId, previous.accent_neutral);
-    root.addChildComponent (selectedButton);
-    root.addChildComponent (rotarySlider);
-
-    theme::refreshComponentColors (root, previous, current);
-
-    CHECK (selectedButton.findColour (juce::TextButton::buttonOnColourId, false)
-           == current.pill_active_bg);
-    CHECK (rotarySlider.findColour (juce::Slider::rotarySliderFillColourId, false)
-           == current.accent_neutral);
-}
-
-TEST_CASE ("Popup menu highlight stays readable across themes")
-{
-    const auto originalVariant = theme::ThemeColors::activeVariant;
     MaxxLookAndFeel lookAndFeel;
-    const auto checkPopupMenuColours = [&] (theme::ThemeColors::Variant variant)
-    {
-        theme::ThemeColors::setVariant (variant);
-        lookAndFeel.refreshThemeColors();
-        const auto& palette = theme::ThemeColors::paletteFor (variant);
-        CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedBackgroundColourId)
-               == palette.bg_surface_hover);
-        CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedTextColourId)
-               == palette.pill_inactive_fg);
-    };
-
-    checkPopupMenuColours (theme::ThemeColors::Variant::neutralStudioGraphite);
-    checkPopupMenuColours (theme::ThemeColors::Variant::neutralStudioGraphite);
-    checkPopupMenuColours (theme::ThemeColors::Variant::darkTitaniumWarmAsh);
-
-    theme::ThemeColors::setVariant (originalVariant);
     lookAndFeel.refreshThemeColors();
+    const auto& palette = theme::ThemeColors::activePalette();
+    CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedBackgroundColourId)
+           == palette.bg_surface_hover);
+    CHECK (lookAndFeel.findColour (juce::PopupMenu::highlightedTextColourId)
+           == palette.pill_inactive_fg);
 }
 
 TEST_CASE ("Track mixer keeps separate left and right peak levels")
@@ -1295,6 +1195,15 @@ TEST_CASE ("Reverb Master Stage 3 display reflects its decay and peak inputs")
     auto* shell = dynamic_cast<mx::MxPluginShell*> (editor->getChildComponent (0));
     REQUIRE (shell != nullptr);
     CHECK (shell->arePresetControlsVisible());
+    std::vector<mx::MxComboBox*> reverbCombos;
+    collectDescendants (*editor, reverbCombos);
+    const auto reverbPresetIt = std::find_if (reverbCombos.begin(), reverbCombos.end(),
+        [] (auto* combo) { return combo->getComboBox().getName() == "preset"; });
+    REQUIRE (reverbPresetIt != reverbCombos.end());
+    CHECK ((*reverbPresetIt)->getComboBox().getNumItems() >= 16);
+    for (int id = 1; id <= (*reverbPresetIt)->getComboBox().getNumItems(); ++id)
+        (*reverbPresetIt)->setSelectedId (id, juce::sendNotificationSync);
+    (*reverbPresetIt)->setSelectedId (1, juce::sendNotificationSync);
 #if MAXXXTUDIO_REVERB_STAGE3_UI
     CHECK (shell->getDisplayBounds().getHeight() == 130);
     std::vector<mx::MxReverbDecay*> decayGraphs;
@@ -1510,7 +1419,7 @@ TEST_CASE ("EQ Master applies its eight parametric bands and restores their stat
     REQUIRE (devices[1].name == "EQ Master");
     REQUIRE (devices[1].automatableParameters.size() == EqMasterProcessor::bandCount * 6 + 4);
     REQUIRE (devices[2].name == "Filter Master");
-    REQUIRE (devices[2].automatableParameters.size() == 52);
+    REQUIRE (devices[2].automatableParameters.size() == 8);
     bool stateCaptureSucceeded = false;
     const auto states = engine.getPluginStates ({}, {}, &stateCaptureSucceeded);
     REQUIRE (stateCaptureSucceeded);
@@ -1647,6 +1556,17 @@ TEST_CASE ("EQ Master factory presets load from categories and include output ga
     CHECK (parameter ("output_gain")->getText (
         parameter ("output_gain")->getValue(), 24) == "-1.0 dB");
     CHECK (processor.getPresetName() == "Bass DI Tight");
+
+    const auto midSideCategory = [&] ()
+    {
+        for (int index = 0; index < (*category)->getComboBox().getNumItems(); ++index)
+            if ((*category)->getComboBox().getItemText (index) == "Mid/Side")
+                return index + 1;
+        return 0;
+    }();
+    REQUIRE (midSideCategory > 0);
+    (*category)->setSelectedId (midSideCategory);
+    CHECK (processor.getPresetName() == "Mid Pocket for Vocal");
 }
 
 TEST_CASE ("EQ Master output gain is processed, bypassed, and A/B-captured")
@@ -4243,12 +4163,120 @@ TEST_CASE ("DeviceParameterBridge exposes secondary native and canonical paramet
     CHECK (revBridge.hasParameter ("width"));
 
     auto filtBridge = engine.deviceParameterBridge (1, filtId);
-    CHECK (filtBridge.hasParameter ("filter_2_cutoff"));
-    CHECK (filtBridge.hasParameter ("filter_1_drive"));
-    CHECK (filtBridge.hasParameter ("lfo_rate_hz"));
+    CHECK (filtBridge.hasParameter ("cutoff"));
+    CHECK (filtBridge.hasParameter ("q"));
+    CHECK (filtBridge.hasParameter ("gain"));
+    CHECK (filtBridge.hasParameter ("output_gain_db"));
+    CHECK (! filtBridge.hasParameter ("lfo_rate_hz"));
+    CHECK (! filtBridge.hasParameter ("filter_2_cutoff"));
 
     auto utilBridge = engine.deviceParameterBridge (1, utilId);
     CHECK (utilBridge.hasParameter ("pan_amount"));
     CHECK (utilBridge.hasParameter ("mono"));
     CHECK (utilBridge.hasParameter ("bass_mono"));
+}
+
+TEST_CASE ("AudioEngine extracts BPM tags cleanly and rejects short one-shots", "[warp]")
+{
+    CHECK (std::abs (AudioEngine::extractBpmFromFileName ("TOP_SONICS_120_bass_chord_bass_Cmin")
+                     - 120.0) < 0.01);
+    CHECK (std::abs (AudioEngine::extractBpmFromFileName ("synth_loop_128bpm_Fm")
+                     - 128.0) < 0.01);
+    CHECK (std::abs (AudioEngine::extractBpmFromFileName ("Pad 92.5 BPM Wide")
+                     - 92.5) < 0.01);
+    CHECK (AudioEngine::extractBpmFromFileName ("kick_01_24bit_808") == 0.0);
+
+    juce::AudioBuffer<float> shortOneShot (1, 18000);
+    shortOneShot.clear();
+    for (int i = 0; i < 4000; ++i)
+        shortOneShot.setSample (0, i, std::sin (0.05f * static_cast<float> (i))
+                                      * std::exp (-0.001f * static_cast<float> (i)));
+    CHECK (AudioEngine::estimateAudioBpm (shortOneShot, 44100.0) == 0.0);
+}
+
+TEST_CASE ("Warped audio clips sync to project BPM without shifting pitch except Re-Pitch", "[warp]")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.graph().setBpm (120.0);
+
+    constexpr double sampleRate = 44100.0;
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, static_cast<int> (sampleRate * 2.0));
+    for (int s = 0; s < source->samples->getNumSamples(); ++s)
+    {
+        const float sample = 0.5f * static_cast<float> (
+            std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * s / sampleRate));
+        source->samples->setSample (0, s, sample);
+        source->samples->setSample (1, s, sample);
+    }
+    source->sampleRate = sampleRate;
+    source->durationSeconds = 2.0;
+
+    const auto measureDominantHz = [&] (const juce::File& file)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        auto reader = std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (file));
+        REQUIRE (reader != nullptr);
+        const double renderRate = reader->sampleRate > 0.0 ? reader->sampleRate : sampleRate;
+        const int numSamples = static_cast<int> (renderRate * 0.5);
+        juce::AudioBuffer<float> rendered (2, static_cast<int> (renderRate * 0.8));
+        REQUIRE (reader->read (&rendered, 0, rendered.getNumSamples(), 0, true, true));
+
+        const int start = static_cast<int> (renderRate * 0.15);
+        int zeroCrossings = 0;
+        const float* ch = rendered.getReadPointer (0);
+        for (int i = start + 1; i < start + numSamples; ++i)
+            if (ch[i - 1] <= 0.0f && ch[i] > 0.0f)
+                ++zeroCrossings;
+        return static_cast<double> (zeroCrossings) / (static_cast<double> (numSamples) / renderRate);
+    };
+
+    AudioClipPlayback clip;
+    clip.startBeat = 0.0;
+    clip.lengthBeats = 4.0;
+    clip.sourceBpm = 140.0; // Stretches 140 BPM -> 120 BPM (~0.857x speed)
+    clip.source = source;
+    clip.warpEnabled = true;
+
+    // 1. Beats mode (warpMode = 0): preserves 440 Hz pitch despite 140 -> 120 BPM stretch
+    clip.warpMode = 0;
+    engine.publishAudioClips (1, { clip });
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error));
+        TemporaryWavFile output;
+        const auto result = engine.renderMasterToWav (output.file, 1.0, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (std::abs (measureDominantHz (output.file) - 440.0) < 12.0);
+    }
+
+    // 2. Re-Pitch mode (warpMode = 3): shifts pitch proportionally (440 * 120/140 ~= 377.1 Hz)
+    clip.warpMode = 3;
+    engine.publishAudioClips (1, { clip });
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error));
+        TemporaryWavFile output;
+        const auto result = engine.renderMasterToWav (output.file, 1.0, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (std::abs (measureDominantHz (output.file) - 440.0 * (120.0 / 140.0)) < 12.0);
+    }
+
+    // 3. Complex mode + +12 semitones transpose: shifts pitch to 880 Hz while synced to 120 BPM
+    clip.warpMode = 4;
+    clip.pitchSemitones = 12.0;
+    engine.publishAudioClips (1, { clip });
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineRender (error));
+        TemporaryWavFile output;
+        const auto result = engine.renderMasterToWav (output.file, 1.0, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (std::abs (measureDominantHz (output.file) - 880.0) < 20.0);
+    }
 }

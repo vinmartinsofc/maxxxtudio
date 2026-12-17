@@ -16,27 +16,25 @@ inline juce::String ui (const char* utf8) { return juce::String::fromUTF8 (utf8)
 
 struct ThemeColors final
 {
-    using Variant = mx::MxTheme::Variant;
     using Palette = mx::MxTheme::Palette;
-    inline static const auto& palettes = mx::MxTheme::palettes;
-    inline static Variant activeVariant = Variant::neutralStudioGraphite;
-    inline static juce::Colour bg_canvas = palettes[0].bg_canvas;
-    inline static juce::Colour bg_panel = palettes[0].bg_panel;
-    inline static juce::Colour pill_inactive_bg = palettes[0].pill_inactive_bg;
-    inline static juce::Colour bg_surface_hover = palettes[0].bg_surface_hover;
-    inline static juce::Colour pill_inactive_border = palettes[0].pill_inactive_border;
-    inline static juce::Colour pill_inactive_fg = palettes[0].pill_inactive_fg;
-    inline static juce::Colour pill_active_bg = palettes[0].pill_active_bg;
-    inline static juce::Colour pill_active_border = palettes[0].pill_active_border;
-    inline static juce::Colour pill_active_fg = palettes[0].pill_active_fg;
-    inline static juce::Colour accent_neutral = palettes[0].accent_neutral;
-    inline static juce::Colour text_secondary = palettes[0].text_secondary;
+    inline static const Palette& mattePalette = mx::MxTheme::matteStudioGraphitePalette;
+    inline static const juce::Colour bg_canvas = mattePalette.bg_canvas;
+    inline static const juce::Colour bg_panel = mattePalette.bg_panel;
+    inline static const juce::Colour pill_inactive_bg = mattePalette.pill_inactive_bg;
+    inline static const juce::Colour bg_surface_hover = mattePalette.bg_surface_hover;
+    inline static const juce::Colour pill_inactive_border = mattePalette.pill_inactive_border;
+    inline static const juce::Colour pill_inactive_fg = mattePalette.pill_inactive_fg;
+    inline static const juce::Colour pill_active_bg = mattePalette.pill_active_bg;
+    inline static const juce::Colour pill_active_border = mattePalette.pill_active_border;
+    inline static const juce::Colour pill_active_fg = mattePalette.pill_active_fg;
+    inline static const juce::Colour accent_neutral = mattePalette.accent_neutral;
+    inline static const juce::Colour text_secondary = mattePalette.text_secondary;
 
-    inline static juce::Colour bg_surface = pill_inactive_bg;
-    inline static juce::Colour bg_surface_active = pill_active_bg;
-    inline static juce::Colour border_subtle = pill_inactive_border;
-    inline static juce::Colour border_active = pill_active_border;
-    inline static juce::Colour text_primary = pill_inactive_fg;
+    inline static const juce::Colour bg_surface = pill_inactive_bg;
+    inline static const juce::Colour bg_surface_active = pill_active_bg;
+    inline static const juce::Colour border_subtle = pill_inactive_border;
+    inline static const juce::Colour border_active = pill_active_border;
+    inline static const juce::Colour text_primary = pill_inactive_fg;
 
     inline static const juce::Colour transport_play = mx::MxTheme::meter_green;
     inline static const juce::Colour transport_record = mx::MxTheme::meter_red;
@@ -62,60 +60,9 @@ struct ThemeColors final
         juce::Colour (0xff9e9e9e)
     }};
 
-    static int variantIndex (Variant variant)
+    static const Palette& activePalette() noexcept
     {
-        return std::clamp (static_cast<int> (variant), 0,
-                           static_cast<int> (palettes.size()) - 1);
-    }
-
-    static Variant variantFromIndex (int index)
-    {
-        switch (index)
-        {
-            case 1: return Variant::darkTitaniumWarmAsh;
-            default: return Variant::neutralStudioGraphite;
-        }
-    }
-
-    static const char* variantName (Variant variant)
-    {
-        switch (variant)
-        {
-            case Variant::darkTitaniumWarmAsh: return "Dark Titanium & Warm Ash";
-            default: return "Neutral Studio Graphite";
-        }
-    }
-
-    static const Palette& paletteFor (Variant variant)
-    {
-        return palettes[static_cast<std::size_t> (variantIndex (variant))];
-    }
-
-    static const Palette& activePalette()
-    {
-        return paletteFor (activeVariant);
-    }
-
-    static void setVariant (Variant variant)
-    {
-        activeVariant = variantFromIndex (variantIndex (variant));
-        const auto& palette = activePalette();
-        bg_canvas = palette.bg_canvas;
-        bg_panel = palette.bg_panel;
-        pill_inactive_bg = palette.pill_inactive_bg;
-        bg_surface_hover = palette.bg_surface_hover;
-        pill_inactive_border = palette.pill_inactive_border;
-        pill_inactive_fg = palette.pill_inactive_fg;
-        pill_active_bg = palette.pill_active_bg;
-        pill_active_border = palette.pill_active_border;
-        pill_active_fg = palette.pill_active_fg;
-        accent_neutral = palette.accent_neutral;
-        text_secondary = palette.text_secondary;
-        bg_surface = pill_inactive_bg;
-        bg_surface_active = pill_active_bg;
-        border_subtle = pill_inactive_border;
-        border_active = pill_active_border;
-        text_primary = pill_inactive_fg;
+        return mx::MxTheme::palette();
     }
 
     static juce::Colour buttonBackground (bool active)
@@ -154,7 +101,7 @@ struct ThemeColors final
     static juce::Colour taskActive()    { return text_secondary; }
     static juce::Colour soloActive()    { return solo; }
     static juce::Colour recording()     { return transport_record; }
-    static juce::Colour warning()       { return text_secondary; }
+    static juce::Colour warning()       { return mx::MxTheme::state_warning; }
     static juce::Colour cyan()          { return accent_neutral; }
     static juce::Colour violet()        { return accent_neutral; }
     static juce::Colour magenta()       { return accent_neutral; }
@@ -176,9 +123,6 @@ struct ThemeColors final
             meter_yellow, juce::jlimit (0.0f, 1.0f, amount));
     }
 };
-
-void refreshComponentColors (juce::Component&, const ThemeColors::Palette& previous,
-                            const ThemeColors::Palette& current);
 
 inline juce::Colour background()    { return ThemeColors::background(); }
 inline juce::Colour panel()         { return ThemeColors::panel(); }
