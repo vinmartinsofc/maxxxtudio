@@ -60,7 +60,15 @@ public:
     void paintItem (juce::Graphics& g, int width, int height) override
     {
         if (isSelected())
-            g.fillAll (theme::accent().withAlpha (0.20f));
+        {
+            const auto pill = juce::Rectangle<float> (
+                1.0f, 1.0f, static_cast<float> (std::max (0, width - 2)),
+                static_cast<float> (std::max (0, height - 2)));
+            g.setColour (theme::accent().withAlpha (0.16f));
+            g.fillRoundedRectangle (pill, 4.0f);
+            g.setColour (theme::accent().withAlpha (0.34f));
+            g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
+        }
 
         g.setColour (theme::text());
         g.setFont (theme::fontOptions (isFolder && getParentItem() == nullptr ? 13.0f : 12.0f,
@@ -629,6 +637,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
 
     tree->setColour (juce::TreeView::backgroundColourId, theme::panel());
     tree->setRootItemVisible (true);
+    tree->setIndentSize (16);
     tree->addKeyListener (this);
     addAndMakeVisible (*tree);
 

@@ -129,7 +129,8 @@ void MxToggle::paint (juce::Graphics& g)
     }
     else
     {
-        const bool isPowerSwitch = label.equalsIgnoreCase ("IN")
+        const bool isPowerSwitch = label.isEmpty()
+                                || label.equalsIgnoreCase ("IN")
                                 || label.equalsIgnoreCase ("Enable")
                                 || label.equalsIgnoreCase ("Power")
                                 || label.equalsIgnoreCase ("Bypass");
@@ -187,11 +188,13 @@ void MxToggle::resized()
 
 juce::Rectangle<float> MxToggle::getTrackBounds() const
 {
-    const auto textWidth = juce::GlyphArrangement::getStringWidthInt (
-        Fonts::label (MxLayoutTokens::labelFontSize), label);
+    const auto textWidth = label.isEmpty()
+        ? 0
+        : juce::GlyphArrangement::getStringWidthInt (
+              Fonts::label (MxLayoutTokens::labelFontSize), label);
     const auto switchWidth = skin.isLava ? 38 : 30;
     constexpr int labelGap = 8;
-    const auto pairWidth = switchWidth + labelGap + textWidth;
+    const auto pairWidth = switchWidth + (label.isEmpty() ? 0 : labelGap + textWidth);
     constexpr int pairLeftInset = 3;
     const auto pairX = pairLeftAligned ? pairLeftInset
                                        : juce::jmax (0, (getWidth() - pairWidth) / 2);

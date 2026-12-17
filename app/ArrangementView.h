@@ -139,7 +139,7 @@ public:
     void resized() override;
 
     static constexpr int headerWidth = 264, collapsedHeaderWidth = 32, overviewHeight = 20,
-                         rulerHeight = 36, timeRulerHeight = 24, trackHeight = 104,
+                         rulerHeight = 36, timeRulerHeight = 24, trackHeight = 108,
                          masterArrangementHeight = trackHeight,
                          collapsedTrackHeight = 24;
 

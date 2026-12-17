@@ -9,6 +9,7 @@
 #include "MxLayoutTokens.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxABStateHelper.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
@@ -896,12 +897,12 @@ public:
           processor (effect),
           state (effect.getParameters()),
           uiSkin (mx::MxSkin::current()),
-          shell (juce::String(), juce::String(), mx::MxSizeClass::L),
+          shell ("Delay Master", "TIME / STEREO & ANALOG", mx::MxSizeClass::L),
           display (state),
           controls (state, effect),
           tapButton ("TAP")
     {
-        uiSkin.textureOpacity = 0.12f;
+        uiSkin.textureOpacity = 0.04f;
         tapButton.setActionStyle (true);
         tapButton.setPluginStandardStyle (true);
         tapButton.setIndicatorVisible (true);
@@ -921,6 +922,14 @@ public:
         tapButton.setSkin (uiSkin);
         shell.setSkin (uiSkin);
         shell.setPresetControlsVisible (true);
+        shell.setABControlVisible (true);
+        abState.initialise (processor);
+        shell.onABToggled = [this] (bool toB)
+        {
+            abState.swapTo (processor, toB);
+            controls.update();
+            display.update();
+        };
         shell.setDisplay (&display);
         shell.setBody (controls);
         shell.setFooter (nullptr);
@@ -982,6 +991,7 @@ public:
                 state.state.setProperty ("presetName", name, nullptr);
             });
         presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
+        shell.setResetControlVisible (true);
         shell.onResetRequested = [this]
         {
             juce::String error;
@@ -1170,6 +1180,7 @@ private:
     juce::AudioProcessorValueTreeState& state;
     mx::MxSkin uiSkin;
     mx::MxPluginShell shell;
+    MxAudioProcessorABState abState;
     DelayDisplayRow display;
     DelayControlsBody controls;
     std::unique_ptr<mx::MxPresetManager> presetManager;

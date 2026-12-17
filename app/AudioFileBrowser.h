@@ -12,7 +12,7 @@
 #include <set>
 #include <vector>
 
-class AudioFileBrowser : public PanelCard, private juce::Timer
+class AudioFileBrowser : public PanelCard, private juce::MultiTimer
 {
 public:
     explicit AudioFileBrowser (const juce::AudioFormatManager&);
@@ -83,12 +83,14 @@ private:
     void restoreExpandedChildren (juce::TreeViewItem&);
     void treeItemOpennessChanged (const juce::String&, bool);
     bool isAudioFile (const juce::File&) const;
-    void timerCallback() override;
+    void timerCallback (int timerID) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void seekPreviewAt (float x);
 
+    void setTreeIndent();
+    bool expandedItemsDirty = false;
     juce::Label title { {}, "Audio Files" };
     juce::Label status { {}, "Select an audio file to preview" };
     IconActionButton backButton { icons::IconId::ChevronLeft, "Back" },
@@ -119,4 +121,7 @@ private:
     bool restoringTreeExpansion = false;
     bool showingFavorites = false;
     juce::ThreadPool searchPool { 1 };
+    static constexpr int searchTimerId = 1;
+    static constexpr int expandedSaveTimerId = 2;
+    void saveExpandedItemsIfNeeded();
 };

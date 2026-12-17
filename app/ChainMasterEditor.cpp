@@ -7,6 +7,8 @@
 #include "MxLavaKnobControl.h"
 #include "MxLayoutTokens.h"
 #include "MxPluginShell.h"
+#include "MxABStateHelper.h"
+#include "MxSkinManager.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
@@ -575,7 +577,8 @@ int displayHeightForSizeClass (mx::MxSizeClass sizeClass)
 }
 
 class ChainMasterEditor final : public juce::AudioProcessorEditor,
-                                private juce::Timer
+                                private juce::Timer,
+                                private juce::ChangeListener
 {
 public:
     explicit ChainMasterEditor (ChainMasterProcessor& processor)
@@ -587,6 +590,14 @@ public:
         shell.setBody (controls);
         shell.setSkin (mx::MxSkin::current());
         shell.setPresetControlsVisible (true);
+        shell.setABControlVisible (true);
+        abState.initialise (chainProcessor);
+        shell.onABToggled = [this] (bool toB)
+        {
+            abState.swapTo (chainProcessor, toB);
+            controls.shapeDisplay().repaint();
+        };
+        mx::MxSkinManager::getInstance().addChangeListener (this);
         shell.setDisplayHeightOverride (
             displayHeightForSizeClass (mx::MxSizeClass::M));
         shapePreset.setSkin (mx::MxSkin::current());
@@ -658,7 +669,20 @@ public:
         startTimerHz (30);
     }
 
-    ~ChainMasterEditor() override { stopTimer(); }
+    ~ChainMasterEditor() override
+    {
+        stopTimer();
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        const auto skin = mx::MxSkin::current();
+        shell.setSkin (skin);
+        shapePreset.setSkin (skin);
+        controls.shapeDisplay().repaint();
+        repaint();
+    }
 
     void resized() override
     {
@@ -685,7 +709,9 @@ private:
     ChainMasterProcessor& chainProcessor;
     ChainControlPanel controls;
     mx::MxComboBox shapePreset;
-    mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
+    mx::MxPluginShell shell { "Chain Master", "ENVELOPE / SIDECHAIN",
+                              mx::MxSizeClass::M };
+    MxAudioProcessorABState abState;
     std::unique_ptr<mx::MxPresetManager> presetManager;
     std::unique_ptr<mx::MxPresetController> presetController;
 };

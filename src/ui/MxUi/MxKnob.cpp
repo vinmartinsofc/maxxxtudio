@@ -3,6 +3,7 @@
 #include "Fonts.h"
 #include "MxTheme.h"
 #include "MxSkinManager.h"
+#include "MxTactileKnobPainter.h"
 #include <cmath>
 
 namespace
@@ -132,36 +133,9 @@ void drawKnobValueArc (juce::Graphics& graphics, juce::Point<float> centre,
     }
     else
     {
-        const auto accent = accentOverride.value_or (skin.accent);
-        const auto litDotColour = accent.interpolatedWith (juce::Colours::white, 0.35f);
-        const auto activeMin = std::min (startValue, endValue);
-        const auto activeMax = std::max (startValue, endValue);
         const auto effectiveDiameter = knobDiameter > 0.0f ? knobDiameter : radius * 2.4f;
-        const auto dotScale = juce::jlimit (0.85f, 1.25f, effectiveDiameter / 48.0f);
-
-        // 11-dot perimeter tick ring matching InlineKnob & Matte Studio Graphite Precision
-        constexpr int dotCount = 11;
-        const auto dotRingRadius = radius * 1.18f;
-        for (int i = 0; i < dotCount; ++i)
-        {
-            const auto t = static_cast<float> (i) / static_cast<float> (dotCount - 1);
-            const auto lit = t >= activeMin - 0.025f && t <= activeMax + 0.025f;
-            const auto pt = knobIndicatorPoint (centre, dotRingRadius, t);
-            const auto dotSize = ((i == 0 || i == 5 || i == 10) ? 2.4f : 1.85f) * dotScale;
-            graphics.setColour (lit ? litDotColour.withAlpha (0.95f)
-                                    : skin.metalKnobTickColour.withAlpha (0.55f));
-            graphics.fillEllipse (pt.x - dotSize * 0.5f, pt.y - dotSize * 0.5f, dotSize, dotSize);
-        }
-
-        if (std::abs (endValue - startValue) >= 0.005f)
-        {
-            graphics.setColour (accent.withAlpha (0.18f));
-            graphics.strokePath (value, juce::PathStrokeType (
-                2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            graphics.setColour (accent.withAlpha (0.88f));
-            graphics.strokePath (value, juce::PathStrokeType (
-                1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
+        drawTactileKnobArc (graphics, centre, radius, effectiveDiameter,
+                            endValue, startValue, true, false, accentOverride);
     }
 }
 
@@ -484,7 +458,7 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
     const auto arcStart = bipolarValueArcVisible ? 0.5f : 0.0f;
     const auto arcRadius = skin.isLava
         ? lavaKnobArcRadius (static_cast<float> (diameter))
-        : radius * 0.82f;
+        : radius * 0.90f;
     detail::drawKnobValueArc (
         g, centre, arcRadius,
         proportion, skin, static_cast<float> (diameter), arcStart,
@@ -519,21 +493,24 @@ void MxKnob::drawKnob (juce::Graphics& g, juce::Point<float> centre, float radiu
         g.drawEllipse (focusBounds, 1.0f);
     }
     const auto capRadius = skin.isLava
-        ? lavaKnobCapRadius (static_cast<float> (diameter)) : radius * 0.70f;
+        ? lavaKnobCapRadius (static_cast<float> (diameter)) : radius * 0.68f;
+    if (! skin.isLava)
+    {
+        drawTactileKnobPointer (g, centre, capRadius, static_cast<float> (diameter),
+                                proportion, isEnabled(), valueAccentColour);
+        return;
+    }
     const auto indicatorStart = detail::knobIndicatorPoint (
-        centre, skin.isLava ? capRadius * 0.62f : capRadius * 0.24f, proportion);
+        centre, capRadius * 0.62f, proportion);
     const auto indicatorEnd = detail::knobIndicatorPoint (
-        centre, skin.isLava ? capRadius * 0.96f : capRadius - 2.2f, proportion);
+        centre, capRadius * 0.96f, proportion);
     juce::Path indicator;
     indicator.startNewSubPath (indicatorStart);
     indicator.lineTo (indicatorEnd);
-    if (skin.isLava)
-    {
-        g.setColour (MxSkin::lavaAmber.withAlpha (0.6f));
-        auto indicatorHighlight = indicator;
-        indicatorHighlight.applyTransform (juce::AffineTransform::translation (0.7f, 0.7f));
-        g.strokePath (indicatorHighlight, juce::PathStrokeType (2.1f));
-    }
+    g.setColour (MxSkin::lavaAmber.withAlpha (0.6f));
+    auto indicatorHighlight = indicator;
+    indicatorHighlight.applyTransform (juce::AffineTransform::translation (0.7f, 0.7f));
+    g.strokePath (indicatorHighlight, juce::PathStrokeType (2.1f));
     g.setColour (valueAccentColour.value_or (skin.metalKnobIndicatorColour));
     g.strokePath (indicator, juce::PathStrokeType (
         1.75f, juce::PathStrokeType::curved,
@@ -650,7 +627,7 @@ void MxKnob::rebuildStaticCache()
 
     const auto capRadius = skin.isLava
         ? lavaKnobCapRadius (static_cast<float> (diameter))
-        : bodyRadius * 0.70f;
+        : bodyRadius * 0.68f;
     const juce::Rectangle<float> capBounds (
         centre.x - capRadius, centre.y - capRadius,
         capRadius * 2.0f, capRadius * 2.0f);
@@ -660,21 +637,8 @@ void MxKnob::rebuildStaticCache()
     }
     else if (! skin.isLava)
     {
-        const auto capTop = juce::Colour (0xff272b33).interpolatedWith (skin.capTint, 0.15f);
-        const auto capBottom = juce::Colour (0xff15171c).interpolatedWith (skin.capTint, 0.15f);
-        graphics.setGradientFill (juce::ColourGradient (
-            capTop, centre.x, capBounds.getY(),
-            capBottom, centre.x, capBounds.getBottom(), false));
-        graphics.fillEllipse (capBounds);
-        graphics.setColour (skin.panelBorder.brighter (0.45f));
-        graphics.drawEllipse (capBounds.reduced (0.5f), 1.0f);
-        juce::Path topHighlight;
-        topHighlight.addCentredArc (
-            centre.x, centre.y, capRadius - 1.5f, capRadius - 1.5f, 0.0f,
-            -juce::MathConstants<float>::pi * 0.42f,
-            juce::MathConstants<float>::pi * 0.42f, true);
-        graphics.setColour (juce::Colours::white.withAlpha (0.14f));
-        graphics.strokePath (topHighlight, juce::PathStrokeType (1.0f));
+        drawTactileKnobCap (graphics, centre, capRadius,
+                            static_cast<float> (diameter), false, skin.capTint);
         return;
     }
     else if (skin.capImage.isValid())
@@ -797,7 +761,7 @@ void MxKnob::resized()
 void MxKnob::rebuildShadowCache()
 {
     const auto radius = static_cast<float> (diameter) * 0.5f
-                      * (skin.isLava ? 1.0f : 0.70f);
+                      * (skin.isLava ? 1.0f : 0.68f);
     const auto blur = juce::jmax (1.0f, radius * 0.16f);
     const auto offset = radius * 0.04f;
     const auto padding = std::ceil (blur + offset + 2.0f);

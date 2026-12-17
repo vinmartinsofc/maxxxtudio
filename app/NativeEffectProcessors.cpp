@@ -21,6 +21,7 @@
 #include "MxMeterBar.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxABStateHelper.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkinManager.h"
@@ -656,6 +657,15 @@ public:
         shell.setFooter (&footer);
         shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
+        shell.setABControlVisible (true);
+        abState.initialise (utility);
+        shell.onABToggled = [this] (bool toB)
+        {
+            abState.swapTo (utility, toB);
+            controls.refreshParameters();
+            footer.syncFromParameters();
+            display.repaint();
+        };
         shell.setSkin (skin);
         std::vector<mx::MxFactoryPreset> presets;
         presets.push_back (mx::makeNativeFactoryPreset (utility, "Init"));
@@ -825,7 +835,9 @@ private:
     mx::MxGlassDisplay display;
     UtilityControlPanel controls;
     UtilityFooterControls footer;
-    mx::MxPluginShell shell { {}, {}, mx::MxSizeClass::M };
+    mx::MxPluginShell shell { "Volume Master", "GAIN / STEREO & AUTO PAN",
+                              mx::MxSizeClass::M };
+    MxAudioProcessorABState abState;
     std::unique_ptr<mx::MxPresetManager> presetManager;
     std::unique_ptr<mx::MxPresetController> presetController;
 };
@@ -1860,14 +1872,16 @@ private:
     mx::MxGrRing grRing;
 };
 
-class CompMasterEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class CompMasterEditor final : public juce::AudioProcessorEditor,
+                               private juce::Timer,
+                               private juce::ChangeListener
 {
 public:
     explicit CompMasterEditor (CompMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor),
           compressor (processor),
           controls (processor),
-          shell ({}, {}, mx::MxSizeClass::M)
+          shell ("Comp Master", "DYNAMICS / VCA & GR", mx::MxSizeClass::M)
 #if MAXXXTUDIO_COMP_STAGE2A_UI
           , display (processor)
 #else
@@ -1875,11 +1889,38 @@ public:
 #endif
     {
         const auto skin = mx::MxSkin::current();
+        effectIn.setSkin (skin);
+        effectIn.setTooltip ("Active / Bypass Comp Master");
+        effectIn.onStateChange = [this] (bool enabled)
+        {
+            if (auto* param = bypassParameter())
+            {
+                param->beginChangeGesture();
+                param->setValueNotifyingHost (enabled ? 0.0f : 1.0f);
+                param->endChangeGesture();
+            }
+        };
+        syncEffectIn();
+
         controls.setSkin (skin);
         display.setSkin (skin);
         shell.setSkin (skin);
+        shell.setHeaderLeftControl (&effectIn, 34);
         shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
+        shell.setABControlVisible (true);
+        shell.setABState (compressor.activeABSlot() == 1, juce::dontSendNotification);
+        shell.onABToggled = [this] (bool toB)
+        {
+            compressor.selectABState (toB ? 1 : 0);
+            controls.refresh();
+            syncEffectIn();
+#if MAXXXTUDIO_COMP_STAGE2A_UI
+            display.refresh();
+#else
+            display.repaint();
+#endif
+        };
 #if MAXXXTUDIO_COMP_STAGE2A_UI
         shell.setDisplayHeightOverride (130);
         shell.setDisplay (&display);
@@ -1888,6 +1929,7 @@ public:
 #endif
         shell.setBody (controls);
         addAndMakeVisible (shell);
+        mx::MxSkinManager::getInstance().addChangeListener (this);
 
         auto makePreset = [&processor] (
             const juce::String& name,
@@ -1938,7 +1980,11 @@ public:
             processor.getPresetName().isEmpty() ? "Init" : processor.getPresetName(),
             [&processor] (const juce::String& name) { processor.setPresetName (name); });
         presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
-        presetController->onPresetLoaded = [this] { controls.refresh(); };
+        presetController->onPresetLoaded = [this]
+        {
+            controls.refresh();
+            syncEffectIn();
+        };
 
         setResizable (false, false);
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
@@ -1947,7 +1993,11 @@ public:
         startTimerHz (30);
     }
 
-    ~CompMasterEditor() override { stopTimer(); }
+    ~CompMasterEditor() override
+    {
+        stopTimer();
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
 
     void resized() override
     {
@@ -1971,15 +2021,44 @@ public:
 #endif
 
 private:
+    juce::AudioProcessorParameter* bypassParameter() const
+    {
+        for (auto* parameter : compressor.getParameters())
+            if (auto* identified =
+                    dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+                identified != nullptr && identified->paramID == "bypass")
+                return parameter;
+        return nullptr;
+    }
+
+    void syncEffectIn()
+    {
+        if (auto* param = bypassParameter())
+            effectIn.setToggleState (param->getValue() < 0.5f, juce::dontSendNotification);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        const auto skin = mx::MxSkin::current();
+        effectIn.setSkin (skin);
+        controls.setSkin (skin);
+        display.setSkin (skin);
+        shell.setSkin (skin);
+        repaint();
+    }
+
     void timerCallback() override
     {
         controls.refresh();
+        syncEffectIn();
+        shell.setABState (compressor.activeABSlot() == 1, juce::dontSendNotification);
 #if MAXXXTUDIO_COMP_STAGE2A_UI
         display.refresh();
 #endif
     }
 
     CompMasterProcessor& compressor;
+    mx::MxToggle effectIn { juce::String() };
     CompMasterControlRow controls;
     mx::MxPluginShell shell;
 #if MAXXXTUDIO_COMP_STAGE2A_UI
@@ -2700,13 +2779,14 @@ private:
 
 class EqMasterEditor final : public juce::AudioProcessorEditor,
                              private juce::Timer,
+                             private juce::ChangeListener,
                              private juce::AudioProcessorParameter::Listener
 {
 public:
     explicit EqMasterEditor (EqMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor), equalizer (processor),
           analyzerWorker (processor),
-          shell ({}, {}, mx::MxSizeClass::M)
+          shell ("EQ Master", "8-BAND PARAMETRIC", mx::MxSizeClass::M)
     {
         setResizable (false, false);
         const auto size = mx::MxPluginShell::sizeForClass (mx::MxSizeClass::M);
@@ -2724,21 +2804,55 @@ public:
         outputGainParameter = parameterWithId (processor, "output_gain");
         modeParameter = parameterWithId (processor, "mode");
         analyzerModeParameter = parameterWithId (processor, "analyzer_mode");
+        bypassParameter = parameterWithId (processor, "bypass");
         for (auto& band : bandParameters)
             for (auto* parameter : band)
                 if (parameter != nullptr)
                     parameter->addListener (this);
-        for (auto* parameter : { outputGainParameter, modeParameter, analyzerModeParameter })
+        for (auto* parameter : { outputGainParameter, modeParameter,
+                                 analyzerModeParameter, bypassParameter })
             if (parameter != nullptr)
                 parameter->addListener (this);
 
+        effectIn.setSkin (mx::MxSkin::current());
+        effectIn.setTooltip ("Active / Bypass EQ Master");
+        effectIn.onStateChange = [this] (bool enabled)
+        {
+            if (bypassParameter != nullptr)
+            {
+                bypassParameter->beginChangeGesture();
+                bypassParameter->setValue (enabled ? 0.0f : 1.0f);
+                bypassParameter->endChangeGesture();
+                parameterStateDirty.store (true, std::memory_order_release);
+                display.repaint();
+            }
+        };
+        syncEffectIn();
+
+        shell.setHeaderLeftControl (&effectIn, 34);
         shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
+        shell.setABControlVisible (true);
+        shell.setABState (equalizer.activeABSlot() == 1, juce::dontSendNotification);
+        shell.onABToggled = [this] (bool toB)
+        {
+            equalizer.selectABState (toB ? 1 : 0);
+            parameterStateDirty.store (true, std::memory_order_release);
+            selectedBand = 0;
+            refreshSelectedBand();
+            refreshBandPads();
+            refreshOutputGain();
+            syncEffectIn();
+            responseGraphCacheValid = false;
+            refreshResponseGraphCache (display.getContentBounds());
+            display.repaint();
+        };
         shell.setDisplayHeightOverride (160);
         shell.setDisplay (&display);
         shell.setBody (body);
         addAndMakeVisible (shell);
         shell.addExtraAction (category, 118);
+        mx::MxSkinManager::getInstance().addChangeListener (this);
         display.setContentPainter ([this] (juce::Graphics& graphics,
                                             juce::Rectangle<float> bounds)
         {
@@ -2908,6 +3022,8 @@ public:
             refreshSelectedBand();
             refreshBandPads();
             refreshOutputGain();
+            syncEffectIn();
+            shell.setABState (equalizer.activeABSlot() == 1, juce::dontSendNotification);
             selectCategoryForCurrentPreset();
             display.repaint();
         };
@@ -3065,14 +3181,33 @@ public:
     ~EqMasterEditor() override
     {
         stopTimer();
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
         analyzerWorker.stopWorker();
         for (auto& band : bandParameters)
             for (auto* parameter : band)
                 if (parameter != nullptr)
                     parameter->removeListener (this);
-        for (auto* parameter : { outputGainParameter, modeParameter, analyzerModeParameter })
+        for (auto* parameter : { outputGainParameter, modeParameter,
+                                 analyzerModeParameter, bypassParameter })
             if (parameter != nullptr)
                 parameter->removeListener (this);
+    }
+
+    void syncEffectIn()
+    {
+        if (bypassParameter != nullptr)
+            effectIn.setToggleState (bypassParameter->getValue() < 0.5f,
+                                     juce::dontSendNotification);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        const auto skin = mx::MxSkin::current();
+        shell.setSkin (skin);
+        display.setSkin (skin);
+        effectIn.setSkin (skin);
+        configureAnalyzerWorker();
+        repaint();
     }
 
     void parameterValueChanged (int, float) override
@@ -4244,6 +4379,8 @@ private:
             refreshSelectedBand();
             refreshBandPads();
             refreshOutputGain();
+            syncEffectIn();
+            shell.setABState (equalizer.activeABSlot() == 1, juce::dontSendNotification);
             if (modeParameter != nullptr)
             {
                 const int selectedId = static_cast<int> (
@@ -4285,6 +4422,7 @@ private:
 
     EqMasterProcessor& equalizer;
     EqAnalyzerWorker analyzerWorker;
+    mx::MxToggle effectIn { juce::String() };
     mx::MxGlassDisplay display;
     mx::MxEqSpectrum spectrum;
     EqMasterControlsBody body;
@@ -4301,6 +4439,7 @@ private:
     juce::AudioProcessorParameter* outputGainParameter = nullptr;
     juce::AudioProcessorParameter* modeParameter = nullptr;
     juce::AudioProcessorParameter* analyzerModeParameter = nullptr;
+    juce::AudioProcessorParameter* bypassParameter = nullptr;
     std::vector<std::unique_ptr<mx::MxKnob>> controls;
     std::unique_ptr<mx::MxKnob> outputGainControl;
     juce::StringArray factoryCategories, presetCategoryNames;

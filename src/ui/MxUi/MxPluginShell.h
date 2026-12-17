@@ -34,6 +34,17 @@ public:
     void setPresetMenuActionEnabled (MxPresetMenuAction, bool);
     void setResetControlVisible (bool);
     bool isResetControlVisible() const noexcept;
+    void setABControlVisible (bool);
+    bool isABControlVisible() const noexcept;
+    void setABState (bool isStateB,
+                     juce::NotificationType = juce::sendNotificationSync);
+    bool isABStateB() const noexcept;
+    void setHeaderLeftControl (juce::Component*, int width = 44);
+    void setRightSidebar (juce::Component*, int width = 76);
+    bool isRightSidebarVisible() const noexcept
+    {
+        return rightSidebar.getComponent() != nullptr && rightSidebarWidth > 0;
+    }
     static juce::Point<int> sizeForClass (MxSizeClass) noexcept;
 
     void setDisplay (juce::Component*);
@@ -59,12 +70,14 @@ public:
     void setSkin (MxSkin);
     juce::Rectangle<int> getBodyBounds() const noexcept;
     juce::Rectangle<int> getDisplayBounds() const noexcept;
+    juce::Rectangle<int> getRightSidebarBounds() const noexcept;
 
     std::function<void (int)> onPresetChanged;
     std::function<void()> onPreviousPresetRequested;
     std::function<void()> onNextPresetRequested;
     std::function<void (MxPresetMenuAction)> onPresetMenuAction;
     std::function<void()> onResetRequested;
+    std::function<void (bool)> onABToggled;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -81,16 +94,19 @@ private:
     juce::Component::SafePointer<juce::Component> body;
     juce::Component::SafePointer<juce::Component> secondaryPanel;
     juce::Component::SafePointer<juce::Component> footer;
+    juce::Component::SafePointer<juce::Component> rightSidebar;
     MxSkin skin;
     juce::Image backgroundCache;
     MxSizeClass sizeClass;
     int displayHeightOverride = -1;
     int secondaryPanelHeightOverride = -1;
+    int rightSidebarWidth = 0;
     juce::Image sideFrameTexture;
     int sideFrameWidth = 0;
     bool secondaryPanelVisible = true;
     bool footerVisible = true;
     juce::Rectangle<int> bodyBounds;
     juce::Rectangle<int> displayBounds;
+    juce::Rectangle<int> rightSidebarBounds;
 };
 }

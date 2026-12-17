@@ -9,6 +9,7 @@
 #include "MxLavaKnobControl.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxABStateHelper.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
@@ -1260,8 +1261,9 @@ class FilterMasterEditor final : public juce::AudioProcessorEditor,
 public:
     explicit FilterMasterEditor (FilterMasterProcessor& effect)
         : juce::AudioProcessorEditor (effect),
+          processor (effect),
           skin (mx::MxSkin::current()),
-          shell (juce::String(), juce::String()),
+          shell ("Filter Master", "MULTI-FILTER / MODULATION"),
           display (effect),
           body (effect)
     {
@@ -1269,6 +1271,14 @@ public:
         shell.setDisplay (&display);
         shell.setBody (body);
         shell.setPresetControlsVisible (true);
+        shell.setABControlVisible (true);
+        abState.initialise (processor);
+        shell.onABToggled = [this] (bool toB)
+        {
+            abState.swapTo (processor, toB);
+            display.updateSpectrum();
+            body.updateControls();
+        };
         shell.setDisplayHeightOverride (
             displayHeightFor (mx::MxSizeClass::M, mx::MxLayoutTokens::filterSizeMHeight));
         shell.onResetRequested = [this] { body.resetParameters(); };
@@ -1318,6 +1328,7 @@ public:
             display.updateSpectrum();
             body.updateControls();
         };
+        shell.setResetControlVisible (true);
         shell.onResetRequested = [this]
         {
             juce::String error;
@@ -1388,8 +1399,10 @@ private:
         body.updateControls();
     }
 
+    FilterMasterProcessor& processor;
     mx::MxSkin skin;
     mx::MxPluginShell shell;
+    MxAudioProcessorABState abState;
     FilterResponseView display;
     FilterMasterBody body;
     std::unique_ptr<mx::MxPresetManager> presetManager;

@@ -1,6 +1,9 @@
 #include "DeviceView.h"
 #include "IconActionButton.h"
 #include "Icons.h"
+#include "MxTactileKnobPainter.h"
+#include "PeakReadoutPill.h"
+#include "ScopeWaveformPainter.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -172,78 +175,9 @@ public:
             return;
 
         const auto knobBounds = area.withSizeKeepingCentre (maxKnob, maxKnob);
-        const auto centre = knobBounds.getCentre();
-        const float radius = maxKnob * 0.5f;
-        const float tickRadius = radius * 0.94f;
-        const float arcRadius = radius * 0.78f;
-        const float capRadius = std::max (5.0f, radius * 0.65f);
-
-        constexpr float startAngle = -juce::MathConstants<float>::pi * 0.75f;
-        constexpr float endAngle = juce::MathConstants<float>::pi * 0.75f;
         const float value = std::clamp (readParamNormalized (bridge, parameterId, 0.5f), 0.0f, 1.0f);
-        const float angle = startAngle + value * (endAngle - startAngle);
-
-        // Thin recessed groove + active precision arc
-        juce::Path trackArc;
-        trackArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, startAngle, endAngle, true);
-        g.setColour (juce::Colour (0xff121418));
-        g.strokePath (trackArc, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-        const auto litColour = precisionCurveAccent();
-        const float activeMin = bipolar ? std::min (0.0f, angle) : startAngle;
-        const float activeMax = bipolar ? std::max (0.0f, angle) : angle;
-        if (std::abs (activeMax - activeMin) >= 0.02f)
-        {
-            juce::Path valueArc;
-            valueArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, activeMin, activeMax, true);
-            g.setColour (litColour.withAlpha (hovered || dragging ? 0.95f : 0.82f));
-            g.strokePath (valueArc, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-        // 11-dot perimeter tick ring matching MxKnob
-        constexpr int tickCount = 11;
-        const auto litDotColour = litColour.interpolatedWith (juce::Colours::white, 0.35f);
-        for (int i = 0; i < tickCount; ++i)
-        {
-            const float t = static_cast<float> (i) / static_cast<float> (tickCount - 1);
-            const float tickAngle = startAngle + t * (endAngle - startAngle);
-            const bool lit = tickAngle >= activeMin - 0.06f && tickAngle <= activeMax + 0.06f;
-            const float tx = centre.x + std::sin (tickAngle) * tickRadius;
-            const float ty = centre.y - std::cos (tickAngle) * tickRadius;
-            const float dotSize = (i == 0 || i == 5 || i == 10) ? 2.2f : 1.75f;
-            g.setColour (lit ? litDotColour.withAlpha (hovered || dragging ? 1.0f : 0.95f)
-                             : theme::textDim().withAlpha (0.55f));
-            g.fillEllipse (tx - dotSize * 0.5f, ty - dotSize * 0.5f, dotSize, dotSize);
-        }
-
-        // Satin dark graphite knob cap matching MxKnob
-        const auto capRect = juce::Rectangle<float> (
-            centre.x - capRadius, centre.y - capRadius, capRadius * 2.0f, capRadius * 2.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.fillEllipse (capRect.translated (0.0f, 1.0f));
-        juce::ColourGradient capGrad (juce::Colour (hovered ? 0xff2d323b : 0xff272b33),
-                                      capRect.getX(), capRect.getY(),
-                                      juce::Colour (0xff15171c),
-                                      capRect.getX(), capRect.getBottom(), false);
-        g.setGradientFill (capGrad);
-        g.fillEllipse (capRect);
-        g.setColour (hovered || dragging ? litColour.withAlpha (0.85f)
-                                         : theme::ThemeColors::border_subtle.brighter (0.40f));
-        g.drawEllipse (capRect, 1.0f);
-        juce::Path topHighlight;
-        topHighlight.addCentredArc (centre.x, centre.y, capRadius - 1.2f, capRadius - 1.2f, 0.0f,
-                                    -juce::MathConstants<float>::pi * 0.42f,
-                                    juce::MathConstants<float>::pi * 0.42f, true);
-        g.setColour (juce::Colours::white.withAlpha (0.14f));
-        g.strokePath (topHighlight, juce::PathStrokeType (0.9f));
-
-        // Crisp white pointer notch
-        const float px = centre.x + std::sin (angle) * (capRadius - 2.0f);
-        const float py = centre.y - std::cos (angle) * (capRadius - 2.0f);
-        const float ix = centre.x + std::sin (angle) * (capRadius * 0.24f);
-        const float iy = centre.y - std::cos (angle) * (capRadius * 0.24f);
-        g.setColour (juce::Colour (0xfff1f5f9));
-        g.drawLine (ix, iy, px, py, 1.6f);
+        mx::drawTactileAnodizedKnob (g, knobBounds, value, bipolar ? 0.5f : 0.0f,
+                                     true, hovered || dragging);
 
         g.setColour (hovered || dragging ? theme::text() : theme::textDim());
         g.setFont (theme::fontOptions (10.5f));
@@ -1571,9 +1505,10 @@ public:
         const auto& id = info.pluginIdentifier;
         if (id == AudioEngine::meterMasterPluginIdentifier)
             return 236;
-        if (id == AudioEngine::harmonicMasterPluginIdentifier
-            || id == AudioEngine::compMasterPluginIdentifier)
+        if (id == AudioEngine::harmonicMasterPluginIdentifier)
             return 292;
+        if (id == AudioEngine::compMasterPluginIdentifier)
+            return 316;
         if (id == AudioEngine::drumRackPluginIdentifier)
             return 328;
         if (id == AudioEngine::eqMasterPluginIdentifier)
@@ -1597,6 +1532,13 @@ public:
             smoothedOutLeft = std::max (telemetry.outputLeft, smoothedOutLeft * 0.78f);
             smoothedOutRight = std::max (telemetry.outputRight, smoothedOutRight * 0.78f);
             smoothedGr = std::max (std::abs (telemetry.gainReductionDb), smoothedGr * 0.80f);
+        }
+        if (scopePeakReadout != nullptr)
+        {
+            if (info.isBypassed)
+                scopePeakReadout->reset();
+            else
+                scopePeakReadout->updatePeakLevel (std::max (telemetry.outputLeft, telemetry.outputRight));
         }
         if (inlineDrumGrid != nullptr)
             inlineDrumGrid->updateFromTelemetry (nextTelemetry);
@@ -1641,6 +1583,8 @@ public:
             knob->setVisible (! rackCollapsed);
         for (auto& toggle : inlineToggles)
             toggle->setVisible (! rackCollapsed);
+        if (scopePeakReadout != nullptr)
+            scopePeakReadout->setVisible (! rackCollapsed);
         if (eqDisplay != nullptr)
             eqDisplay->setVisible (! rackCollapsed);
         if (eqBar != nullptr)
@@ -1717,6 +1661,7 @@ private:
             addKnob ("ratio", "Ratio");
             addKnob ("attack", "Attack");
             addKnob ("release", "Release");
+            addKnob ("output_gain", "Out", true);
         }
         else if (id == AudioEngine::eqMasterPluginIdentifier)
         {
@@ -1799,6 +1744,12 @@ private:
             addKnob ("filter_1_q", "Res");
             addKnob ("mix", "Mix");
         }
+        else if (id == AudioEngine::scopeMasterPluginIdentifier)
+        {
+            scopePeakReadout = std::make_unique<PeakReadoutPill>();
+            scopePeakReadout->setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (*scopePeakReadout);
+        }
     }
 
     void layoutInlineControls (juce::Rectangle<int> cardBounds)
@@ -1872,6 +1823,18 @@ private:
 
         if (inlineKnobs.empty())
         {
+            if (id == AudioEngine::scopeMasterPluginIdentifier && scopePeakReadout != nullptr)
+            {
+                auto peakRow = body.removeFromTop (18);
+                body.removeFromTop (4);
+                const int pillW = std::min (62, peakRow.getWidth());
+                scopePeakLabelBounds = peakRow.withTrimmedRight (pillW + 4);
+                scopePeakReadout->setBounds (peakRow.removeFromRight (pillW).withHeight (17));
+            }
+            else
+            {
+                scopePeakLabelBounds = {};
+            }
             displayBounds = body.toFloat();
             return;
         }
@@ -1918,6 +1881,14 @@ private:
 
         if (! displayBounds.isEmpty() && displayBounds.getHeight() > 14.0f)
             paintDisplayArea (g, displayBounds);
+
+        if (id == AudioEngine::scopeMasterPluginIdentifier && ! scopePeakLabelBounds.isEmpty())
+        {
+            g.setColour (theme::textDim());
+            g.setFont (Fonts::label (9.0f));
+            g.drawText ("L / R  PEAK", scopePeakLabelBounds,
+                        juce::Justification::centredLeft, false);
+        }
 
         if (id == AudioEngine::compMasterPluginIdentifier)
         {
@@ -2158,23 +2129,30 @@ private:
         }
         else if (id == AudioEngine::scopeMasterPluginIdentifier)
         {
-            g.setColour (theme::ThemeColors::transport_play);
-            if (telemetry.traceCount > 1)
+            scopePlot::drawPlotGrid (g, box, nullptr, nullptr, scopePlot::ChannelView::Both, false);
+            if (telemetry.scopeEnvCount > 1)
             {
-                for (int i = 0; i < telemetry.traceCount; ++i)
-                {
-                    const float t = static_cast<float> (i) / static_cast<float> (telemetry.traceCount - 1);
-                    const float px = box.getX() + 3.0f + t * (box.getWidth() - 6.0f);
-                    const float py = box.getCentreY() - std::clamp (telemetry.trace[static_cast<std::size_t> (i)], -1.0f, 1.0f) * (box.getHeight() * 0.42f);
-                    if (i == 0) curve.startNewSubPath (px, py);
-                    else        curve.lineTo (px, py);
-                }
-                g.strokePath (curve, juce::PathStrokeType (1.6f));
+                const int points = telemetry.scopeEnvCount;
+                scopePlot::drawEnvelopeCurve (
+                    g, box, points,
+                    [this] (int i) -> scopePlot::EnvelopeSample
+                    {
+                        const float v = telemetry.scopeRightEnv[static_cast<std::size_t> (i)];
+                        return { v, -v };
+                    },
+                    juce::Colour (0xffa8b2c1).withAlpha (0.34f),
+                    juce::Colour (0xffe2e8f0).withAlpha (0.82f), 1.0f);
+                scopePlot::drawEnvelopeCurve (
+                    g, box, points,
+                    [this] (int i) -> scopePlot::EnvelopeSample
+                    {
+                        const float v = telemetry.scopeLeftEnv[static_cast<std::size_t> (i)];
+                        return { v, -v };
+                    },
+                    juce::Colour (0xff38bdf8).withAlpha (0.28f),
+                    juce::Colour (0xff7dd3fc).withAlpha (0.90f), 1.05f);
             }
-            else
-            {
-                g.drawHorizontalLine (juce::roundToInt (box.getCentreY()), box.getX() + 4.0f, box.getRight() - 4.0f);
-            }
+            scopePlot::drawChannelLegend (g, box, scopePlot::ChannelView::Both, false);
         }
         else
         {
@@ -2336,7 +2314,9 @@ private:
     std::unique_ptr<EqInlineDisplay> eqDisplay;
     std::unique_ptr<EqInlineBar> eqBar;
     std::unique_ptr<InlineDrumGrid> inlineDrumGrid;
+    std::unique_ptr<PeakReadoutPill> scopePeakReadout;
     int selectedEqBand = 0;
+    juce::Rectangle<int> scopePeakLabelBounds;
     juce::Rectangle<float> displayBounds, meterBounds;
     DeviceTelemetry telemetry {};
     float smoothedOutLeft = 0.0f, smoothedOutRight = 0.0f, smoothedGr = 0.0f;

@@ -9,6 +9,7 @@
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxReverbDecay.h"
+#include "MxSkinManager.h"
 #include "MxValueField.h"
 
 #include <algorithm>
@@ -149,7 +150,8 @@ private:
     mx::MxLevelMeters levelMeters;
 };
 
-class ReverbMasterEditor final : public juce::AudioProcessorEditor
+class ReverbMasterEditor final : public juce::AudioProcessorEditor,
+                                 private juce::ChangeListener
 #if MAXXXTUDIO_REVERB_STAGE3_UI
                                 , private juce::Timer
 #endif
@@ -157,7 +159,8 @@ class ReverbMasterEditor final : public juce::AudioProcessorEditor
 public:
     explicit ReverbMasterEditor (ReverbMasterProcessor& processor)
         : juce::AudioProcessorEditor (processor),
-          shell ({}, {}, mx::MxSizeClass::M),
+          state (processor.getParameters()),
+          shell ("Reverb Master", "SPACE / DECAY & DAMPING", mx::MxSizeClass::M),
 #if MAXXXTUDIO_REVERB_STAGE3_UI
           display (processor),
 #endif
@@ -166,6 +169,10 @@ public:
         auto skin = mx::MxSkin::current();
         shell.setPresetControlsVisible (true);
         shell.setResetControlVisible (false);
+        shell.setABControlVisible (true);
+        shell.onABToggled = [this] (bool toB) { swapABState (toB); };
+        captureSnapshot (snapshotA);
+        captureSnapshot (snapshotB);
         shell.setFooterVisible (false);
 #if MAXXXTUDIO_REVERB_STAGE3_UI
         shell.setDisplayHeightOverride (130);
@@ -179,6 +186,7 @@ public:
         startTimerHz (30);
 #endif
         addAndMakeVisible (shell);
+        mx::MxSkinManager::getInstance().addChangeListener (this);
 
         auto makePreset = [&processor] (
             const juce::String& name,
@@ -237,12 +245,66 @@ public:
         setResizable (false, false);
     }
 
+    ~ReverbMasterEditor() override
+    {
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        stopTimer();
+#endif
+        mx::MxSkinManager::getInstance().removeChangeListener (this);
+    }
+
     void resized() override
     {
-        shell.setBounds (getLocalBounds().reduced (4));
+        shell.setBounds (getLocalBounds());
     }
 
 private:
+    static constexpr std::array<const char*, 7> trackedParameterIds {
+        "mode", "predelay_ms", "decay_s", "size", "damping", "width", "mix"
+    };
+
+    void captureSnapshot (std::array<float, 7>& target) const
+    {
+        for (std::size_t i = 0; i < trackedParameterIds.size(); ++i)
+            if (auto* param = state.getParameter (trackedParameterIds[i]))
+                target[i] = param->getValue();
+    }
+
+    void applySnapshot (const std::array<float, 7>& source)
+    {
+        for (std::size_t i = 0; i < trackedParameterIds.size(); ++i)
+            if (auto* param = state.getParameter (trackedParameterIds[i]))
+            {
+                param->beginChangeGesture();
+                param->setValueNotifyingHost (source[i]);
+                param->endChangeGesture();
+            }
+        controls.repaint();
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        display.refresh();
+#endif
+    }
+
+    void swapABState (bool toB)
+    {
+        if (toB == activeStateB)
+            return;
+        captureSnapshot (activeStateB ? snapshotB : snapshotA);
+        activeStateB = toB;
+        applySnapshot (activeStateB ? snapshotB : snapshotA);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        const auto skin = mx::MxSkin::current();
+        shell.setSkin (skin);
+        controls.setSkin (skin);
+#if MAXXXTUDIO_REVERB_STAGE3_UI
+        display.setSkin (skin);
+#endif
+        repaint();
+    }
+
 #if MAXXXTUDIO_REVERB_STAGE3_UI
     void timerCallback() override
     {
@@ -250,6 +312,7 @@ private:
     }
 #endif
 
+    juce::AudioProcessorValueTreeState& state;
     mx::MxPluginShell shell;
 #if MAXXXTUDIO_REVERB_STAGE3_UI
     ReverbStage3Display display;
@@ -257,6 +320,8 @@ private:
     ReverbMasterControls controls;
     std::unique_ptr<mx::MxPresetManager> presetManager;
     std::unique_ptr<mx::MxPresetController> presetController;
+    std::array<float, 7> snapshotA {}, snapshotB {};
+    bool activeStateB = false;
 };
 }
 

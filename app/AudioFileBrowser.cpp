@@ -32,13 +32,18 @@ public:
         SearchResultsRoot, SearchFolderEntry, SearchResultEntry
     };
 
-    FileTreeItem (AudioFileBrowser& browser, juce::File path, Kind itemKind = Kind::FileSystem, int color = -1)
-        : owner (browser), file (std::move (path)), kind (itemKind), favoriteColor (color) {}
+    FileTreeItem (AudioFileBrowser& browser, juce::File path, Kind itemKind = Kind::FileSystem,
+                  int color = -1, int knownDirectory = -1)
+        : owner (browser), file (std::move (path)), kind (itemKind), favoriteColor (color),
+          cachedDirectory (knownDirectory >= 0
+              ? (knownDirectory != 0)
+              : ((itemKind == Kind::FileSystem || itemKind == Kind::FavoriteEntry
+                  || itemKind == Kind::SearchResultEntry) && this->file.isDirectory())) {}
 
     bool mightContainSubItems() override
     {
         if (kind == Kind::FileSystem || kind == Kind::FavoriteEntry || kind == Kind::SearchResultEntry)
-            return file.isDirectory();
+            return cachedDirectory;
         return kind != Kind::SearchResultEntry;
     }
 
@@ -54,7 +59,8 @@ public:
 
     const juce::File& getFile() const { return file; }
     Kind getKind() const { return kind; }
-    bool isFilesystemDirectory() const { return kind == Kind::FileSystem && file.isDirectory(); }
+    bool isFilesystemDirectory() const { return kind == Kind::FileSystem && cachedDirectory; }
+    bool isDirectoryEntry() const { return cachedDirectory; }
     bool isFileEntry() const
     {
         return kind == Kind::FileSystem || kind == Kind::FavoriteEntry
@@ -73,17 +79,18 @@ public:
         {
             const bool isPathEntry = kind == Kind::FileSystem || kind == Kind::FavoriteEntry
                 || kind == Kind::SearchFolderEntry || kind == Kind::SearchResultEntry;
-            const bool isDirectory = isPathEntry && file.isDirectory();
+            const bool isDirectory = isPathEntry && cachedDirectory;
             const bool shouldSearchAgain = kind == Kind::FileSystem && isDirectory && ! owner.showingFavorites
                 && owner.search.getText().trim().isNotEmpty();
             if (isDirectory)
                 owner.searchDirectory = file;
-            else if (isPathEntry && file.existsAsFile())
+            else if (isPathEntry)
                 owner.searchDirectory = file.getParentDirectory();
-            if (isPathEntry)
+            if (isDirectory || kind == Kind::SearchFolderEntry)
                 owner.recordNavigationState();
             owner.selectFile (kind == Kind::FileSystem || kind == Kind::FavoriteEntry || kind == Kind::SearchResultEntry
-                                  ? file : juce::File());
+                                  ? (isDirectory ? juce::File() : file)
+                                  : juce::File());
             if (shouldSearchAgain && owner.searchDirectory.isDirectory())
             {
                 juce::Component::SafePointer<AudioFileBrowser> safeOwner (&owner);
@@ -101,9 +108,24 @@ public:
         if (event.mods.isPopupMenu()
             && (kind == Kind::FileSystem || kind == Kind::FavoriteEntry || kind == Kind::SearchResultEntry)
             && file.exists())
+        {
             owner.showFileMenu (file, event.getScreenPosition());
-        else if (! event.mods.isPopupMenu()
-                 && (kind == Kind::FileSystem || kind == Kind::FavoriteEntry || kind == Kind::SearchResultEntry))
+            return;
+        }
+
+        if (event.mods.isPopupMenu())
+            return;
+
+        if (! event.mods.isCtrlDown() && ! event.mods.isCommandDown() && ! event.mods.isShiftDown()
+            && (cachedDirectory || kind == Kind::FavoriteCategory
+                || kind == Kind::SearchFolderEntry || kind == Kind::ComputerRoot
+                || kind == Kind::FavoritesRoot))
+        {
+            setOpen (! isOpen());
+            return;
+        }
+
+        if (kind == Kind::FileSystem || kind == Kind::FavoriteEntry || kind == Kind::SearchResultEntry)
             owner.previewFile (file);
     }
 
@@ -149,7 +171,15 @@ public:
     void paintItem (juce::Graphics& g, int width, int height) override
     {
         if (isSelected())
-            g.fillAll (theme::accent().withAlpha (0.25f));
+        {
+            const auto pill = juce::Rectangle<float> (
+                1.0f, 1.0f, static_cast<float> (std::max (0, width - 2)),
+                static_cast<float> (std::max (0, height - 2)));
+            g.setColour (theme::accent().withAlpha (0.16f));
+            g.fillRoundedRectangle (pill, 4.0f);
+            g.setColour (theme::accent().withAlpha (0.34f));
+            g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
+        }
 
         juce::String label;
         bool isBold = false;
@@ -170,7 +200,7 @@ public:
         else
         {
             label = file.getFileName();
-            isBold = file.isDirectory();
+            isBold = cachedDirectory;
         }
 
         const int textX = favoriteColor >= 0 ? 22 : 5;
@@ -204,6 +234,7 @@ private:
     juce::File file;
     Kind kind;
     int favoriteColor = -1;
+    bool cachedDirectory = false;
 };
 
 bool AudioFileBrowser::FileTreeView::keyPressed (const juce::KeyPress& key)
@@ -231,6 +262,27 @@ bool AudioFileBrowser::FileTreeView::keyPressed (const juce::KeyPress& key)
     {
         owner.moveItemToTrash (selectedItem->getFile());
         return true;
+    }
+
+    if (key.isKeyCode (juce::KeyPress::rightKey) && selectedItem != nullptr
+        && selectedItem->mightContainSubItems() && ! selectedItem->isOpen())
+    {
+        selectedItem->setOpen (true);
+        return true;
+    }
+    if (key.isKeyCode (juce::KeyPress::leftKey) && selectedItem != nullptr)
+    {
+        if (selectedItem->isOpen())
+        {
+            selectedItem->setOpen (false);
+            return true;
+        }
+        if (auto* parent = selectedItem->getParentItem(); parent != nullptr && parent != getRootItem())
+        {
+            parent->setSelected (true, true);
+            scrollToKeepItemVisible (parent);
+            return true;
+        }
     }
 
     auto* previouslySelected = getSelectedItem (0);
@@ -565,7 +617,7 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
         restoringTreeExpansion = false;
     }
     tree.setMultiSelectEnabled (true);
-    tree.setIndentSize (10);
+    tree.setIndentSize (16);
     tree.setWantsKeyboardFocus (true);
     addAndMakeVisible (tree);
 
@@ -610,7 +662,7 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
     search.onTextChange = [this]
     {
         searchGeneration->fetch_add (1);
-        stopTimer();
+        stopTimer (searchTimerId);
         if (search.getText().trim().isEmpty())
         {
             refreshTree();
@@ -619,7 +671,7 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
         else
         {
             setStatus ("Preparing search...");
-            startTimer (250);
+            startTimer (searchTimerId, 180);
         }
     };
     backButton.setTooltip ("Back");
@@ -640,14 +692,23 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
 
 AudioFileBrowser::~AudioFileBrowser()
 {
-    stopTimer();
+    stopTimer (searchTimerId);
+    stopTimer (expandedSaveTimerId);
+    saveExpandedItemsIfNeeded();
     juce::Desktop::getInstance().removeGlobalMouseListener (this);
     searchGeneration->fetch_add (1);
 }
 
-void AudioFileBrowser::timerCallback()
+void AudioFileBrowser::timerCallback (int timerID)
 {
-    stopTimer();
+    if (timerID == expandedSaveTimerId)
+    {
+        stopTimer (expandedSaveTimerId);
+        saveExpandedItemsIfNeeded();
+        return;
+    }
+
+    stopTimer (searchTimerId);
     refreshTree();
     recordNavigationState();
 }
@@ -686,7 +747,7 @@ void AudioFileBrowser::navigateHistory (int direction)
                                    theme::textDim());
     search.setText (state.query, juce::dontSendNotification);
     searchGeneration->fetch_add (1);
-    stopTimer();
+    stopTimer (searchTimerId);
     refreshTree();
     updateHistoryButtons();
 }
@@ -891,17 +952,20 @@ bool AudioFileBrowser::isAudioFile (const juce::File& file) const
 
 void AudioFileBrowser::selectFile (const juce::File& file)
 {
-    selectedFile = file.existsAsFile() && isAudioFile (file) ? file : juce::File();
-    previewButton.setEnabled (selectedFile.existsAsFile());
-    stopPreview();
-    setStatus (selectedFile.existsAsFile()
+    const bool isAudio = file != juce::File() && isAudioFile (file);
+    selectedFile = isAudio ? file : juce::File();
+    previewButton.setEnabled (isAudio);
+    if (! isAudio || ! autoPreviewButton.getToggleState())
+        stopPreview();
+    setStatus (isAudio
                    ? "Selected: " + selectedFile.getFileName()
                    : "Select an audio file to preview");
+    repaint (previewWaveformBounds);
 }
 
 void AudioFileBrowser::refreshTree()
 {
-    stopTimer();
+    stopTimer (searchTimerId);
     const auto query = search.getText().trim();
     const auto generation = searchGeneration->fetch_add (1) + 1;
     searchResults.clear();
@@ -1389,6 +1453,14 @@ void AudioFileBrowser::restoreExpandedChildren (juce::TreeViewItem& item)
     restoringTreeExpansion = wasRestoring;
 }
 
+void AudioFileBrowser::saveExpandedItemsIfNeeded()
+{
+    if (! expandedItemsDirty)
+        return;
+    expandedItemsDirty = false;
+    saveExpandedItems();
+}
+
 void AudioFileBrowser::treeItemOpennessChanged (const juce::String& name, bool isOpen)
 {
     if (restoringTreeExpansion || tree.getRootItem() == nullptr)
@@ -1402,7 +1474,8 @@ void AudioFileBrowser::treeItemOpennessChanged (const juce::String& name, bool i
         paths.insert (name);
     else
         paths.erase (name);
-    saveExpandedItems();
+    expandedItemsDirty = true;
+    startTimer (expandedSaveTimerId, 800);
 }
 
 void AudioFileBrowser::populate (FileTreeItem& item)
@@ -1467,15 +1540,14 @@ void AudioFileBrowser::populate (FileTreeItem& item)
         return;
     }
 
-    juce::Array<juce::File> children;
-    item.getFile().findChildFiles (children, juce::File::findFilesAndDirectories, false);
     std::vector<juce::File> directories, files;
-    for (const auto& child : children)
+    for (const auto& entry : juce::RangedDirectoryIterator (
+             item.getFile(), false, "*", juce::File::findFilesAndDirectories))
     {
-        if (child.isDirectory())
-            directories.push_back (child);
-        else if (child.existsAsFile())
-            files.push_back (child);
+        if (entry.isDirectory())
+            directories.push_back (entry.getFile());
+        else
+            files.push_back (entry.getFile());
     }
     const auto sortByName = [] (const juce::File& a, const juce::File& b)
     {
@@ -1488,7 +1560,7 @@ void AudioFileBrowser::populate (FileTreeItem& item)
         : item.getKind() == FileTreeItem::Kind::FavoriteEntry
             ? FileTreeItem::Kind::FavoriteEntry : FileTreeItem::Kind::FileSystem;
     for (const auto& directory : directories)
-        item.addSubItem (new FileTreeItem (*this, directory, childKind));
+        item.addSubItem (new FileTreeItem (*this, directory, childKind, -1, 1));
     for (const auto& file : files)
-        item.addSubItem (new FileTreeItem (*this, file, childKind));
+        item.addSubItem (new FileTreeItem (*this, file, childKind, -1, 0));
 }

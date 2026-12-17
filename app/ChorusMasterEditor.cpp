@@ -9,6 +9,7 @@
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
+#include "MxSkinManager.h"
 #include "MxToggle.h"
 #include "MxValueField.h"
 #include "NativePluginPresets.h"
@@ -242,13 +243,18 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
       processor (effect),
       controls (std::make_unique<ChorusMasterControls> (effect)),
       shell (std::make_unique<mx::MxPluginShell> (
-          juce::String(), juce::String(), mx::MxSizeClass::M))
+          "Chorus Master", "MOD / ENSEMBLE", mx::MxSizeClass::M))
 {
     shell->setSkin (mx::MxSkin::current());
     shell->setDisplay (&controls->motionDisplay());
     shell->setBody (*controls);
     shell->setDisplayHeightOverride (displayHeightFor (mx::MxSizeClass::M));
     shell->setPresetControlsVisible (true);
+    shell->setABControlVisible (true);
+    shell->onABToggled = [this] (bool toB) { swapABState (toB); };
+    captureSnapshot (snapshotA);
+    captureSnapshot (snapshotB);
+    mx::MxSkinManager::getInstance().addChangeListener (this);
     std::vector<mx::MxFactoryPreset> presets;
     presets.push_back (mx::makeNativeFactoryPreset (processor, "Init"));
     presets.push_back (mx::makeNativeFactoryPreset (processor, "Subtle Width", {
@@ -305,6 +311,53 @@ ChorusMasterEditor::ChorusMasterEditor (ChorusMasterProcessor& effect)
 ChorusMasterEditor::~ChorusMasterEditor()
 {
     stopTimer();
+    mx::MxSkinManager::getInstance().removeChangeListener (this);
+}
+
+void ChorusMasterEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    const auto skin = mx::MxSkin::current();
+    shell->setSkin (skin);
+    controls->applySkin (skin);
+    repaint();
+}
+
+void ChorusMasterEditor::captureSnapshot (std::array<float, 10>& target) const
+{
+    static constexpr std::array<const char*, 10> ids {
+        "rate", "depth", "delay", "width", "feedback",
+        "mix", "mode", "rate_mode", "division", "bypass"
+    };
+    auto& state = processor.getParameters();
+    for (std::size_t i = 0; i < ids.size(); ++i)
+        if (auto* param = state.getParameter (ids[i]))
+            target[i] = param->getValue();
+}
+
+void ChorusMasterEditor::applySnapshot (const std::array<float, 10>& source)
+{
+    static constexpr std::array<const char*, 10> ids {
+        "rate", "depth", "delay", "width", "feedback",
+        "mix", "mode", "rate_mode", "division", "bypass"
+    };
+    auto& state = processor.getParameters();
+    for (std::size_t i = 0; i < ids.size(); ++i)
+        if (auto* param = state.getParameter (ids[i]))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (source[i]);
+            param->endChangeGesture();
+        }
+    controls->motionDisplay().repaint();
+}
+
+void ChorusMasterEditor::swapABState (bool toB)
+{
+    if (toB == activeStateB)
+        return;
+    captureSnapshot (activeStateB ? snapshotB : snapshotA);
+    activeStateB = toB;
+    applySnapshot (activeStateB ? snapshotB : snapshotA);
 }
 
 void ChorusMasterEditor::resized()

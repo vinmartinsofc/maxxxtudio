@@ -116,6 +116,9 @@ public:
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int width, int height,
                         bool vertical, int thumbStart, int thumbSize,
                         bool isMouseOver, bool isMouseDown) override;
+    void drawTreeviewPlusMinusBox (juce::Graphics&, const juce::Rectangle<float>& area,
+                                    juce::Colour backgroundColour, bool isOpen,
+                                    bool isMouseOver) override;
     juce::Label* createSliderTextBox (juce::Slider&) override;
     void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
                            float sliderPosition, float rotaryStartAngle,

@@ -4878,14 +4878,38 @@ DeviceTelemetry AudioEngine::deviceTelemetry (int trackId, int deviceId) const
     }
     else if (auto* scope = dynamic_cast<ScopeMasterProcessor*> (processor))
     {
-        std::array<ScopeMasterProcessor::ScopeColumn, 32> cols {};
-        const int count = scope->copyScopeSnapshot (cols.data(), 32);
-        telemetry.traceCount = count;
-        for (int i = 0; i < count; ++i)
+        std::array<ScopeMasterProcessor::ScopeColumn, 512> cols {};
+        const int count = scope->copyScopeSnapshot (cols.data(), 512);
+        const int envCount = count > 0 ? DeviceTelemetry::scopeEnvelopeBins : 0;
+        telemetry.scopeEnvCount = envCount;
+        if (count > 0)
         {
-            const auto& c = cols[static_cast<std::size_t> (i)];
-            telemetry.trace[static_cast<std::size_t> (i)] =
-                0.25f * (c.maximum[0] + c.minimum[0] + c.maximum[1] + c.minimum[1]);
+            for (int bin = 0; bin < DeviceTelemetry::scopeEnvelopeBins; ++bin)
+            {
+                const int startCol = bin * count / DeviceTelemetry::scopeEnvelopeBins;
+                const int endCol = std::max (startCol + 1,
+                    (bin + 1) * count / DeviceTelemetry::scopeEnvelopeBins);
+                float maxL = 0.0f;
+                float maxR = 0.0f;
+                for (int idx = startCol; idx < std::min (endCol, count); ++idx)
+                {
+                    const auto& c = cols[static_cast<std::size_t> (idx)];
+                    maxL = std::max (maxL, std::max (std::abs (c.minimum[0]), std::abs (c.maximum[0])));
+                    maxR = std::max (maxR, std::max (std::abs (c.minimum[1]), std::abs (c.maximum[1])));
+                }
+                telemetry.scopeLeftEnv[static_cast<std::size_t> (bin)] = maxL;
+                telemetry.scopeRightEnv[static_cast<std::size_t> (bin)] = maxR;
+            }
+            const int traceLimit = std::min (count, 32);
+            telemetry.traceCount = traceLimit;
+            for (int i = 0; i < traceLimit; ++i)
+            {
+                const int idx = i * count / traceLimit;
+                const auto& c = cols[static_cast<std::size_t> (idx)];
+                telemetry.trace[static_cast<std::size_t> (i)] = 0.5f * (
+                    std::max (std::abs (c.minimum[0]), std::abs (c.maximum[0]))
+                    + std::max (std::abs (c.minimum[1]), std::abs (c.maximum[1])));
+            }
         }
         telemetry.outputLeft = scope->getOutputPeak (0);
         telemetry.outputRight = scope->getOutputPeak (1);

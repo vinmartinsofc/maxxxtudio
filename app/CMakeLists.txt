@@ -717,6 +717,27 @@ if(ROLL_BUILD_TESTS)
     set_target_properties(MxPluginDemoWindow PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxPluginDemoWindow_artefacts/$<CONFIG>")
 
+    juce_add_gui_app(MxTactilePrototype
+        PRODUCT_NAME "MaXXXtudio Tactile Prototype"
+        COMPANY_NAME "rjc"
+        VERSION ${PROJECT_VERSION})
+    target_sources(MxTactilePrototype PRIVATE
+        ../tests/MxTactileConceptPrototype.cpp
+        Icons.cpp)
+    target_include_directories(MxTactilePrototype PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(MxTactilePrototype PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+    target_link_libraries(MxTactilePrototype
+        PRIVATE
+            MaXXXtudioIcons
+            MaXXXtudioTypography
+            juce::juce_gui_basics
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    set_target_properties(MxTactilePrototype PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxTactilePrototype_artefacts/$<CONFIG>")
+
     add_executable(project_file_tests
         ../tests/ProjectFileTests.cpp
         ProjectFile.cpp)

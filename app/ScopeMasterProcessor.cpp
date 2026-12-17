@@ -6,6 +6,8 @@
 #include "MxSkin.h"
 #include "MxTabBar.h"
 #include "NativePluginUi.h"
+#include "PeakReadoutPill.h"
+#include "ScopeWaveformPainter.h"
 #include "StereoLevelMeter.h"
 #include "Theme.h"
 #include "Fonts.h"
@@ -23,6 +25,41 @@ public:
     ScopeWaveformDisplay()
     {
         setInterceptsMouseClicks (true, false);
+
+        const std::array<std::pair<juce::TextButton*, scopePlot::ChannelView>, 4> buttons {{
+            { &leftButton,  scopePlot::ChannelView::Left },
+            { &bothButton,  scopePlot::ChannelView::Both },
+            { &splitButton, scopePlot::ChannelView::Split },
+            { &rightButton, scopePlot::ChannelView::Right }
+        }};
+        for (const auto& [btn, mode] : buttons)
+        {
+            btn->setClickingTogglesState (true);
+            btn->setRadioGroupId (7321);
+            btn->setComponentID ("inspector-toggle");
+            btn->setMouseClickGrabsKeyboardFocus (false);
+            btn->onClick = [this, mode]
+            {
+                viewMode = mode;
+                repaint();
+            };
+            addAndMakeVisible (*btn);
+        }
+        bothButton.setToggleState (true, juce::dontSendNotification);
+    }
+
+    void resized() override
+    {
+        auto footer = getLocalBounds().reduced (10, 4).removeFromBottom (20);
+        constexpr int buttonWidth = 46;
+        constexpr int gap = 4;
+        rightButton.setBounds (footer.removeFromRight (buttonWidth));
+        footer.removeFromRight (gap);
+        splitButton.setBounds (footer.removeFromRight (buttonWidth));
+        footer.removeFromRight (gap);
+        bothButton.setBounds (footer.removeFromRight (buttonWidth));
+        footer.removeFromRight (gap);
+        leftButton.setBounds (footer.removeFromRight (buttonWidth));
     }
 
     void setSnapshot (const ScopeMasterProcessor::ScopeColumn* columns, int count)
@@ -70,44 +107,32 @@ public:
         if (plot.isEmpty())
             return;
 
-        constexpr float laneGap = 16.0f;
-        const auto laneHeight = (plot.getHeight() - laneGap) * 0.5f;
-        const std::array<juce::Rectangle<float>, 2> lanes {
-            juce::Rectangle<float> (plot.getX(), plot.getY(), plot.getWidth(), laneHeight),
-            juce::Rectangle<float> (plot.getX(), plot.getY() + laneHeight + laneGap,
-                                    plot.getWidth(), laneHeight)
-        };
-        for (std::size_t channel = 0; channel < lanes.size(); ++channel)
-        {
-            const auto lane = lanes[channel];
-            graphics.setColour (theme::textDim());
-            graphics.setFont (theme::fontOptions (9.0f, juce::Font::bold));
-            graphics.drawText (channel == 0 ? "L" : "R", 8,
-                               juce::roundToInt (lane.getY() + 2.0f), 24, 14,
-                               juce::Justification::centred, false);
+        const auto leftAxis = juce::Rectangle<int> (
+            2, juce::roundToInt (plot.getY()) - 6,
+            juce::roundToInt (plot.getX()) - 4,
+            juce::roundToInt (plot.getHeight()) + 12);
+        const auto topAxis = juce::Rectangle<int> (
+            juce::roundToInt (plot.getX()), 3,
+            juce::roundToInt (plot.getWidth()), 14);
+        scopePlot::drawPlotGrid (graphics, plot, &leftAxis, &topAxis, viewMode, true);
 
-            for (const auto level : { 1.0f, 0.0f, -1.0f })
-            {
-                const auto y = yForAmplitude (level, lane);
-                graphics.setColour (theme::gridLine());
-                graphics.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
-            }
-        }
-
-        constexpr int timeDivisions = 8;
-        for (int division = 0; division <= timeDivisions; ++division)
-        {
-            const auto x = plot.getX() + plot.getWidth() * static_cast<float> (division)
-                                      / static_cast<float> (timeDivisions);
-            graphics.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
-        }
+        const auto footerLeft = juce::Rectangle<int> (
+            juce::roundToInt (plot.getX()),
+            getHeight() - 24,
+            std::max (40, leftButton.getX() - juce::roundToInt (plot.getX()) - 8),
+            20);
+        graphics.setColour (theme::textDim());
+        graphics.setFont (Fonts::mono (9.0f));
+        graphics.drawText ("ZOOM " + juce::String (zoomFactor, 1) + "x   |   WHEEL / CLICK",
+                           footerLeft, juce::Justification::centredLeft, true);
 
         if (snapshotCount == 0)
         {
             graphics.setColour (theme::textDim());
-            graphics.setFont (theme::fontOptions (12.0f));
+            graphics.setFont (Fonts::label (11.5f));
             graphics.drawText ("Waiting for audio", plot.toNearestInt(),
                                juce::Justification::centred, false);
+            scopePlot::drawChannelLegend (graphics, plot, viewMode, true);
             return;
         }
 
@@ -115,46 +140,79 @@ public:
         const auto visibleEnd = snapshotCount - 1 - juce::jlimit (0, snapshotCount - visibleColumns,
             juce::roundToInt (viewEndOffset));
         const auto visibleStart = visibleEnd - visibleColumns + 1;
-        const auto displayColumns = juce::jmax (1, juce::roundToInt (plot.getWidth()));
-        for (std::size_t channel = 0; channel < lanes.size(); ++channel)
-        {
-            const auto lane = lanes[channel];
-            for (int pixel = 0; pixel < displayColumns; ++pixel)
-            {
-                const auto firstColumn = pixel * visibleColumns / displayColumns;
-                const auto endColumn = std::max (firstColumn + 1,
-                    (pixel + 1) * visibleColumns / displayColumns);
-                auto minimum = 1.0f;
-                auto maximum = -1.0f;
-                for (int index = firstColumn; index < std::min (endColumn, visibleColumns); ++index)
-                {
-                    const auto& column = snapshot[static_cast<std::size_t> (visibleStart + index)];
-                    minimum = std::min (minimum, column.minimum[channel]);
-                    maximum = std::max (maximum, column.maximum[channel]);
-                }
+        const auto displayColumns = std::clamp (juce::roundToInt (plot.getWidth()), 8, 512);
+        const bool symmetricEnvelope = visibleColumns > displayColumns / 2;
 
-                const auto x = plot.getX() + (static_cast<float> (pixel) + 0.5f)
-                                               * plot.getWidth() / static_cast<float> (displayColumns);
-                const auto top = yForAmplitude (maximum, lane);
-                const auto bottom = yForAmplitude (minimum, lane);
-                graphics.setColour (theme::accent().withAlpha (0.82f));
-                graphics.fillRect (juce::Rectangle<float> (
-                    x, top, std::max (1.0f, plot.getWidth() / static_cast<float> (displayColumns)),
-                    std::max (1.0f, bottom - top)));
+        const auto sampleChannel = [&] (int pixel, std::size_t channel) -> scopePlot::EnvelopeSample
+        {
+            const auto firstColumn = pixel * visibleColumns / displayColumns;
+            const auto endColumn = std::max (firstColumn + 1,
+                (pixel + 1) * visibleColumns / displayColumns);
+            float minimum = 1.0f;
+            float maximum = -1.0f;
+            float envPeak = 0.0f;
+            for (int index = firstColumn; index < std::min (endColumn, visibleColumns); ++index)
+            {
+                const auto& column = snapshot[static_cast<std::size_t> (visibleStart + index)];
+                const float lo = column.minimum[channel];
+                const float hi = column.maximum[channel];
+                minimum = std::min (minimum, lo);
+                maximum = std::max (maximum, hi);
+                envPeak = std::max (envPeak, std::max (std::abs (lo), std::abs (hi)));
+            }
+            if (symmetricEnvelope)
+                return { envPeak, -envPeak };
+            return { maximum, minimum };
+        };
+
+        graphics.saveState();
+        graphics.reduceClipRegion (plot.reduced (1.0f).toNearestInt());
+
+        const auto leftFill = juce::Colour (0xff38bdf8).withAlpha (0.28f);
+        const auto leftStroke = juce::Colour (0xff7dd3fc).withAlpha (0.90f);
+        const auto rightFill = juce::Colour (0xffa8b2c1).withAlpha (0.34f);
+        const auto rightStroke = juce::Colour (0xffe2e8f0).withAlpha (0.82f);
+
+        if (viewMode == scopePlot::ChannelView::Split)
+        {
+            constexpr float laneGap = 6.0f;
+            const float laneH = std::max (8.0f, (plot.getHeight() - laneGap) * 0.5f);
+            const auto leftLane = plot.withHeight (laneH);
+            const auto rightLane = plot.withY (plot.getY() + laneH + laneGap).withHeight (laneH);
+            scopePlot::drawEnvelopeCurve (
+                graphics, leftLane, displayColumns,
+                [&] (int i) { return sampleChannel (i, 0); }, leftFill, leftStroke, 1.15f);
+            scopePlot::drawEnvelopeCurve (
+                graphics, rightLane, displayColumns,
+                [&] (int i) { return sampleChannel (i, 1); }, rightFill, rightStroke, 1.15f);
+        }
+        else
+        {
+            if (viewMode == scopePlot::ChannelView::Both || viewMode == scopePlot::ChannelView::Right)
+            {
+                scopePlot::drawEnvelopeCurve (
+                    graphics, plot, displayColumns,
+                    [&] (int i) { return sampleChannel (i, 1); }, rightFill, rightStroke, 1.1f);
+            }
+            if (viewMode == scopePlot::ChannelView::Both || viewMode == scopePlot::ChannelView::Left)
+            {
+                scopePlot::drawEnvelopeCurve (
+                    graphics, plot, displayColumns,
+                    [&] (int i) { return sampleChannel (i, 0); }, leftFill, leftStroke, 1.15f);
             }
         }
+        graphics.restoreState();
 
-        graphics.setColour (theme::textDim());
-        graphics.setFont (theme::fontOptions (9.0f));
-        graphics.drawText ("ZOOM " + juce::String (zoomFactor, 1) + "x  |  CLICK: IN  |  RIGHT CLICK: OUT  |  WHEEL: ZOOM",
-                           juce::Rectangle<int> (42, 3, getWidth() - 54, 17),
-                           juce::Justification::centredRight, false);
+        scopePlot::drawChannelLegend (graphics, plot, viewMode, true);
     }
 
 private:
     juce::Rectangle<float> getPlotBounds() const
     {
-        return getLocalBounds().toFloat().reduced (42.0f, 22.0f).withTrimmedBottom (8.0f);
+        return getLocalBounds().toFloat().withTrimmedLeft (34.0f)
+                                         .withTrimmedRight (10.0f)
+                                         .withTrimmedTop (18.0f)
+                                         .withTrimmedBottom (28.0f);
     }
 
     static float yForAmplitude (float value, juce::Rectangle<float> plot)
@@ -197,6 +255,9 @@ private:
     int snapshotCount = 0;
     double zoomFactor = 1.0;
     double viewEndOffset = 0.0;
+    scopePlot::ChannelView viewMode = scopePlot::ChannelView::Both;
+    juce::TextButton leftButton { "Left" }, bothButton { "Both" },
+                     splitButton { "Split" }, rightButton { "Right" };
 };
 
 class ScopeMainPanel final : public juce::Component
@@ -208,6 +269,10 @@ public:
     {
         addAndMakeVisible (waveform);
         addAndMakeVisible (meter);
+        peakReadout.setTooltip (theme::ui ("Peak level; click to reset."));
+        peakReadout.onReset = [this] { clearPeakHold(); };
+        meter.onReset = [this] { clearPeakHold(); };
+        addAndMakeVisible (peakReadout);
         tabs.setName ("scope_view_tabs");
         tabs.setTabs ({ "SCOPE", "SPECTRUM", "STEREO IMAGER" });
         tabs.onTabChanged = [this] (int index) { setView (index); };
@@ -273,6 +338,17 @@ public:
         repaint();
     }
 
+    void updatePeakReadout (float linearPeak)
+    {
+        peakReadout.updatePeakLevel (linearPeak);
+    }
+
+    void clearPeakHold()
+    {
+        peakReadout.reset();
+        meter.clearClipIndicators();
+    }
+
     int getView() const noexcept { return selectedView; }
 
     void setView (int index)
@@ -311,7 +387,10 @@ public:
         waveform.setBounds (content);
         spectrumDisplay.setBounds (content);
         stereoDisplay.setBounds (content);
-        meter.setBounds (meterPanel.reduced (8, 42));
+        auto meterInner = meterPanel.reduced (8, 0);
+        peakReadout.setBounds (meterInner.withY (meterPanel.getY() + 38).withHeight (18));
+        meter.setBounds (meterInner.withTop (meterPanel.getY() + 62)
+                                   .withBottom (meterPanel.getBottom() - 8));
     }
 
 private:
@@ -457,11 +536,12 @@ private:
 
     juce::Rectangle<int> getMeterPanelBounds() const
     {
-        return getLocalBounds().removeFromRight (116);
+        return getLocalBounds().withTrimmedTop (32).removeFromRight (116);
     }
 
     ScopeWaveformDisplay& waveform;
     StereoLevelMeter& meter;
+    PeakReadoutPill peakReadout;
     mx::MxTabBar tabs;
     mx::MxGlassDisplay spectrumDisplay, stereoDisplay;
     std::array<ScopeMasterProcessor::ScopeColumn, ScopeMasterProcessor::scopeBufferSize>
@@ -533,7 +613,10 @@ private:
         const auto leftPeak = processor.consumePeak (0);
         const auto rightPeak = processor.consumePeak (1);
         if (! frozen)
+        {
             meter.setLevels (leftPeak, rightPeak);
+            mainPanel.updatePeakReadout (std::max (leftPeak, rightPeak));
+        }
 
         if (frozen)
             return;
@@ -553,7 +636,7 @@ private:
     StereoLevelMeter meter { StereoLevelMeter::Density::Scope, true };
     ScopeMainPanel mainPanel;
     mx::MxButton freezeButton { "FREEZE DISPLAY" };
-    mx::MxPluginShell shell { {}, {},
+    mx::MxPluginShell shell { "Scope Master", "OSCILLOSCOPE / ANALYZER",
                               mx::MxSizeClass::M };
     std::array<ScopeMasterProcessor::ScopeColumn, ScopeMasterProcessor::scopeBufferSize> snapshot {};
     std::array<float, ScopeMasterProcessor::spectrumBinCount> spectrumSnapshot {};

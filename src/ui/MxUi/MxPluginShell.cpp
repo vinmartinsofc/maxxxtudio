@@ -18,6 +18,7 @@ public:
         title.setFont (Fonts::heading (MxLayoutTokens::headerTitleFontSize));
         title.setColour (juce::Label::textColourId, skin.textPrimary);
         title.setJustificationType (juce::Justification::centredLeft);
+        title.setBorderSize ({ 0, 0, 0, 0 });
         title.setMinimumHorizontalScale (1.0f);
         identity.addAndMakeVisible (title);
 
@@ -25,14 +26,20 @@ public:
         subtitle.setFont (Fonts::label (MxLayoutTokens::headerSubtitleFontSize));
         subtitle.setColour (juce::Label::textColourId, skin.textSecondary);
         subtitle.setJustificationType (juce::Justification::centredLeft);
+        subtitle.setBorderSize ({ 0, 0, 0, 0 });
         subtitle.setMinimumHorizontalScale (1.0f);
         identity.addAndMakeVisible (subtitle);
 
         resetButton.setActionStyle (true);
         resetButton.setPluginStandardStyle (true);
         resetButton.setTooltip ("Reset plugin parameters");
+        abButton.setActionStyle (true);
+        abButton.setPluginStandardStyle (true);
+        abButton.setClickingTogglesState (true);
+        abButton.setTooltip ("Compare A/B parameter states");
         addAndMakeVisible (presetBar);
         addAndMakeVisible (resetButton);
+        addAndMakeVisible (abButton);
         addAndMakeVisible (identity);
         addAndMakeVisible (actions);
 
@@ -40,6 +47,13 @@ public:
         {
             if (onResetRequested)
                 onResetRequested();
+        };
+        abButton.onClick = [this]
+        {
+            const bool isB = abButton.getToggleState();
+            abButton.setButtonText (isB ? "B" : "A/B");
+            if (onABToggled)
+                onABToggled (isB);
         };
         presetBar.onPresetChanged = [this] (int index)
         {
@@ -108,6 +122,41 @@ public:
         return resetControlVisible;
     }
 
+    void setABControlVisible (bool shouldBeVisible)
+    {
+        abControlVisible = shouldBeVisible;
+        resized();
+    }
+
+    bool isABControlVisible() const noexcept
+    {
+        return abControlVisible;
+    }
+
+    void setABState (bool isStateB, juce::NotificationType notification)
+    {
+        abButton.setToggleState (isStateB, juce::dontSendNotification);
+        abButton.setButtonText (isStateB ? "B" : "A/B");
+        if (notification != juce::dontSendNotification && onABToggled)
+            onABToggled (isStateB);
+    }
+
+    bool isABStateB() const noexcept
+    {
+        return abButton.getToggleState();
+    }
+
+    void setLeftControl (juce::Component* control, int width)
+    {
+        if (leftControl != nullptr)
+            removeChildComponent (leftControl.getComponent());
+        leftControl = control;
+        leftControlWidth = leftControl != nullptr ? juce::jmax (0, width) : 0;
+        if (leftControl != nullptr)
+            addAndMakeVisible (leftControl.getComponent());
+        resized();
+    }
+
     bool arePresetControlsVisible() const noexcept
     {
         return presetControlsVisible;
@@ -119,6 +168,7 @@ public:
         title.setColour (juce::Label::textColourId, skin.textPrimary);
         subtitle.setColour (juce::Label::textColourId, skin.textSecondary);
         resetButton.setSkin (skin);
+        abButton.setSkin (skin);
         presetBar.setSkin (skin);
         resized();
         repaint();
@@ -171,6 +221,7 @@ public:
     std::function<void()> onPreviousPresetRequested;
     std::function<void()> onNextPresetRequested;
     std::function<void()> onResetRequested;
+    std::function<void (bool)> onABToggled;
     std::function<void (MxPresetMenuAction)> onPresetMenuAction;
 
     void resized() override
@@ -192,10 +243,13 @@ public:
                 width += (count - 1) * MxLayoutTokens::gap;
             return width;
         };
+        const int leftOffset = (leftControl != nullptr && leftControlWidth > 0)
+            ? leftControlWidth + MxLayoutTokens::gap : 0;
+        constexpr int abButtonWidth = 38;
         const auto widthFor = [&] (
-            bool showPresets, int visibleActionCount, bool showReset)
+            bool showPresets, int visibleActionCount, bool showReset, bool showAB)
         {
-            auto fixedWidth = 0;
+            auto fixedWidth = leftOffset;
             auto columns = 1;
             if (showPresets)
             {
@@ -205,6 +259,11 @@ public:
             if (showReset)
             {
                 fixedWidth += MxLayoutTokens::resetButtonWidth;
+                ++columns;
+            }
+            if (showAB)
+            {
+                fixedWidth += abButtonWidth;
                 ++columns;
             }
             if (visibleActionCount > 0)
@@ -218,9 +277,10 @@ public:
 
         auto showPresets = presetControlsVisible;
         auto showReset = resetControlVisible;
+        auto showAB = abControlVisible;
         auto visibleActionCount = actionWidths.size();
         auto identityWidth = widthFor (
-            showPresets, visibleActionCount, showReset);
+            showPresets, visibleActionCount, showReset, showAB);
         const auto usableIdentityWidth = [this] (int width)
         {
             return juce::jmax (0, width - identityLeftInset);
@@ -230,19 +290,25 @@ public:
         {
             --visibleActionCount;
             identityWidth = widthFor (
-                showPresets, visibleActionCount, showReset);
+                showPresets, visibleActionCount, showReset, showAB);
+        }
+        if (usableIdentityWidth (identityWidth) < requiredTitleWidth && showAB)
+        {
+            showAB = false;
+            identityWidth = widthFor (
+                showPresets, visibleActionCount, showReset, showAB);
         }
         if (usableIdentityWidth (identityWidth) < requiredTitleWidth && showReset)
         {
             showReset = false;
             identityWidth = widthFor (
-                showPresets, visibleActionCount, showReset);
+                showPresets, visibleActionCount, showReset, showAB);
         }
         if (usableIdentityWidth (identityWidth) < requiredTitleWidth && showPresets)
         {
             showPresets = false;
             identityWidth = widthFor (
-                showPresets, visibleActionCount, showReset);
+                showPresets, visibleActionCount, showReset, showAB);
         }
         const auto showSubtitle = subtitle.getText().isNotEmpty()
                                && usableIdentityWidth (identityWidth)
@@ -252,8 +318,17 @@ public:
         actions.setSize (actionWidth, MxLayoutTokens::controlHeight);
         actions.setVisible (showActions);
         resetButton.setVisible (showReset);
+        abButton.setVisible (showAB);
         presetBar.setVisible (showPresets || presetBar.isMenuVisible());
         subtitle.setVisible (showSubtitle);
+
+        auto headerBounds = getLocalBounds();
+        if (leftControl != nullptr && leftControlWidth > 0)
+        {
+            leftControl->setVisible (true);
+            leftControl->setBounds (0, 0, leftControlWidth, MxLayoutTokens::controlHeight);
+            headerBounds.removeFromLeft (leftOffset);
+        }
 
         juce::Grid grid;
         grid.templateColumns.add (juce::Grid::TrackInfo (juce::Grid::Fr (1)));
@@ -265,6 +340,9 @@ public:
         if (showReset)
             grid.templateColumns.add (
                 juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::resetButtonWidth)));
+        if (showAB)
+            grid.templateColumns.add (
+                juce::Grid::TrackInfo (juce::Grid::Px (abButtonWidth)));
         if (showActions)
             grid.templateColumns.add (juce::Grid::TrackInfo (juce::Grid::Px (actionWidth)));
         grid.templateRows = {
@@ -276,16 +354,26 @@ public:
             grid.items.add (juce::GridItem (presetBar));
         if (showReset)
             grid.items.add (juce::GridItem (resetButton));
+        if (showAB)
+            grid.items.add (juce::GridItem (abButton));
         if (showActions)
             grid.items.add (juce::GridItem (actions));
-        grid.performLayout (getLocalBounds());
+        grid.performLayout (headerBounds);
 
         identity.setBounds (identity.getBounds().withTrimmedLeft (
             juce::jmin (identityLeftInset, identity.getWidth())));
-        title.setBounds (identity.getLocalBounds().removeFromTop (
-            MxLayoutTokens::headerTitleHeight));
-        subtitle.setBounds (0, MxLayoutTokens::headerTitleHeight - 1,
-                            identity.getWidth(), MxLayoutTokens::headerSubtitleHeight);
+        if (showSubtitle)
+        {
+            const int titleH = juce::jmin (14, identity.getHeight());
+            title.setBounds (0, 0, identity.getWidth(), titleH);
+            subtitle.setBounds (0, titleH, identity.getWidth(),
+                                juce::jmax (10, identity.getHeight() - titleH));
+        }
+        else
+        {
+            title.setBounds (identity.getLocalBounds());
+            subtitle.setBounds ({});
+        }
         for (int index = 0; index < actionComponents.size(); ++index)
             if (auto* component = actionComponents[index].getComponent())
             {
@@ -348,16 +436,20 @@ private:
     juce::Label title;
     juce::Label subtitle;
     juce::Component identity;
+    juce::Component::SafePointer<juce::Component> leftControl;
     MxPresetBar presetBar;
     MxButton resetButton { "RESET" };
+    MxButton abButton { "A/B" };
     juce::Component actions;
     juce::Array<juce::Component::SafePointer<juce::Component>> actionComponents;
     juce::Array<int> actionWidths;
     MxSkin skin;
+    int leftControlWidth = 0;
     int identityLeftInset = 0;
     juce::StringArray presetNames;
     bool presetControlsVisible = true;
-    bool resetControlVisible = true;
+    bool resetControlVisible = false;
+    bool abControlVisible = false;
 };
 
 MxPluginShell::MxPluginShell (juce::String title, juce::String subtitle,
@@ -396,6 +488,11 @@ MxPluginShell::MxPluginShell (juce::String title, juce::String subtitle,
     {
         if (onPresetMenuAction)
             onPresetMenuAction (action);
+    };
+    header->onABToggled = [this] (bool isStateB)
+    {
+        if (onABToggled)
+            onABToggled (isStateB);
     };
     const auto dimensions = sizeForClass (sizeClass);
     setSize (dimensions.x, dimensions.y);
@@ -495,6 +592,42 @@ void MxPluginShell::setResetControlVisible (bool shouldBeVisible)
 bool MxPluginShell::isResetControlVisible() const noexcept
 {
     return header->isResetControlVisible();
+}
+
+void MxPluginShell::setABControlVisible (bool shouldBeVisible)
+{
+    header->setABControlVisible (shouldBeVisible);
+}
+
+bool MxPluginShell::isABControlVisible() const noexcept
+{
+    return header->isABControlVisible();
+}
+
+void MxPluginShell::setABState (bool isStateB, juce::NotificationType notification)
+{
+    header->setABState (isStateB, notification);
+}
+
+bool MxPluginShell::isABStateB() const noexcept
+{
+    return header->isABStateB();
+}
+
+void MxPluginShell::setHeaderLeftControl (juce::Component* control, int width)
+{
+    header->setLeftControl (control, width);
+}
+
+void MxPluginShell::setRightSidebar (juce::Component* newSidebar, int width)
+{
+    if (rightSidebar != nullptr)
+        removeChildComponent (rightSidebar.getComponent());
+    rightSidebar = newSidebar;
+    rightSidebarWidth = rightSidebar != nullptr ? juce::jmax (0, width) : 0;
+    if (rightSidebar != nullptr)
+        addAndMakeVisible (rightSidebar.getComponent());
+    layoutContent();
 }
 
 juce::Point<int> MxPluginShell::sizeForClass (MxSizeClass sizeClass) noexcept
@@ -610,6 +743,11 @@ juce::Rectangle<int> MxPluginShell::getDisplayBounds() const noexcept
     return displayBounds;
 }
 
+juce::Rectangle<int> MxPluginShell::getRightSidebarBounds() const noexcept
+{
+    return rightSidebarBounds;
+}
+
 void MxPluginShell::paint (juce::Graphics& graphics)
 {
     if (backgroundCache.isValid())
@@ -641,40 +779,71 @@ void MxPluginShell::layoutContent()
     const auto hasDisplay = display != nullptr && displayHeight > 0;
     const auto hasSecondaryPanel = secondaryPanel != nullptr && secondaryPanelVisible;
     const auto hasFooter = footer != nullptr && footerVisible;
-    juce::Grid grid;
-    grid.templateColumns = { juce::Grid::TrackInfo (juce::Grid::Fr (1)) };
-    grid.templateRows.add (
-        juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::headerHeight)));
-    if (hasDisplay)
-        grid.templateRows.add (juce::Grid::TrackInfo (juce::Grid::Px (displayHeight)));
-    if (hasSecondaryPanel && ! hasFooter)
-        grid.templateRows.add (juce::Grid::TrackInfo (
-            juce::Grid::Px (MxLayoutTokens::pluginMainAreaHeight)));
+    const auto hasRightSidebar = isRightSidebarVisible();
+
+    auto headerBounds = contentBounds.removeFromTop (MxLayoutTokens::headerHeight);
+    header->setBounds (headerBounds);
+    if (contentBounds.getHeight() > MxLayoutTokens::gap)
+        contentBounds.removeFromTop (MxLayoutTokens::gap);
+
+    if (hasFooter)
+    {
+        auto footerBounds = contentBounds.removeFromBottom (MxLayoutTokens::footerHeight);
+        footer->setBounds (footerBounds);
+        if (contentBounds.getHeight() > MxLayoutTokens::gap)
+            contentBounds.removeFromBottom (MxLayoutTokens::gap);
+    }
+
+    if (hasSecondaryPanel)
+    {
+        const auto secondaryHeight = secondaryPanelHeightOverride >= 0
+            ? secondaryPanelHeightOverride
+            : MxLayoutTokens::pluginSecondaryAreaHeight;
+        auto secBounds = contentBounds.removeFromBottom (secondaryHeight);
+        secondaryPanel->setBounds (secBounds);
+        if (contentBounds.getHeight() > MxLayoutTokens::gap)
+            contentBounds.removeFromBottom (MxLayoutTokens::gap);
+    }
+
+    if (hasRightSidebar)
+    {
+        const int sideW = juce::jmin (rightSidebarWidth,
+                                      juce::jmax (0, contentBounds.getWidth() - MxLayoutTokens::gap));
+        rightSidebarBounds = contentBounds.removeFromRight (sideW);
+        rightSidebar->setBounds (rightSidebarBounds);
+        if (contentBounds.getWidth() > MxLayoutTokens::gap)
+            contentBounds.removeFromRight (MxLayoutTokens::gap);
+    }
     else
-        grid.templateRows.add (juce::Grid::TrackInfo (juce::Grid::Fr (1)));
-    if (hasSecondaryPanel)
-        grid.templateRows.add (juce::Grid::TrackInfo (
-            juce::Grid::Px (secondaryPanelHeightOverride >= 0
-                                ? secondaryPanelHeightOverride
-                                : MxLayoutTokens::pluginSecondaryAreaHeight)));
-    if (hasFooter)
-        grid.templateRows.add (
-            juce::Grid::TrackInfo (juce::Grid::Px (MxLayoutTokens::footerHeight)));
-    grid.rowGap = juce::Grid::Px (MxLayoutTokens::gap);
-    int row = 1;
-    grid.items.add (juce::GridItem (*header).withArea (row++, 1));
+    {
+        rightSidebarBounds = {};
+    }
+
     if (hasDisplay)
-        grid.items.add (juce::GridItem (display.getComponent()).withArea (row++, 1));
-    const auto bodyRow = row++;
+    {
+        displayBounds = contentBounds.removeFromTop (displayHeight);
+        display->setBounds (displayBounds);
+        if (contentBounds.getHeight() > MxLayoutTokens::gap)
+            contentBounds.removeFromTop (MxLayoutTokens::gap);
+    }
+    else
+    {
+        displayBounds = {};
+    }
+
+    if (hasSecondaryPanel && ! hasFooter)
+    {
+        const int mainH = juce::jmin (MxLayoutTokens::pluginMainAreaHeight,
+                                      contentBounds.getHeight());
+        bodyBounds = contentBounds.removeFromTop (mainH);
+    }
+    else
+    {
+        bodyBounds = contentBounds;
+    }
+
     if (body != nullptr)
-        grid.items.add (juce::GridItem (body.getComponent()).withArea (bodyRow, 1));
-    if (hasSecondaryPanel)
-        grid.items.add (juce::GridItem (secondaryPanel.getComponent()).withArea (row++, 1));
-    if (hasFooter)
-        grid.items.add (juce::GridItem (footer.getComponent()).withArea (row, 1));
-    grid.performLayout (contentBounds);
-    bodyBounds = body != nullptr ? body->getBounds() : juce::Rectangle<int>();
-    displayBounds = hasDisplay ? display->getBounds() : juce::Rectangle<int>();
+        body->setBounds (bodyBounds);
     if (display != nullptr)
         display->setVisible (hasDisplay);
 }

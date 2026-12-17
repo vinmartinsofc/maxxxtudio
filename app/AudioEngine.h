@@ -244,8 +244,12 @@ struct DeviceTelemetry
     std::uint32_t drumTriggeredMask = 0;
     std::array<std::uint32_t, 15> drumTriggerSeq {};
     std::array<juce::String, 15> drumPadNames {};
+    static constexpr int scopeEnvelopeBins = 64;
     std::array<float, 32> trace {};
     int traceCount = 0;
+    std::array<float, scopeEnvelopeBins> scopeLeftEnv {};
+    std::array<float, scopeEnvelopeBins> scopeRightEnv {};
+    int scopeEnvCount = 0;
 };
 
 struct DeviceParameterBridge

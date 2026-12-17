@@ -281,7 +281,7 @@ public:
         : juce::AudioProcessorEditor (effect),
           processor (effect),
           body (effect),
-          shell ({}, {}, mx::MxSizeClass::L)
+          shell ("Meter Master", "PEAK / RMS & CORRELATION", mx::MxSizeClass::L)
     {
         modeSelector.addItemList (juce::StringArray { "Stereo", "Link", "M/S" }, 1);
         modeSelector.setSelectedId (1, juce::dontSendNotification);

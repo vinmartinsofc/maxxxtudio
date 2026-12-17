@@ -140,7 +140,7 @@ public:
             const auto x = inset.getX() + inset.getWidth() * time / length;
             const auto top = inset.getBottom() - inset.getHeight() * juce::jlimit (0.0f, 1.0f, level);
             g.setColour (i == 0 && std::abs (time) < 0.0001f
-                             ? juce::Colour (0xffffc857) : theme::accent());
+                             ? juce::Colour (0xff7dd3fc) : theme::accent());
             g.fillRoundedRectangle (x - 3.0f, top, 6.0f, inset.getBottom() - top, 2.0f);
         }
         g.setColour (theme::textDim());

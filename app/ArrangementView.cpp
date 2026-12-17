@@ -2,6 +2,7 @@
 #include "AppModalDialog.h"
 #include "AudioEngine.h"
 #include "Icons.h"
+#include "PeakReadoutPill.h"
 #include "StereoLevelMeter.h"
 #include "ThemeKnobSlider.h"
 #include "WaveformDisplay.h"
@@ -1358,9 +1359,9 @@ public:
 
                     const bool selected = isClipSelected (t.id, clip->id, true);
                     const auto clipFill = theme::work().interpolatedWith (
-                        clipColour, selected ? 0.32f : 0.22f);
+                        clipColour, selected ? 0.24f : 0.14f);
                     g.setColour (clipFill);
-                    g.fillRoundedRectangle (r, 4.0f);
+                    g.fillRoundedRectangle (r, 5.0f);
                     if (t.collapsed)
                     {
                         g.setColour (waveformClipHeaderTextColour (clipFill));
@@ -1369,33 +1370,26 @@ public:
                         if (! clip->enabled)
                         {
                             g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
-                            g.fillRoundedRectangle (r, 4.0f);
+                            g.fillRoundedRectangle (r, 5.0f);
                         }
                         if (selected)
                         {
                             g.setColour (theme::ThemeColors::text_primary);
-                            g.drawRoundedRectangle (r, 4.0f, 1.6f);
+                            g.drawRoundedRectangle (r, 5.0f, 1.6f);
                         }
                         continue;
                     }
                     g.saveState();
                     juce::Path clipShape;
-                    clipShape.addRoundedRectangle (r, 4.0f);
+                    clipShape.addRoundedRectangle (r, 5.0f);
                     g.reduceClipRegion (clipShape);
-                    const auto headerColour = clipColour.darker (0.18f);
-                    g.setColour (headerColour);
-                    g.fillRect (r.withHeight (16.0f));
-                    g.setColour (headerColour.brighter (0.18f).withAlpha (0.35f));
-                    g.drawHorizontalLine (juce::roundToInt (r.getY()), r.getX(), r.getRight());
-                    g.setColour (clipColour.darker (0.38f).withAlpha (0.85f));
-                    g.drawHorizontalLine (juce::roundToInt (r.getY() + 16.0f), r.getX(), r.getRight());
-                    g.setColour (waveformClipHeaderTextColour (headerColour));
-                    g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
-                    g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (6).withHeight (16),
+                    g.setColour (clipColour.withAlpha (0.14f));
+                    g.fillRect (r.withHeight (17.0f));
+                    g.setColour (theme::ThemeColors::text_primary.withAlpha (0.94f));
+                    g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
+                    g.drawText (clip->name, r.toNearestInt().withTrimmedLeft (7).withHeight (17),
                                 juce::Justification::centredLeft, true);
                     const auto waveformArea = r.withY (r.getY() + 17.0f).withHeight (r.getHeight() - 17.0f);
-                    g.setColour (theme::workAlternate().interpolatedWith (clipColour, 0.06f));
-                    g.fillRect (waveformArea);
                     const auto audioData = owner.audioDataProvider
                         ? owner.audioDataProvider (clip->filePath) : nullptr;
                     const double sourceDuration = audioData != nullptr
@@ -1403,7 +1397,7 @@ public:
                         ? audioData->durationSeconds
                         : std::max (clip->sourceLoopEndSeconds,
                                     clip->sourceOffsetSeconds + clip->durationSeconds);
-                    drawWaveform (g, *clip, waveformArea, clipColour.brighter (0.42f),
+                    drawWaveform (g, *clip, waveformArea, clipColour.brighter (0.40f),
                         audioData, sourceDuration, owner.bpm);
                     if (clip->sourceOffsetSeconds > 1.0e-6)
                     {
@@ -1536,12 +1530,12 @@ public:
                     if (selected)
                     {
                         g.setColour (theme::ThemeColors::text_primary);
-                        g.drawRoundedRectangle (r, 4.0f, 1.6f);
+                        g.drawRoundedRectangle (r, 5.0f, 1.6f);
                     }
                     else
                     {
-                        g.setColour (clipColour.withAlpha (0.8f));
-                        g.drawRoundedRectangle (r, 4.0f, 0.8f);
+                        g.setColour (clipColour.withAlpha (0.78f));
+                        g.drawRoundedRectangle (r, 5.0f, 1.1f);
                     }
                 }
                 continue;
@@ -1561,9 +1555,9 @@ public:
 
                 const bool sel = isClipSelected (t.id, p->id, false);
                 const auto clipFill = theme::work().interpolatedWith (
-                    clipColour, sel ? 0.32f : 0.22f);
+                    clipColour, sel ? 0.24f : 0.14f);
                 g.setColour (clipFill);
-                g.fillRoundedRectangle (r, 4.0f);
+                g.fillRoundedRectangle (r, 5.0f);
                 if (t.collapsed)
                 {
                     g.setColour (waveformClipHeaderTextColour (clipFill));
@@ -1573,31 +1567,26 @@ public:
                     if (! p->enabled)
                     {
                         g.setColour (theme::ThemeColors::bg_canvas.withAlpha (0.62f));
-                        g.fillRoundedRectangle (r, 4.0f);
+                        g.fillRoundedRectangle (r, 5.0f);
                     }
                     if (sel)
                     {
                         g.setColour (theme::ThemeColors::text_primary);
-                        g.drawRoundedRectangle (r, 4.0f, 1.6f);
+                        g.drawRoundedRectangle (r, 5.0f, 1.6f);
                     }
                     continue;
                 }
 
                 g.saveState();
                 juce::Path clipShape;
-                clipShape.addRoundedRectangle (r, 4.0f);
+                clipShape.addRoundedRectangle (r, 5.0f);
                 g.reduceClipRegion (clipShape);
-                const auto headerColour = clipColour.darker (0.18f);
-                g.setColour (headerColour);
-                g.fillRect (r.withHeight (16.0f));
-                g.setColour (headerColour.brighter (0.18f).withAlpha (0.35f));
-                g.drawHorizontalLine (juce::roundToInt (r.getY()), r.getX(), r.getRight());
-                g.setColour (clipColour.darker (0.38f).withAlpha (0.85f));
-                g.drawHorizontalLine (juce::roundToInt (r.getY() + 16.0f), r.getX(), r.getRight());
-                g.setColour (waveformClipHeaderTextColour (headerColour));
-                g.setFont (theme::fontOptions (11.5f, juce::Font::bold));
+                g.setColour (clipColour.withAlpha (0.14f));
+                g.fillRect (r.withHeight (17.0f));
+                g.setColour (theme::ThemeColors::text_primary.withAlpha (0.94f));
+                g.setFont (theme::fontOptions (11.0f, juce::Font::bold));
                 g.drawText (p->name.empty() ? juce::String ("Clip") : juce::String (p->name),
-                            r.toNearestInt().withTrimmedLeft (6).withHeight (16),
+                            r.toNearestInt().withTrimmedLeft (7).withHeight (17),
                             juce::Justification::centredLeft, true);
 
                 const auto& notes = p->clip.notes();
@@ -1606,22 +1595,23 @@ public:
                     int lo = 127, hi = 0;
                     for (const auto& n : notes) { lo = std::min (lo, n.pitch); hi = std::max (hi, n.pitch); }
                     const int pitchSpan = std::max (hi - lo, 11);
-                    const auto area = r.reduced (2.0f).withTrimmedTop (14.0f);
-                    const float previewHeight = area.getHeight() * 0.38f;
+                    const auto area = r.reduced (2.0f).withTrimmedTop (15.0f);
+                    const float previewHeight = area.getHeight() * 0.44f;
                     const float previewTop = area.getCentreY() - previewHeight * 0.5f;
                     const float noteHeight = std::clamp (
-                        previewHeight / static_cast<float> (pitchSpan + 1) * 0.7f,
-                        1.5f, 2.4f);
-                    g.setColour (clipColour.brighter (0.25f).withAlpha (0.84f));
+                        previewHeight / static_cast<float> (pitchSpan + 1) * 0.85f,
+                        2.0f, 3.0f);
+                    g.setColour (clipColour.brighter (0.32f).withAlpha (0.88f));
                     for (const auto& n : notes)
                     {
                         const float pitchPosition = hi == lo ? 0.5f
                             : static_cast<float> (n.pitch - lo) / static_cast<float> (pitchSpan);
                         const float y = previewTop + (1.0f - pitchPosition) * previewHeight
                                       - noteHeight * 0.5f;
-                        g.fillRect (r.getX() + static_cast<float> (n.startBeats * ppb), y,
-                                    std::max (1.5f, static_cast<float> (n.lengthBeats * ppb)),
-                                    noteHeight);
+                        g.fillRoundedRectangle (
+                            r.getX() + static_cast<float> (n.startBeats * ppb), y,
+                            std::max (2.0f, static_cast<float> (n.lengthBeats * ppb)),
+                            noteHeight, 1.2f);
                     }
                 }
                 if (! p->enabled)
@@ -1638,12 +1628,12 @@ public:
                 if (sel)
                 {
                     g.setColour (theme::ThemeColors::text_primary);
-                    g.drawRoundedRectangle (r, 4.0f, 1.6f);
+                    g.drawRoundedRectangle (r, 5.0f, 1.6f);
                 }
                 else
                 {
-                    g.setColour (clipColour.withAlpha (0.8f));
-                    g.drawRoundedRectangle (r, 4.0f, 0.8f);
+                    g.setColour (clipColour.withAlpha (0.78f));
+                    g.drawRoundedRectangle (r, 5.0f, 1.1f);
                 }
             }
         }
@@ -7518,7 +7508,7 @@ private:
     static juce::String formatDb (double gain)
     {
         if (gain <= 0.001)
-            return juce::String::fromUTF8 ("\xe2\x88\x92\xe2\x88\x9e");
+            return "-inf";
         const auto db = roll::gainToDecibels (static_cast<float> (gain));
         return (db > 0.05f ? "+" : "") + juce::String (db, 0) + " dB";
     }
@@ -7844,9 +7834,10 @@ public:
         };
 
         panLabel.setText ("PAN", juce::dontSendNotification);
-        panLabel.setFont (Fonts::label (10.0f));
+        panLabel.setFont (Fonts::label (9.0f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (Fonts::mono (10.5f));
+        panLabel.setJustificationType (juce::Justification::centredLeft);
+        panValue.setFont (Fonts::mono (9.5f));
         panValue.setColour (juce::Label::textColourId, theme::text());
         panValue.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
         panValue.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
@@ -7859,9 +7850,9 @@ public:
                             theme::accent().withAlpha (0.35f));
         panValue.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
         panValue.setColour (juce::CaretComponent::caretColourId, theme::text());
-        panValue.setJustificationType (juce::Justification::centredRight);
-        pan.setSliderStyle (juce::Slider::LinearHorizontal);
-        pan.setComponentID ("header-fader-pan");
+        panValue.setJustificationType (juce::Justification::centred);
+        pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        pan.setComponentID ("header-knob-pan");
         pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         const juce::String panTooltip ("Pan - double-click to center");
         pan.setTooltip (panTooltip);
@@ -7903,8 +7894,8 @@ public:
         pan.setDoubleClickReturnValue (true, 0.0);
         updatePanText (t->pan);
 
-        volume.setSliderStyle (juce::Slider::LinearHorizontal);
-        volume.setComponentID ("header-fader-volume");
+        volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        volume.setComponentID ("header-knob-volume");
         volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         const juce::String volumeTooltip ("Volume - double-click to reset");
         volume.setTooltip (volumeTooltip);
@@ -7926,9 +7917,10 @@ public:
             return (db >= 0.05f ? juce::String ("+") : juce::String()) + juce::String (db, 1) + " dB";
         };
         volumeLabel.setText ("VOL", juce::dontSendNotification);
-        volumeLabel.setFont (Fonts::label (10.0f));
+        volumeLabel.setFont (Fonts::label (9.0f));
         volumeLabel.setColour (juce::Label::textColourId, theme::textDim());
-        volumeDb.setFont (Fonts::mono (10.5f));
+        volumeLabel.setJustificationType (juce::Justification::centredLeft);
+        volumeDb.setFont (Fonts::mono (9.5f));
         volumeDb.setColour (juce::Label::textColourId, theme::text());
         volumeDb.setColour (juce::Label::backgroundColourId, theme::ThemeColors::transparent);
         volumeDb.setColour (juce::Label::outlineColourId, theme::ThemeColors::transparent);
@@ -7941,7 +7933,7 @@ public:
                             theme::accent().withAlpha (0.35f));
         volumeDb.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
         volumeDb.setColour (juce::CaretComponent::caretColourId, theme::text());
-        volumeDb.setJustificationType (juce::Justification::centredRight);
+        volumeDb.setJustificationType (juce::Justification::centred);
         volume.setColour (juce::Slider::textBoxTextColourId, theme::text());
         volume.setColour (juce::Slider::textBoxBackgroundColourId,
                           theme::background().darker (0.55f));
@@ -8235,9 +8227,10 @@ public:
         const bool collapsed = track != nullptr && track->collapsed;
         const bool showSends = ! collapsed && ! sendControls.empty();
         const bool multiple = sendControls.size() > 1;
+        const int sendY = std::max (49, getHeight() - 21);
         sendSelectorButton.setVisible (showSends && multiple);
         if (showSends && multiple)
-            sendSelectorButton.setBounds (10, 85, 36, 16);
+            sendSelectorButton.setBounds (10, sendY, 36, 16);
         else
             sendSelectorButton.setBounds ({});
 
@@ -8249,7 +8242,7 @@ public:
             control->setVisible (active);
             control->setNameVisible (! multiple);
             if (active)
-                control->setBounds (controlX, 85, controlW, 16);
+                control->setBounds (controlX, sendY, controlW, 16);
         }
         updateSendSelectorAppearance();
     }
@@ -8598,13 +8591,30 @@ public:
                                          std::max (0, controlsRight - (isFrozen ? 62 : 10)), 18);
         }
 
-        volumeLabel.setBounds (10, 49, 26, 16);
-        const int sliderWidth = std::max (0, controlsRight - 38 - 4 - 50);
-        volume.setBounds (38, 49, sliderWidth, 16);
-        volumeDb.setBounds (42 + sliderWidth, 49, 50, 16);
-        panLabel.setBounds (10, 67, 26, 16);
-        pan.setBounds (38, 67, sliderWidth, 16);
-        panValue.setBounds (42 + sliderWidth, 67, 50, 16);
+        const int controlsWidth = std::max (0, controlsRight - 10);
+        constexpr int cellGap = 6;
+        const int volCellWidth = std::max (0, (controlsWidth - cellGap) / 2);
+        const int panCellWidth = std::max (0, controlsWidth - cellGap - volCellWidth);
+        const int rowTop = 48;
+        const int rowBottom = showSends ? std::max (rowTop + 28, getHeight() - 24)
+                                        : std::max (rowTop + 28, getHeight() - 8);
+        const int knobRowHeight = std::max (26, rowBottom - rowTop);
+        const int knobSize = std::clamp (knobRowHeight - 2, 26, 32);
+
+        const auto layoutKnobCell = [&] (int x, int cellWidth, juce::Slider& knob,
+                                         juce::Label& caption, juce::Label& valueField)
+        {
+            const int knobY = rowTop + (knobRowHeight - knobSize) / 2;
+            knob.setBounds (x, knobY, knobSize, knobSize);
+            const int textX = x + knobSize + 5;
+            const int textW = std::max (0, x + cellWidth - textX);
+            const int stackTop = rowTop + std::max (0, (knobRowHeight - 28) / 2);
+            caption.setBounds (textX, stackTop, textW, 11);
+            valueField.setBounds (textX, stackTop + 12, textW, 16);
+        };
+
+        layoutKnobCell (10, volCellWidth, volume, volumeLabel, volumeDb);
+        layoutKnobCell (10 + volCellWidth + cellGap, panCellWidth, pan, panLabel, panValue);
         sendLabel.setBounds ({});
         frozenBadge.setVisible (isFrozen && ! collapsed);
         refreshSendControlBounds();
@@ -8873,7 +8883,7 @@ public:
         addAndMakeVisible (foldButton);
         addAndMakeVisible (volume);
         addAndMakeVisible (masterVolumeDbLabel);
-        addAndMakeVisible (peakDbLabel);
+        addAndMakeVisible (peakReadout);
         addAndMakeVisible (panLabel);
         addAndMakeVisible (pan);
         addAndMakeVisible (panValue);
@@ -8923,8 +8933,8 @@ public:
         updateFoldButton();
 
         volume.bipolar = false;
-        volume.setSliderStyle (juce::Slider::LinearHorizontal);
-        volume.setComponentID ("header-fader-volume");
+        volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        volume.setComponentID ("header-knob-volume");
         volume.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         volume.setRange (-60.0, 6.0, 0.1);
         volume.rotaryFullScaleValue = 0.0;
@@ -8952,7 +8962,7 @@ public:
                           theme::accent().withAlpha (0.35f));
         volume.setColour (juce::Slider::trackColourId, initialMasterColour);
         volume.setColour (juce::Slider::thumbColourId, theme::accent());
-        masterVolumeDbLabel.setFont (Fonts::mono (10.5f));
+        masterVolumeDbLabel.setFont (Fonts::mono (9.5f));
         masterVolumeDbLabel.setColour (juce::Label::textColourId, theme::text());
         masterVolumeDbLabel.setColour (juce::Label::backgroundColourId,
                                        theme::ThemeColors::transparent);
@@ -8967,7 +8977,7 @@ public:
                                        theme::accent().withAlpha (0.35f));
         masterVolumeDbLabel.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
         masterVolumeDbLabel.setColour (juce::CaretComponent::caretColourId, theme::text());
-        masterVolumeDbLabel.setJustificationType (juce::Justification::centredRight);
+        masterVolumeDbLabel.setJustificationType (juce::Justification::centred);
         updateMasterVolumeDbText (0.0f);
         volume.onDragStart = [this, volumeTooltip]
         {
@@ -8983,9 +8993,10 @@ public:
         };
 
         panLabel.setText ("PAN", juce::dontSendNotification);
-        panLabel.setFont (Fonts::label (10.0f));
+        panLabel.setFont (Fonts::label (9.0f));
         panLabel.setColour (juce::Label::textColourId, theme::textDim());
-        panValue.setFont (Fonts::mono (10.5f));
+        panLabel.setJustificationType (juce::Justification::centredLeft);
+        panValue.setFont (Fonts::mono (9.5f));
         panValue.setColour (juce::Label::textColourId, theme::text());
         panValue.setColour (juce::Label::backgroundColourId,
                             theme::ThemeColors::transparent);
@@ -9000,9 +9011,9 @@ public:
                             theme::accent().withAlpha (0.35f));
         panValue.setColour (juce::TextEditor::highlightedTextColourId, theme::text());
         panValue.setColour (juce::CaretComponent::caretColourId, theme::text());
-        panValue.setJustificationType (juce::Justification::centredRight);
-        pan.setSliderStyle (juce::Slider::LinearHorizontal);
-        pan.setComponentID ("header-fader-pan");
+        panValue.setJustificationType (juce::Justification::centred);
+        pan.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        pan.setComponentID ("header-knob-pan");
         pan.centreValue = 0.0;
         pan.bipolar = true;
         pan.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -9063,15 +9074,17 @@ public:
             project.endEdit();
         };
 
-        peakDbLabel.setFont (Fonts::mono (11.0f));
-        peakDbLabel.setColour (juce::Label::textColourId, theme::ThemeColors::transparent);
-        peakDbLabel.setJustificationType (juce::Justification::centredRight);
-        peakDbLabel.setTooltip (theme::ui ("Master peak; click the meter to reset it."));
-        peakDbLabel.setInterceptsMouseClicks (false, false);
-        updatePeakDbText (0.0f);
+        peakReadout.setTooltip (theme::ui ("Master peak; click the meter to reset it."));
+        peakReadout.onReset = [this]
+        {
+            project.selectTrack (0);
+            owner.grabFocus();
+            if (owner.onMasterPeakReset)
+                owner.onMasterPeakReset();
+        };
         meter.onReset = [this]
         {
-            resetPeakReadout();
+            peakReadout.reset();
             if (owner.onMasterPeakReset)
                 owner.onMasterPeakReset();
         };
@@ -9134,7 +9147,7 @@ public:
         clearClipOnPlaybackStart();
         leftPeak = rightPeak = p;
         meter.setLevels (p, p, leftRms, rightRms);
-        updatePeakDbText (p);
+        peakReadout.updatePeakLevel (p);
     }
 
     void setStereoPeaks (float left, float right)
@@ -9153,7 +9166,7 @@ public:
         leftRms = leftRmsIn;
         rightRms = rightRmsIn;
         meter.setLevels (leftPeak, rightPeak, leftRms, rightRms);
-        updatePeakDbText (std::max (left, right));
+        peakReadout.updatePeakLevel (std::max (left, right));
     }
 
     void refreshText()
@@ -9205,44 +9218,6 @@ public:
         panValue.setText (text, juce::dontSendNotification);
     }
 
-    void updatePeakDbText (float level)
-    {
-        const double now = juce::Time::getMillisecondCounterHiRes();
-        const float currentDb = level > 0.000001f
-            ? std::clamp (roll::gainToDecibels (level), -60.0f, 6.0f) : -60.0f;
-        const float elapsedSeconds = lastPeakUpdateMs > 0.0
-            ? static_cast<float> (std::clamp ((now - lastPeakUpdateMs) / 1000.0, 0.0, 0.1))
-            : 0.0f;
-        lastPeakUpdateMs = now;
-        if (currentDb > peakDisplayDb)
-        {
-            peakDisplayDb = currentDb;
-            peakHoldUntilMs = now + 1500.0;
-        }
-        else if (now >= peakHoldUntilMs)
-        {
-            peakDisplayDb = std::max (currentDb, peakDisplayDb - 26.0f * elapsedSeconds);
-        }
-
-        const auto text = peakDisplayDb <= -60.0f
-            ? juce::String ("-inf dB")
-            : std::abs (peakDisplayDb) < 0.05f
-                ? juce::String ("0.0 dB")
-                : (peakDisplayDb >= 0.05f ? "+" : "")
-                    + juce::String (peakDisplayDb, 1) + " dB";
-        if (peakDbLabel.getText() != text)
-            peakDbLabel.setText (text, juce::dontSendNotification);
-        peakDbLabel.setColour (juce::Label::textColourId, theme::ThemeColors::transparent);
-    }
-
-    void resetPeakReadout()
-    {
-        peakDisplayDb = -60.0f;
-        peakHoldUntilMs = 0.0;
-        lastPeakUpdateMs = juce::Time::getMillisecondCounterHiRes();
-        updatePeakDbText (0.0f);
-    }
-
     void updateMasterVolumeDbText (float db)
     {
         const juce::String text = db <= -59.5f
@@ -9268,8 +9243,6 @@ public:
             drawRecessedDbPill (g, masterVolumeDbLabel.getBounds());
         if (panValue.isVisible())
             drawRecessedDbPill (g, panValue.getBounds());
-        if (peakDbLabel.isVisible())
-            drawRecessedDbPill (g, peakDbLabel.getBounds());
         if (! collapsed && meter.isVisible())
             drawMeterBayWell (g, meter.getBounds());
         drawMasterBusIcon (g, typeIconBounds.toFloat(), masterColour);
@@ -9283,7 +9256,7 @@ public:
                         10, 28, std::max (0, meter.getX() - 18), 18,
                         juce::Justification::centredLeft, true);
             g.setColour (theme::textDim());
-            g.setFont (Fonts::label (10.0f));
+            g.setFont (Fonts::label (9.0f));
             g.drawText ("VOL", volumeLabelBounds, juce::Justification::centredLeft, true);
         }
     }
@@ -9297,23 +9270,6 @@ public:
             g.setFont (Fonts::label (9.0f));
             g.drawText ("OUT", meter.getX() - 3, meter.getBottom() + 3,
                         meter.getWidth() + 6, 12, juce::Justification::centred, false);
-        }
-
-        if (peakDbLabel.isVisible())
-        {
-            const auto pill = peakDbLabel.getBounds();
-            const auto dotBounds = juce::Rectangle<float> (
-                static_cast<float> (pill.getX() + 5),
-                static_cast<float> (pill.getCentreY()) - 2.5f, 5.0f, 5.0f);
-            g.setColour (peakDisplayDb >= 0.0f ? theme::recording()
-                                               : theme::textDim().withAlpha (0.75f));
-            g.fillEllipse (dotBounds);
-
-            auto textArea = pill.withTrimmedLeft (12).withTrimmedRight (5);
-            g.setColour (peakDisplayDb >= 0.0f ? theme::recording() : theme::textDim());
-            g.setFont (Fonts::mono (10.0f));
-            g.drawFittedText (peakDbLabel.getText(), textArea,
-                              juce::Justification::centredRight, 1);
         }
 
         if (! pluginDragOver)
@@ -9345,14 +9301,14 @@ public:
         const int peakWidth = availablePeakWidth >= 32
             ? std::min (maximumPeakWidth, availablePeakWidth) : 0;
         const int peakX = controlsRight - peakWidth;
-        peakDbLabel.setVisible (peakWidth > 0);
+        peakReadout.setVisible (peakWidth > 0);
 
         if (collapsed)
         {
             const int rowY = std::max (0, (getHeight() - 20) / 2);
             foldButton.setBounds (8, rowY, 20, 20);
             typeIconBounds = { 31, std::max (0, (getHeight() - 14) / 2), 14, 14 };
-            peakDbLabel.setBounds (peakX, std::max (0, (getHeight() - 18) / 2), peakWidth, 18);
+            peakReadout.setBounds (peakX, std::max (0, (getHeight() - 18) / 2), peakWidth, 18);
             name.setBounds (masterNameX, rowY,
                             std::max (40, (peakWidth > 0 ? peakX : controlsRight) - masterNameX - labelGap), 20);
             masterVolumeDbLabel.setBounds ({});
@@ -9368,7 +9324,7 @@ public:
 
         foldButton.setBounds (8, 3, 20, 20);
         typeIconBounds = { 31, 5, 16, 16 };
-        peakDbLabel.setBounds (peakX, 4, peakWidth, 18);
+        peakReadout.setBounds (peakX, 4, peakWidth, 18);
         name.setBounds (masterNameX, 3,
                         std::max (40, (peakWidth > 0 ? peakX : controlsRight) - masterNameX - labelGap), 20);
         volume.setVisible (true);
@@ -9376,13 +9332,30 @@ public:
         panLabel.setVisible (true);
         pan.setVisible (true);
         panValue.setVisible (true);
-        volumeLabelBounds = { 10, 49, 26, 16 };
-        const int sliderWidth = std::max (0, controlsRight - 38 - 4 - 50);
-        volume.setBounds (38, 49, sliderWidth, 16);
-        masterVolumeDbLabel.setBounds (42 + sliderWidth, 49, 50, 16);
-        panLabel.setBounds (10, 67, 26, 16);
-        pan.setBounds (38, 67, sliderWidth, 16);
-        panValue.setBounds (42 + sliderWidth, 67, 50, 16);
+        const int controlsWidth = std::max (0, controlsRight - 10);
+        constexpr int cellGap = 8;
+        const int volCellWidth = std::max (0, (controlsWidth - cellGap) / 2);
+        const int panCellWidth = std::max (0, controlsWidth - cellGap - volCellWidth);
+        constexpr int rowTop = 50;
+        const int knobRowHeight = std::max (28, getHeight() - rowTop - 8);
+        const int knobSize = std::clamp (knobRowHeight - 4, 28, 36);
+
+        const int volKnobY = rowTop + (knobRowHeight - knobSize) / 2;
+        volume.setBounds (10, volKnobY, knobSize, knobSize);
+        const int volTextX = 10 + knobSize + 6;
+        const int volTextW = std::max (0, 10 + volCellWidth - volTextX);
+        const int volStackTop = rowTop + std::max (0, (knobRowHeight - 28) / 2);
+        volumeLabelBounds = { volTextX, volStackTop, volTextW, 11 };
+        masterVolumeDbLabel.setBounds (volTextX, volStackTop + 12, volTextW, 16);
+
+        const int panX = 10 + volCellWidth + cellGap;
+        const int panKnobY = rowTop + (knobRowHeight - knobSize) / 2;
+        pan.setBounds (panX, panKnobY, knobSize, knobSize);
+        const int panTextX = panX + knobSize + 6;
+        const int panTextW = std::max (0, panX + panCellWidth - panTextX);
+        const int panStackTop = rowTop + std::max (0, (knobRowHeight - 28) / 2);
+        panLabel.setBounds (panTextX, panStackTop, panTextW, 11);
+        panValue.setBounds (panTextX, panStackTop + 12, panTextW, 16);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -9398,10 +9371,9 @@ public:
         project.selectTrack (0);
         owner.grabFocus();
 
-        if (peakDbLabel.getBounds().contains (e.getPosition())
-            || meter.getBounds().contains (e.getPosition()))
+        if (meter.getBounds().contains (e.getPosition()))
         {
-            resetPeakReadout();
+            peakReadout.reset();
             if (owner.onMasterPeakReset)
                 owner.onMasterPeakReset();
             repaint();
@@ -9466,14 +9438,13 @@ private:
     ProjectModel& project;
     ArrangementView& owner;
     StereoLevelMeter meter { StereoLevelMeter::Density::Detailed };
-    juce::Label name, peakDbLabel, masterVolumeDbLabel, panLabel, panValue;
+    PeakReadoutPill peakReadout;
+    juce::Label name, masterVolumeDbLabel, panLabel, panValue;
     IconActionButton foldButton { icons::IconId::ChevronDown, "Collapse Master" };
     MixerKnobSlider volume;
     MixerKnobSlider pan;
     juce::Rectangle<int> volumeLabelBounds;
     juce::Rectangle<int> typeIconBounds;
-    float peakDisplayDb = -60.0f;
-    double peakHoldUntilMs = 0.0, lastPeakUpdateMs = 0.0;
     float leftPeak = 0.0f, rightPeak = 0.0f, leftRms = 0.0f, rightRms = 0.0f;
     bool pluginDragOver = false, playbackWasPlaying = false;
 };

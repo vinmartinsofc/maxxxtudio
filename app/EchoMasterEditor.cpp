@@ -9,6 +9,7 @@
 #include "MxLayoutTokens.h"
 #include "MxPanel.h"
 #include "MxPluginShell.h"
+#include "MxABStateHelper.h"
 #include "MxPresetController.h"
 #include "MxPresetManager.h"
 #include "MxSkin.h"
@@ -1343,12 +1344,19 @@ public:
           processor (effect),
           state (effect.getParameters()),
           skin (mx::MxSkin::current()),
-          shell (juce::String(), juce::String(), mx::MxSizeClass::L),
+          shell ("Echo Master", "TAPE / RHYTHM ECHO", mx::MxSizeClass::L),
           mainArea (state, processor),
           secondaryPanels (state, processor)
     {
-        skin.textureOpacity = 0.12f;
+        skin.textureOpacity = 0.04f;
         shell.setPresetControlsVisible (true);
+        shell.setABControlVisible (true);
+        abState.initialise (processor);
+        shell.onABToggled = [this] (bool toB)
+        {
+            abState.swapTo (processor, toB);
+            updateUi();
+        };
         shell.setSkin (skin);
         mainArea.setSkin (skin);
         secondaryPanels.setSkin (skin);
@@ -1398,6 +1406,7 @@ public:
             });
         presetController = std::make_unique<mx::MxPresetController> (shell, *presetManager);
         presetController->onPresetLoaded = [this] { updateUi(); };
+        shell.setResetControlVisible (true);
         shell.onResetRequested = [this]
         {
             juce::String error;
@@ -1467,6 +1476,7 @@ private:
     juce::AudioProcessorValueTreeState& state;
     mx::MxSkin skin;
     mx::MxPluginShell shell;
+    MxAudioProcessorABState abState;
     EchoMainArea mainArea;
     EchoSecondaryPanels secondaryPanels;
     std::unique_ptr<mx::MxPresetManager> presetManager;

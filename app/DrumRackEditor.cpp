@@ -46,24 +46,6 @@ bool isSharpPad (int pad)
 {
     return pad == 1 || pad == 3 || pad == 6 || pad == 8 || pad == 10 || pad == 13;
 }
-
-juce::Image tintMask (const juce::Image& mask, juce::Colour colour, float opacity)
-{
-    if (mask.isNull())
-        return {};
-
-    juce::Image tinted (juce::Image::ARGB, mask.getWidth(), mask.getHeight(), true);
-    juce::Image::BitmapData source (mask, juce::Image::BitmapData::readOnly);
-    juce::Image::BitmapData destination (tinted, juce::Image::BitmapData::writeOnly);
-    for (int y = 0; y < mask.getHeight(); ++y)
-        for (int x = 0; x < mask.getWidth(); ++x)
-        {
-            const auto alpha = source.getPixelColour (x, y).getAlpha() / 255.0f * opacity;
-            destination.setPixelColour (x, y, colour.withAlpha (alpha));
-        }
-
-    return tinted;
-}
 }
 
 class DrumRackEditor::PadButton final : public juce::TextButton,
@@ -99,60 +81,91 @@ public:
         repaint();
     }
 
-    void paintButton (juce::Graphics& graphics, bool mouseOver, bool) override
+    void paintButton (juce::Graphics& graphics, bool mouseOver, bool isButtonDown) override
     {
-        const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-        const auto asset = ! isEnabled() ? (hasSample ? mx::Asset::lavaPadLoaded
-                                                      : mx::Asset::lavaPadEmpty)
-            : triggerAlpha > 0.0f ? mx::Asset::lavaPadPressed
-            : selected ? mx::Asset::lavaPadSelected
-            : mouseOver ? mx::Asset::lavaPadHover
-            : hasSample ? mx::Asset::lavaPadLoaded : mx::Asset::lavaPadEmpty;
-        const auto texture = mx::MxAssets::getImage (
-            asset, getWidth(), getHeight(), getDesktopScaleFactor());
-        if (texture.isValid())
-            graphics.drawImage (texture, bounds);
-        else
-        {
-            graphics.setColour (skin.panelBottom);
-            graphics.fillRoundedRectangle (bounds, 5.0f);
-        }
+        const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+        constexpr float cornerRadius = 6.0f;
+        const auto activePulse = juce::jlimit (0.0f, 1.0f, isButtonDown ? 1.0f : triggerAlpha);
+        const auto topColour = ! isEnabled()
+            ? skin.panelBottom.darker (0.12f)
+            : isButtonDown
+                ? skin.panelBottom
+                : hasSample
+                    ? skin.sectionGradientTop.brighter (mouseOver ? 0.14f : 0.06f)
+                    : skin.meterWell.brighter (mouseOver ? 0.12f : 0.05f);
+        const auto bottomColour = ! isEnabled()
+            ? skin.meterWell
+            : hasSample
+                ? skin.sectionGradientBottom.brighter (mouseOver ? 0.08f : 0.02f)
+                : skin.panelBottom.darker (mouseOver ? 0.0f : 0.06f);
+
+        graphics.setGradientFill (juce::ColourGradient (
+            topColour, bounds.getX(), bounds.getY(),
+            bottomColour, bounds.getX(), bounds.getBottom(), false));
+        graphics.fillRoundedRectangle (bounds, cornerRadius);
 
         if (sharp)
         {
-            graphics.setColour (skin.windowBackground.withAlpha (0.12f));
-            graphics.fillRoundedRectangle (bounds, 5.0f);
+            graphics.setColour (skin.windowBackground.withAlpha (0.20f));
+            graphics.fillRoundedRectangle (bounds, cornerRadius);
         }
-        if (selected && rimGlowCache.isValid())
-            graphics.drawImage (rimGlowCache, bounds);
-        if (triggerAlpha > 0.0f && rimGlowCache.isValid())
+
+        if (selected || activePulse > 0.0f)
         {
-            graphics.setOpacity (triggerAlpha);
-            graphics.drawImageWithin (rimGlowCache, 0, 0, getWidth(), getHeight(),
-                                      juce::RectanglePlacement::stretchToFit, false);
-            graphics.setOpacity (1.0f);
+            const auto tintAlpha = selected ? 0.08f : 0.0f;
+            graphics.setColour (skin.accent.withAlpha (tintAlpha + 0.16f * activePulse));
+            graphics.fillRoundedRectangle (bounds, cornerRadius);
         }
+
+        graphics.setColour (skin.plateTopHighlight.withAlpha (isEnabled() ? 0.65f : 0.25f));
+        graphics.drawLine (bounds.getX() + cornerRadius, bounds.getY() + 0.75f,
+                           bounds.getRight() - cornerRadius, bounds.getY() + 0.75f, 1.0f);
+
+        const auto borderColour = ! isEnabled() ? skin.pillInactiveBorder.withAlpha (0.45f)
+            : selected || activePulse > 0.05f ? skin.accent.withAlpha (0.85f + 0.15f * activePulse)
+            : mouseOver ? skin.textSecondary.withAlpha (0.45f)
+            : hasSample ? skin.pillInactiveBorder.brighter (0.14f)
+                        : skin.pillInactiveBorder;
+        graphics.setColour (borderColour);
+        graphics.drawRoundedRectangle (
+            bounds.reduced (0.5f), cornerRadius,
+            (selected || activePulse > 0.05f) ? 1.4f : 1.0f);
+
         if (dropTarget)
         {
             graphics.setColour ((dropAllowed ? skin.accent : skin.accentWarning)
-                                    .withAlpha (0.72f));
-            graphics.drawRoundedRectangle (bounds.reduced (1.5f), 5.0f, 1.35f);
+                                    .withAlpha (0.78f));
+            graphics.drawRoundedRectangle (bounds.reduced (1.5f), cornerRadius - 0.5f, 1.4f);
         }
 
-        const auto& led = hasSample ? ledOnCache : ledOffCache;
-        if (led.isValid())
-            graphics.drawImage (led, bounds);
+        constexpr float ledSize = 5.5f;
+        const juce::Rectangle<float> ledBounds (
+            bounds.getRight() - 12.5f, bounds.getY() + 6.5f, ledSize, ledSize);
+        if (hasSample && isEnabled())
+        {
+            graphics.setColour (skin.accentActive.withAlpha (0.26f));
+            graphics.fillEllipse (ledBounds.expanded (2.5f));
+            graphics.setColour (skin.accentActive);
+            graphics.fillEllipse (ledBounds);
+        }
+        else
+        {
+            graphics.setColour (skin.grooveDark);
+            graphics.fillEllipse (ledBounds);
+            graphics.setColour (skin.pillInactiveBorder);
+            graphics.drawEllipse (ledBounds, 0.75f);
+        }
 
         graphics.setColour (skin.textPrimary.withAlpha (isEnabled() ? 1.0f : 0.42f));
         graphics.setFont (juce::Font (Fonts::label (mx::MxLayoutTokens::labelFontSize))
                               .withStyle (juce::Font::bold));
         graphics.drawText (key, juce::Rectangle<float> (bounds.getX() + 6.0f,
-                           bounds.getY() + 4.0f, bounds.getWidth() - 20.0f, 15.0f),
+                           bounds.getY() + 4.0f, bounds.getWidth() - 22.0f, 15.0f),
                            juce::Justification::centredLeft, true);
 
         const auto sampleBounds = juce::Rectangle<float> (
-            bounds.getX() + 5.0f, bounds.getBottom() - 20.0f,
-            bounds.getWidth() - 10.0f, 13.0f);
+            bounds.getX() + 6.0f, bounds.getBottom() - 20.0f,
+            bounds.getWidth() - 12.0f, 13.0f);
         const auto sampleFont = juce::Font (Fonts::label (Fonts::TextTokens::minimumText));
         graphics.setColour (skin.textSecondary.withAlpha (isEnabled() ? 1.0f : 0.42f));
         graphics.setFont (sampleFont);
@@ -244,24 +257,10 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override
     {
         skin = mx::MxSkin::current (getWidth(), getHeight(), getDesktopScaleFactor());
-        rebuildCaches();
         repaint();
     }
 
-    void rebuildCaches()
-    {
-        if (getWidth() <= 0 || getHeight() <= 0)
-            return;
-
-        const auto scale = getDesktopScaleFactor();
-        const auto rimMask = mx::MxAssets::getImage (
-            mx::Asset::lavaPadSelectedRimMask, getWidth(), getHeight(), scale);
-        const auto ledMask = mx::MxAssets::getImage (
-            mx::Asset::lavaPadLedMask, getWidth(), getHeight(), scale);
-        rimGlowCache = tintMask (rimMask, skin.accent, 0.85f);
-        ledOnCache = tintMask (ledMask, skin.accentActive, 1.0f);
-        ledOffCache = tintMask (ledMask, skin.grooveDark, 0.8f);
-    }
+    void rebuildCaches() {}
 
     void updateDragPreview (const SourceDetails& details)
     {
@@ -296,7 +295,6 @@ private:
     float triggerAlpha = 0.0f;
     bool dropAllowed = true;
     mx::MxSkin skin;
-    juce::Image rimGlowCache, ledOnCache, ledOffCache;
 };
 
 DrumRackEditor::Body::Body (DrumRackEditor& editor) : owner (editor) {}
@@ -312,7 +310,7 @@ DrumRackEditor::DrumRackEditor (DrumRackProcessor& owner)
     : juce::AudioProcessorEditor (owner),
       processor (owner),
       body (*this),
-      shell ("", {}, mx::MxSizeClass::M)
+      shell ("Drum Master", "15-PAD SAMPLER", mx::MxSizeClass::M)
 {
     setResizable (false, false);
     body.setName ("drum_master_body");

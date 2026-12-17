@@ -19,10 +19,14 @@ TEST_CASE ("MxPluginShell provides the three standard size classes", "[mx-plugin
     CHECK_FALSE (shell.arePresetControlsVisible());
     shell.setPresetControlsVisible (true);
     CHECK (shell.arePresetControlsVisible());
-    shell.setResetControlVisible (false);
     CHECK_FALSE (shell.isResetControlVisible());
     shell.setResetControlVisible (true);
     CHECK (shell.isResetControlVisible());
+    shell.setResetControlVisible (false);
+    CHECK_FALSE (shell.isResetControlVisible());
+    CHECK_FALSE (shell.isABControlVisible());
+    shell.setABControlVisible (true);
+    CHECK (shell.isABControlVisible());
     CHECK (mx::MxLayoutTokens::mainKnob == 48);
     CHECK (mx::MxLayoutTokens::secondaryKnob == 36);
     CHECK (mx::MxLayoutTokens::tabButtonHeight >= 24);
@@ -266,4 +270,39 @@ TEST_CASE ("MxTabBar selects only valid secondary parameter tabs", "[mx-plugin-s
 
     tabs.setSelectedIndex (20, juce::dontSendNotification);
     CHECK (tabs.getSelectedIndex() == 2);
+}
+
+TEST_CASE ("MxPluginShell supports header left toggle, A/B comparator, and right meter rail",
+           "[mx-plugin-shell]")
+{
+    mx::MxPluginShell shell ("Harmonic Master", "CURVE / BAND SPLIT", mx::MxSizeClass::M);
+    mx::MxToggle bypass ("");
+    juce::Component display;
+    juce::Component body;
+    juce::Component sideRail;
+
+    shell.setHeaderLeftControl (&bypass, 34);
+    shell.setABControlVisible (true);
+    shell.setDisplay (&display);
+    shell.setBody (body);
+    shell.setRightSidebar (&sideRail, 88);
+    shell.resized();
+
+    CHECK (bypass.isVisible());
+    CHECK (bypass.getWidth() == 34);
+    CHECK (shell.isRightSidebarVisible());
+    CHECK (shell.getRightSidebarBounds().getWidth() == 88);
+    CHECK (shell.getDisplayBounds().getHeight() == mx::MxLayoutTokens::displayHeight (mx::MxSizeClass::M));
+    CHECK (shell.getDisplayBounds().getRight() + mx::MxLayoutTokens::gap
+           == shell.getRightSidebarBounds().getX());
+    CHECK (shell.getBodyBounds().getRight() + mx::MxLayoutTokens::gap
+           == shell.getRightSidebarBounds().getX());
+    CHECK (shell.getRightSidebarBounds().getY() == shell.getDisplayBounds().getY());
+    CHECK (shell.getRightSidebarBounds().getBottom() == shell.getBodyBounds().getBottom());
+
+    bool abState = false;
+    shell.onABToggled = [&] (bool isB) { abState = isB; };
+    shell.setABState (true);
+    CHECK (shell.isABStateB());
+    CHECK (abState);
 }

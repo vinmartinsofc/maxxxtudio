@@ -1089,9 +1089,8 @@ class MainComponent::MixerView final : public juce::Component
         {
             if (master)
                 return 146;
-            const int prePostExtra = prePost.isVisible() ? 6 : 0;
             const int sendsExtra = activeSendCount <= 0 ? 0 : (activeSendCount >= 2 ? 92 : 49);
-            return 174 + prePostExtra + sendsExtra;
+            return 154 + sendsExtra;
         }
         const juce::String& label() const noexcept { return channelLabel; }
 
@@ -1153,10 +1152,10 @@ class MainComponent::MixerView final : public juce::Component
             g.setFont (Fonts::strong (8.0f));
             g.drawText (typeTag, typePill, juce::Justification::centred, false);
 
-            // Outer console border / selection highlight
-            g.setColour (selected ? channelColour.withAlpha (0.85f)
+            // Outer console border / subtle selection highlight
+            g.setColour (selected ? theme::ThemeColors::text_secondary.withAlpha (0.55f)
                                   : theme::ThemeColors::border_subtle);
-            g.drawRoundedRectangle (bounds, theme::cardRadius, selected ? 1.4f : 1.0f);
+            g.drawRoundedRectangle (bounds, theme::cardRadius, selected ? 1.25f : 1.0f);
 
             if (! volLabelBounds.isEmpty())
             {
@@ -1214,42 +1213,10 @@ class MainComponent::MixerView final : public juce::Component
             const int pillWidth = master ? 46 : 42;
             name.setBounds (33, 5, std::max (1, getWidth() - 33 - pillWidth - 11), 18);
 
-            auto area = getLocalBounds().withTrimmedTop (29).reduced (6, 4);
+            auto area = getLocalBounds().withTrimmedTop (29).reduced (6, 5);
             constexpr int meterWidth = 34;
             meter.setBounds (area.removeFromRight (meterWidth));
-            area.removeFromRight (4);
-
-            if (! master)
-            {
-                const int btnColWidth = prePost.isVisible() ? 30 : 24;
-                auto btnCol = area.removeFromRight (btnColWidth);
-                area.removeFromRight (4);
-                if (prePost.isVisible())
-                {
-                    const int totalH = 19 + 3 + 19 + 4 + 17;
-                    auto stack = btnCol.withSizeKeepingCentre (btnColWidth, std::min (btnCol.getHeight(), totalH));
-                    mute.setBounds (stack.removeFromTop (19).withSizeKeepingCentre (22, 19));
-                    stack.removeFromTop (3);
-                    solo.setBounds (stack.removeFromTop (19).withSizeKeepingCentre (22, 19));
-                    stack.removeFromTop (4);
-                    prePost.setBounds (stack.removeFromTop (17));
-                }
-                else
-                {
-                    prePost.setBounds ({});
-                    const int totalH = 21 + 4 + 21;
-                    auto stack = btnCol.withSizeKeepingCentre (btnColWidth, std::min (btnCol.getHeight(), totalH));
-                    mute.setBounds (stack.removeFromTop (21).withSizeKeepingCentre (22, 21));
-                    stack.removeFromTop (4);
-                    solo.setBounds (stack.removeFromTop (21).withSizeKeepingCentre (22, 21));
-                }
-            }
-            else
-            {
-                mute.setBounds ({});
-                solo.setBounds ({});
-                prePost.setBounds ({});
-            }
+            area.removeFromRight (5);
 
             if (sendViewport.isVisible())
             {
@@ -1259,6 +1226,16 @@ class MainComponent::MixerView final : public juce::Component
                 const int rows = (activeSendCount + cols - 1) / cols;
                 auto sendCol = area.removeFromLeft (sendColumnWidth);
                 area.removeFromLeft (5);
+                if (prePost.isVisible())
+                {
+                    auto preArea = sendCol.removeFromBottom (18);
+                    prePost.setBounds (preArea.withSizeKeepingCentre (std::min (42, preArea.getWidth()), 17));
+                    sendCol.removeFromBottom (3);
+                }
+                else
+                {
+                    prePost.setBounds ({});
+                }
                 const int visibleHeight = std::min (
                     std::max (1, sendCol.getHeight()),
                     std::max (1, rows) * sendRowHeight);
@@ -1269,25 +1246,42 @@ class MainComponent::MixerView final : public juce::Component
             else
             {
                 sendViewport.setBounds ({});
+                prePost.setBounds ({});
             }
 
-            const int panColW = master ? 44 : 40;
-            auto panCol = area.removeFromRight (std::min (panColW, std::max (28, area.getWidth() / 2)));
-            area.removeFromRight (4);
+            if (! master)
+            {
+                auto buttonRow = area.removeFromBottom (21);
+                area.removeFromBottom (6);
+                constexpr int btnGap = 5;
+                const int btnW = std::max (18, (buttonRow.getWidth() - btnGap) / 2);
+                mute.setBounds (buttonRow.removeFromLeft (btnW));
+                buttonRow.removeFromLeft (btnGap);
+                solo.setBounds (buttonRow);
+            }
+            else
+            {
+                mute.setBounds ({});
+                solo.setBounds ({});
+            }
+
+            const int panColW = master ? 46 : 44;
+            auto panCol = area.removeFromRight (std::min (panColW, std::max (30, area.getWidth() / 2)));
+            area.removeFromRight (5);
             auto volCol = area;
 
-            auto volPillArea = volCol.removeFromBottom (15);
-            auto panPillArea = panCol.removeFromBottom (15);
-            volumeDb.setBounds (volPillArea.withSizeKeepingCentre (std::min (46, volPillArea.getWidth()), 15));
-            panValue.setBounds (panPillArea.withSizeKeepingCentre (std::min (40, panPillArea.getWidth()), 15));
+            auto volPillArea = volCol.removeFromBottom (16);
+            auto panPillArea = panCol.removeFromBottom (16);
+            volumeDb.setBounds (volPillArea.withSizeKeepingCentre (std::min (48, volPillArea.getWidth()), 16));
+            panValue.setBounds (panPillArea.withSizeKeepingCentre (std::min (42, panPillArea.getWidth()), 16));
 
-            volCol.removeFromBottom (1);
-            panCol.removeFromBottom (1);
+            volCol.removeFromBottom (2);
+            panCol.removeFromBottom (2);
             volLabelBounds = volCol.removeFromBottom (11);
             panLabel.setBounds (panCol.removeFromBottom (11));
 
-            const int volKnobSize = std::clamp (std::min (volCol.getWidth(), volCol.getHeight()), 28, 52);
-            const int panKnobSize = std::clamp (std::min (panCol.getWidth(), panCol.getHeight()), 24, 40);
+            const int volKnobSize = std::clamp (std::min (volCol.getWidth(), volCol.getHeight()), 26, 38);
+            const int panKnobSize = std::clamp (std::min (panCol.getWidth(), panCol.getHeight()), 24, 34);
             volume.setBounds (volCol.withSizeKeepingCentre (volKnobSize, volKnobSize));
             pan.setBounds (panCol.withSizeKeepingCentre (panKnobSize, panKnobSize));
         }
@@ -2381,6 +2375,7 @@ MainComponent::MainComponent (
     focusFavoritesTab.onClick = [this] { selectBrowserFocusTab (1); };
     focusPluginsTab.onClick = [this] { selectBrowserFocusTab (2); };
     focusNativeTab.onClick = [this] { selectBrowserFocusTab (3); };
+    focusRestoreButton.setComponentID ("browser-close");
     focusRestoreButton.onClick = [this] { setBrowserFocusMode (false); };
     focusAudioTab.setTooltip ("Browse audio files and drag them into the Arrangement or tracks");
     focusFavoritesTab.setTooltip ("Browse favorite audio files");
@@ -2467,6 +2462,7 @@ MainComponent::MainComponent (
         b->setColour (juce::TextButton::buttonOnColourId, theme::accent());
         b->setColour (juce::TextButton::textColourOnId, theme::accent());
     }
+    groovesButton.setComponentID ("inspector-toggle");
     for (auto* b : { &clipTab, &deviceTab, &mixerTab })
     {
         b->setClickingTogglesState (true);
@@ -2570,7 +2566,7 @@ MainComponent::MainComponent (
 
     // Buttons do not steal keyboard focus (Space still toggles play/pause).
     for (auto* b : { &scaleButton, &highlightButton, &foldButton, &foldScaleButton, &tripletsButton, &drawButton, &snapButton, &previewButton,
-                     &groovesButton, &clipTab, &deviceTab })
+                     &groovesButton, &clipTab, &deviceTab, &mixerTab })
         b->setMouseClickGrabsKeyboardFocus (false);
 
     clipTab.setTooltip ("Edit the audio or MIDI selection in the detail panel");

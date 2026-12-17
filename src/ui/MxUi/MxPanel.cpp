@@ -210,6 +210,20 @@ void MxInsetSection::paint (juce::Graphics& graphics)
         return;
 
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    if (! skin.isLava)
+    {
+        constexpr float cornerRadius = 7.0f;
+        graphics.setGradientFill (juce::ColourGradient (
+            skin.sectionGradientTop.withAlpha (0.48f), bounds.getX(), bounds.getY(),
+            skin.sectionGradientBottom.withAlpha (0.48f), bounds.getX(), bounds.getBottom(), false));
+        graphics.fillRoundedRectangle (bounds, cornerRadius);
+        graphics.setColour (skin.grooveDark);
+        graphics.drawRoundedRectangle (bounds, cornerRadius, 1.0f);
+        graphics.setColour (skin.grooveLight);
+        graphics.drawRoundedRectangle (bounds.reduced (1.0f), cornerRadius - 1.0f, 1.0f);
+        return;
+    }
+
     graphics.setColour (skin.grooveDark);
     graphics.drawRect (bounds, 1.0f);
     graphics.setColour (skin.grooveLight);
