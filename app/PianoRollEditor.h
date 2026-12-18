@@ -123,7 +123,7 @@ private:
     juce::Point<float> last;
     std::vector<std::pair<int, double>> locators;
     int selectedLocatorId = -1;
-    bool dragging = false, resizing = false;
+    bool dragging = false, resizing = false, scrubbing = false;
     bool locatorDragPending = false, locatorDragging = false;
     int draggedLocatorId = -1;
     double locatorGrabOffset = 0.0;
@@ -175,6 +175,9 @@ private:
     RollModel& model;
     int primaryId = -1;
     bool editBegun = false;
+    bool rampMode = false;
+    float dragStartY = 0.0f;
+    juce::Point<float> rampStart, rampEnd;
     std::map<int, int> originalVel;
 };
 

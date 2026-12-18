@@ -2112,6 +2112,20 @@ bool ProjectModel::resizeClipStart (int trackId, int clipId, double start, doubl
     return true;
 }
 
+bool ProjectModel::setClipNotes (int trackId, int clipId, std::vector<roll::Note> notes)
+{
+    auto* t = track (trackId);
+    auto* clip = t != nullptr ? t->find (clipId) : nullptr;
+    if (t == nullptr || t->type != roll::TrackType::Midi || clip == nullptr)
+        return false;
+
+    recordUndo();
+    clip->clip.setNotes (std::move (notes));
+    if (onTrackNotes) onTrackNotes (trackId);
+    sendChangeMessage();
+    return true;
+}
+
 bool ProjectModel::resizeClip (int trackId, int clipId, double length)
 {
     auto* t = track (trackId);

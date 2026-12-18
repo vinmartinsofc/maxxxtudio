@@ -223,3 +223,91 @@ TEST_CASE ("PianoRollOverview clears hover state on mouse exit and preserves anc
     const double visibleBeatAtAnchor = (viewport.getViewPositionX() + 560.0) / model.pixelsPerBeat;
     CHECK (std::abs (visibleBeatAtAnchor - 22.4) < 0.5);
 }
+
+TEST_CASE ("VelocityLane Ctrl+drag draws a linear ramp and Shift+drag adjusts finely")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    roll::Clip clip (8.0);
+    const int n0 = clip.addNote ({ 60, 0.0, 0.5, 64 });
+    const int n1 = clip.addNote ({ 62, 1.0, 0.5, 64 });
+    const int n2 = clip.addNote ({ 64, 2.0, 0.5, 64 });
+
+    RollModel model;
+    model.setClip (&clip);
+    model.pixelsPerBeat = 100.0;
+
+    VelocityLane lane (model);
+    lane.setSize (800, 100);
+
+    const auto makeMouseEvent = [&] (juce::Point<float> pos,
+                                     juce::Point<float> downPos,
+                                     int modifiers)
+    {
+        return juce::MouseEvent (
+            juce::Desktop::getInstance().getMainMouseSource(),
+            pos, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | modifiers),
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+            &lane, &lane, juce::Time::getCurrentTime(),
+            downPos, juce::Time::getCurrentTime(), 1, false);
+    };
+
+    // Ctrl+drag linear ramp from beat 0.0 (top) to beat 2.0 (bottom).
+    const juce::Point<float> rampStart (0.0f, 3.0f);
+    const juce::Point<float> rampEnd (200.0f, 97.0f);
+    lane.mouseDown (makeMouseEvent (rampStart, rampStart, juce::ModifierKeys::ctrlModifier));
+    lane.mouseDrag (makeMouseEvent (rampEnd, rampStart, juce::ModifierKeys::ctrlModifier));
+    lane.mouseUp (makeMouseEvent (rampEnd, rampStart, juce::ModifierKeys::ctrlModifier));
+
+    CHECK (clip.find (n0)->velocity == 127);
+    CHECK (clip.find (n1)->velocity > clip.find (n2)->velocity);
+    CHECK (clip.find (n1)->velocity < clip.find (n0)->velocity);
+    CHECK (clip.find (n2)->velocity == 1);
+
+    // Shift+drag on n1 should adjust finely without jumping directly to cursor Y.
+    const int beforeShift = clip.find (n1)->velocity;
+    const juce::Point<float> shiftDown (100.0f, 80.0f);
+    const juce::Point<float> shiftDrag (100.0f, 70.0f);
+    lane.mouseDown (makeMouseEvent (shiftDown, shiftDown, juce::ModifierKeys::shiftModifier));
+    CHECK (clip.find (n1)->velocity == beforeShift);
+    lane.mouseDrag (makeMouseEvent (shiftDrag, shiftDown, juce::ModifierKeys::shiftModifier));
+    lane.mouseUp (makeMouseEvent (shiftDrag, shiftDown, juce::ModifierKeys::shiftModifier));
+    CHECK (clip.find (n1)->velocity > beforeShift);
+    CHECK (clip.find (n1)->velocity < beforeShift + 10);
+}
+
+TEST_CASE ("RulerBar Shift+click and drag scrub playback directly")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    roll::Clip clip (16.0);
+    RollModel model;
+    model.setClip (&clip);
+    model.pixelsPerBeat = 50.0;
+
+    RulerBar ruler (model);
+    ruler.setSize (800, 24);
+    double lastSeek = -1.0;
+    int dragCallbacks = 0;
+    ruler.onSeek = [&] (double beat) { lastSeek = beat; };
+    ruler.onDrag = [&] (float, float) { ++dragCallbacks; };
+
+    const auto makeMouseEvent = [&] (juce::Point<float> pos,
+                                     juce::Point<float> downPos,
+                                     int modifiers)
+    {
+        return juce::MouseEvent (
+            juce::Desktop::getInstance().getMainMouseSource(),
+            pos, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | modifiers),
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+            &ruler, &ruler, juce::Time::getCurrentTime(),
+            downPos, juce::Time::getCurrentTime(), 1, false);
+    };
+
+    const juce::Point<float> down (100.0f, 12.0f);
+    const juce::Point<float> drag (250.0f, 12.0f);
+    ruler.mouseDown (makeMouseEvent (down, down, juce::ModifierKeys::shiftModifier));
+    CHECK (lastSeek == 2.0);
+    ruler.mouseDrag (makeMouseEvent (drag, down, juce::ModifierKeys::shiftModifier));
+    CHECK (lastSeek == 5.0);
+    CHECK (dragCallbacks == 0);
+    ruler.mouseUp (makeMouseEvent (drag, down, juce::ModifierKeys::shiftModifier));
+}

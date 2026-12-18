@@ -11,6 +11,7 @@ namespace roll
 {
 // Rounds 'beats' to the nearest grid point (gridBeats = 0.25 -> 1/16).
 double snapToGrid(double beats, double gridBeats);
+std::vector<Note> slipNotes(const std::vector<Note>& notes, double clipLength, double deltaBeats);
 
 struct PianoRollLocator
 {

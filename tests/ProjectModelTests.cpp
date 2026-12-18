@@ -1558,3 +1558,24 @@ TEST_CASE ("ProjectModel ungroupTrack captures group plugin history for undo and
     REQUIRE (restoredScopes.size() == 1);
     REQUIRE (restoredScopes.front() == std::vector<int> { groupId });
 }
+
+TEST_CASE ("ProjectModel setClipNotes replaces notes with undo and redo")
+{
+    ProjectModel project;
+    auto* track = project.addTrack (roll::TrackType::Midi);
+    REQUIRE (track != nullptr);
+    auto* placement = project.addClip (track->id, 0.0, 4.0);
+    REQUIRE (placement != nullptr);
+    const int noteId = placement->clip.addNote ({ 60, 0.5, 1.0, 100 });
+
+    auto slipped = roll::slipNotes (placement->clip.notes(), placement->clip.length(), 1.0);
+    REQUIRE (project.setClipNotes (track->id, placement->id, std::move (slipped)));
+    REQUIRE (placement->clip.find (noteId) != nullptr);
+    CHECK (placement->clip.find (noteId)->startBeats == 1.5);
+
+    REQUIRE (project.undo());
+    CHECK (placement->clip.find (noteId)->startBeats == 0.5);
+
+    REQUIRE (project.redo());
+    CHECK (placement->clip.find (noteId)->startBeats == 1.5);
+}

@@ -4,9 +4,27 @@
 #include <functional>
 #include <limits>
 
-class ThemeKnobSlider : public juce::Slider
+class FineDragSlider : public juce::Slider
 {
 public:
+    using juce::Slider::Slider;
+
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    bool fineDragUsed = false;
+    bool restoreSnapToMouse = false;
+    bool savedSnapToMouse = false;
+    double fineDragProportion = 0.0;
+    juce::Point<float> lastDragPos;
+};
+
+class ThemeKnobSlider : public FineDragSlider
+{
+public:
+    using FineDragSlider::FineDragSlider;
     bool bipolar = false;
     double centreValue = std::numeric_limits<double>::quiet_NaN();
     double rotaryFullScaleValue = std::numeric_limits<double>::quiet_NaN();
@@ -38,7 +56,7 @@ private:
     std::function<juce::String (double)> valueFormatter;
 };
 
-class MixerFaderSlider final : public juce::Slider
+class MixerFaderSlider final : public FineDragSlider
 {
 public:
     MixerFaderSlider();
@@ -60,7 +78,7 @@ private:
     juce::Colour cachedBackgroundColour, cachedScaleTextColour, cachedScaleMutedColour;
 };
 
-class MixerPanSlider final : public juce::Slider
+class MixerPanSlider final : public FineDragSlider
 {
 public:
     void setTrackColour (juce::Colour colour);

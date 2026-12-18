@@ -262,6 +262,83 @@ void drawAppTickBox (juce::Graphics& g, juce::Rectangle<float> bounds,
 }
 }
 
+void FineDragSlider::mouseDown (const juce::MouseEvent& e)
+{
+    fineDragUsed = false;
+    restoreSnapToMouse = false;
+    lastDragPos = e.position;
+    fineDragProportion = valueToProportionOfLength (getValue());
+    if (e.mods.isLeftButtonDown() && e.mods.isShiftDown())
+    {
+        fineDragUsed = true;
+        savedSnapToMouse = getSliderSnapsToMousePosition();
+        if (savedSnapToMouse)
+        {
+            setSliderSnapsToMousePosition (false);
+            restoreSnapToMouse = true;
+        }
+    }
+    juce::Slider::mouseDown (e);
+}
+
+void FineDragSlider::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! e.mods.isLeftButtonDown())
+    {
+        juce::Slider::mouseDrag (e);
+        return;
+    }
+
+    if (e.mods.isShiftDown() && ! fineDragUsed)
+    {
+        fineDragUsed = true;
+        fineDragProportion = valueToProportionOfLength (getValue());
+        lastDragPos = e.position;
+    }
+
+    if (! fineDragUsed)
+    {
+        lastDragPos = e.position;
+        juce::Slider::mouseDrag (e);
+        return;
+    }
+
+    const auto style = getSliderStyle();
+    double delta = 0.0;
+    if (style == RotaryHorizontalDrag || style == LinearHorizontal
+        || style == LinearBar || style == IncDecButtons)
+    {
+        delta = static_cast<double> (e.position.x - lastDragPos.x);
+    }
+    else if (style == RotaryVerticalDrag || style == LinearVertical
+             || style == LinearBarVertical)
+    {
+        delta = static_cast<double> (lastDragPos.y - e.position.y);
+    }
+    else
+    {
+        delta = static_cast<double> ((e.position.x - lastDragPos.x)
+                                     + (lastDragPos.y - e.position.y));
+    }
+
+    const double baseExtent = std::max (100.0, static_cast<double> (getMouseDragSensitivity()));
+    const double extent = e.mods.isShiftDown() ? baseExtent * 4.0 : baseExtent;
+    fineDragProportion = std::clamp (fineDragProportion + delta / extent, 0.0, 1.0);
+    setValue (proportionOfLengthToValue (fineDragProportion), juce::sendNotificationSync);
+    lastDragPos = e.position;
+}
+
+void FineDragSlider::mouseUp (const juce::MouseEvent& e)
+{
+    juce::Slider::mouseUp (e);
+    if (restoreSnapToMouse)
+    {
+        setSliderSnapsToMousePosition (savedSnapToMouse);
+        restoreSnapToMouse = false;
+    }
+    fineDragUsed = false;
+}
+
 MixerFaderSlider::MixerFaderSlider()
     : trackColour (theme::accent())
 {

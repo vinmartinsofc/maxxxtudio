@@ -11,6 +11,24 @@ double snapToGrid(double beats, double gridBeats)
     return std::round(beats / gridBeats) * gridBeats;
 }
 
+std::vector<Note> slipNotes(const std::vector<Note>& notes, double clipLength, double deltaBeats)
+{
+    std::vector<Note> slipped = notes;
+    if (! std::isfinite(clipLength) || clipLength <= 0.0 || ! std::isfinite(deltaBeats))
+        return slipped;
+
+    for (auto& note : slipped)
+    {
+        double wrapped = std::fmod(note.startBeats + deltaBeats, clipLength);
+        if (wrapped < 0.0)
+            wrapped += clipLength;
+        if (std::abs(wrapped - clipLength) < 1.0e-12)
+            wrapped = 0.0;
+        note.startBeats = wrapped;
+    }
+    return slipped;
+}
+
 int Clip::addNote(Note n)
 {
     n.id = nextId++;

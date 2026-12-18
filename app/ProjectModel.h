@@ -144,6 +144,7 @@ public:
     bool resizeAudioClipStart (int trackId, int clipId, double start, double length);
     bool timeStretchAudioClip (int trackId, int clipId, double start, double length);
     bool resizeClipStart (int trackId, int clipId, double start, double length);
+    bool setClipNotes (int trackId, int clipId, std::vector<roll::Note> notes);
     bool joinMidiClips (int trackId, int leftClipId, int rightClipId);
     bool setAudioClipFades (int trackId, int clipId, double fadeInBeats, double fadeOutBeats);
     bool setAudioClipFadeCurves (int trackId, int clipId, double fadeInCurve, double fadeOutCurve);

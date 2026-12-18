@@ -1005,6 +1005,7 @@ void RulerBar::mouseDown (const juce::MouseEvent& e)
 {
     last = e.getEventRelativeTo (getParentComponent()).position;
     dragging = false;
+    scrubbing = false;
     resizing = isResizeHandle (e.position);
     locatorDragPending = false;
     locatorDragging = false;
@@ -1021,6 +1022,13 @@ void RulerBar::mouseDown (const juce::MouseEvent& e)
             draggedLocatorId = locatorId;
             locatorGrabOffset = e.position.x / model.pixelsPerBeat - marker->second;
             resizing = false;
+            return;
+        }
+        if (e.mods.isShiftDown() && ! e.mods.isCtrlDown() && ! e.mods.isCommandDown())
+        {
+            scrubbing = true;
+            resizing = false;
+            seek (e);
             return;
         }
     }
@@ -1040,6 +1048,11 @@ void RulerBar::mouseExit (const juce::MouseEvent&)
 
 void RulerBar::mouseDrag (const juce::MouseEvent& e)
 {
+    if (scrubbing)
+    {
+        seek (e);
+        return;
+    }
     if (locatorDragPending)
     {
         if (! locatorDragging && e.getDistanceFromDragStart() < 4)
@@ -1117,7 +1130,7 @@ void RulerBar::mouseUp (const juce::MouseEvent& e)
         return;
     }
 
-    if (! dragging && ! resizing)
+    if (! dragging && ! resizing && ! scrubbing)
     {
         const int locatorId = locatorAt (e.position.x);
         if (locatorId >= 0 && onLocatorSelected)
@@ -1127,6 +1140,7 @@ void RulerBar::mouseUp (const juce::MouseEvent& e)
     }
     dragging = false;
     resizing = false;
+    scrubbing = false;
 }
 
 // =============================================================== PianoRollOverview
@@ -1329,13 +1343,43 @@ void VelocityLane::paint (juce::Graphics& g)
         g.setColour (c.brighter (0.22f));
         g.fillEllipse (static_cast<float> (x) - 1.75f, laneBottom - h - 2.75f, 6.0f, 6.0f);
     }
+
+    if (rampMode && editBegun)
+    {
+        g.setColour (theme::accent().withAlpha (0.85f));
+        g.drawLine (rampStart.x, rampStart.y, rampEnd.x, rampEnd.y, 1.5f);
+    }
 }
 
 void VelocityLane::mouseDown (const juce::MouseEvent& e)
 {
     primaryId = -1;
     editBegun = false;
+    rampMode = false;
     originalVel.clear();
+    dragStartY = e.position.y;
+
+    if (! model.hasClip())
+        return;
+
+    if (e.mods.isCtrlDown() || e.mods.isCommandDown())
+    {
+        rampMode = true;
+        rampStart = e.position;
+        rampEnd = e.position;
+        if (! model.selection.empty())
+        {
+            for (int id : model.selection)
+                if (auto* n = model.clip().find (id))
+                    originalVel[id] = n->velocity;
+        }
+        else
+        {
+            for (const auto& n : model.clip().notes())
+                originalVel[n.id] = n.velocity;
+        }
+        return;
+    }
 
     int bestDist = 6;
     for (const auto& n : model.clip().notes())
@@ -1350,15 +1394,67 @@ void VelocityLane::mouseDown (const juce::MouseEvent& e)
     else
         originalVel[primaryId] = model.clip().find (primaryId)->velocity;
 
-    mouseDrag (e);
+    if (! e.mods.isShiftDown())
+        mouseDrag (e);
 }
 
 void VelocityLane::mouseDrag (const juce::MouseEvent& e)
 {
+    if (rampMode)
+    {
+        if (originalVel.empty())
+            return;
+        if (! editBegun)
+        {
+            if (e.getDistanceFromDragStart() < 2)
+                return;
+            model.beginEdit();
+            editBegun = true;
+        }
+
+        rampEnd = e.position;
+        const double ppb = std::max (1.0, model.pixelsPerBeat);
+        const double bStart = rampStart.x / ppb;
+        const double bEnd = rampEnd.x / ppb;
+        const double beat0 = std::min (bStart, bEnd);
+        const double beat1 = std::max (bStart, bEnd);
+        const double vStart = static_cast<double> (velocityAt (rampStart.y));
+        const double vEnd = static_cast<double> (velocityAt (rampEnd.y));
+        for (const auto& [id, origV] : originalVel)
+        {
+            auto* n = model.clip().find (id);
+            if (n == nullptr)
+                continue;
+            if (n->startBeats >= beat0 - 1.0e-6 && n->startBeats <= beat1 + 1.0e-6)
+            {
+                const double t = std::abs (bEnd - bStart) > 1.0e-6
+                    ? std::clamp ((n->startBeats - bStart) / (bEnd - bStart), 0.0, 1.0) : 1.0;
+                n->velocity = std::clamp (
+                    static_cast<int> (std::lround (vStart + (vEnd - vStart) * t)), 1, 127);
+            }
+            else
+            {
+                n->velocity = origV;
+            }
+        }
+        model.notify (false);
+        repaint();
+        return;
+    }
+
     if (primaryId < 0 || originalVel.empty()) return;
     if (! editBegun) { model.beginEdit(); editBegun = true; }
 
-    const int delta = velocityAt (e.position.y) - originalVel.at (primaryId);
+    int delta = 0;
+    if (e.mods.isShiftDown())
+    {
+        const float h = static_cast<float> (std::max (1, getHeight() - 14));
+        delta = static_cast<int> (std::lround (((dragStartY - e.position.y) / (h * 4.0f)) * 126.0f));
+    }
+    else
+    {
+        delta = velocityAt (e.position.y) - originalVel.at (primaryId);
+    }
     for (const auto& [id, v] : originalVel)
         if (auto* n = model.clip().find (id)) n->velocity = std::clamp (v + delta, 1, 127);
 
@@ -1371,7 +1467,9 @@ void VelocityLane::mouseUp (const juce::MouseEvent&)
         model.endEdit();
     primaryId = -1;
     editBegun = false;
+    rampMode = false;
     originalVel.clear();
+    repaint();
 }
 
 // ============================================================ PianoRollEditor

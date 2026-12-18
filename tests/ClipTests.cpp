@@ -103,3 +103,21 @@ TEST_CASE("Recorded MIDI pairs notes and closes held notes at the capture end")
     REQUIRE (notes[1].lengthBeats == 1.0);
     REQUIRE (notes[1].velocity == 73);
 }
+
+TEST_CASE("slipNotes wraps note start positions within clip bounds")
+{
+    std::vector<Note> notes {
+        { 60, 0.5, 0.5, 100 },
+        { 64, 3.5, 0.5, 90 }
+    };
+
+    const auto forward = slipNotes(notes, 4.0, 1.0);
+    REQUIRE(forward.size() == 2);
+    REQUIRE(forward[0].startBeats == 1.5);
+    REQUIRE(forward[1].startBeats == 0.5);
+    REQUIRE(forward[1].velocity == 90);
+
+    const auto backward = slipNotes(notes, 4.0, -1.0);
+    REQUIRE(backward[0].startBeats == 3.5);
+    REQUIRE(backward[1].startBeats == 2.5);
+}
