@@ -404,22 +404,88 @@ float decibelsToGain (float decibels)
     return std::pow (10.0f, decibels / 20.0f);
 }
 
-double adaptiveGridBeat (double pixelsPerBeat, double targetSpacingPixels)
+double adaptiveGridBeat (double pixelsPerBeat, double targetSpacingPixels, bool triplet)
 {
     if (! std::isfinite (pixelsPerBeat) || pixelsPerBeat <= 0.0
         || ! std::isfinite (targetSpacingPixels) || targetSpacingPixels <= 0.0)
-        return 0.25;
+        return triplet ? (1.0 / 3.0) : 0.25;
 
-    static constexpr std::array gridValues {
-        1.0, 0.5, 0.25, 0.125, 0.0625,
-        2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0, 1.0 / 12.0, 4.0
+    static constexpr std::array straightGridValues {
+        4.0, 1.0, 0.5, 0.25, 0.125, 0.0625
     };
-    const auto best = std::min_element (gridValues.begin(), gridValues.end(),
-        [pixelsPerBeat, targetSpacingPixels] (double first, double second)
-        {
-            return std::abs (first * pixelsPerBeat - targetSpacingPixels)
-                 < std::abs (second * pixelsPerBeat - targetSpacingPixels);
-        });
-    return *best;
+    static constexpr std::array tripletGridValues {
+        4.0, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0, 1.0 / 12.0
+    };
+    const auto chooseBest = [pixelsPerBeat, targetSpacingPixels] (const auto& values)
+    {
+        return *std::min_element (values.begin(), values.end(),
+            [pixelsPerBeat, targetSpacingPixels] (double first, double second)
+            {
+                return std::abs (first * pixelsPerBeat - targetSpacingPixels)
+                     < std::abs (second * pixelsPerBeat - targetSpacingPixels);
+            });
+    };
+    return triplet ? chooseBest (tripletGridValues) : chooseBest (straightGridValues);
+}
+
+AudioPlacement sliceAudioPlacement (const AudioPlacement& clip,
+                                    double sliceStartBeat,
+                                    double sliceEndBeat)
+{
+    constexpr double eps = 1.0e-9;
+    const double clippedStart = std::max (clip.start, sliceStartBeat);
+    const double clippedEnd = std::min (clip.end(), sliceEndBeat);
+    const double overlap = clippedEnd - clippedStart;
+
+    AudioPlacement snapshot (clip);
+    snapshot.start = 0.0;
+    if (overlap <= eps || clip.lengthBeats <= eps)
+    {
+        snapshot.lengthBeats = std::max (0.0, overlap);
+        snapshot.durationSeconds = 0.0;
+        snapshot.warpMarkers.clear();
+        return snapshot;
+    }
+
+    const double leftOffsetBeats = clippedStart - clip.start;
+    const double rightOffsetBeats = leftOffsetBeats + overlap;
+    const double startSourceSec = audioSourceSecondsAtBeat (clip, leftOffsetBeats);
+    const double endSourceSec = audioSourceSecondsAtBeat (clip, rightOffsetBeats);
+    const double fallbackRate = clip.durationSeconds > 0.0
+        ? (clip.durationSeconds / clip.lengthBeats)
+        : (60.0 / std::max (clip.sourceBpm, 20.0));
+    const double sliceDurationSec = ! clip.warpMarkers.empty()
+        ? std::max (0.0, endSourceSec - startSourceSec)
+        : fallbackRate * overlap;
+    const double newSourceOffset = ! clip.warpMarkers.empty()
+        ? startSourceSec
+        : clip.sourceOffsetSeconds + fallbackRate * leftOffsetBeats;
+
+    if (clip.waveform.size() > 1 && clip.durationSeconds > eps)
+    {
+        const double startFrac = std::clamp ((newSourceOffset - clip.sourceOffsetSeconds) / clip.durationSeconds, 0.0, 1.0);
+        const double endFrac = std::clamp (startFrac + sliceDurationSec / clip.durationSeconds, startFrac, 1.0);
+        const auto total = static_cast<int> (clip.waveform.size());
+        const int i0 = std::clamp (static_cast<int> (std::floor (startFrac * total)), 0, total - 1);
+        const int i1 = std::clamp (static_cast<int> (std::ceil (endFrac * total)), i0 + 1, total);
+        snapshot.waveform.assign (clip.waveform.begin() + i0, clip.waveform.begin() + i1);
+    }
+
+    snapshot.warpMarkers.clear();
+    if (! clip.warpMarkers.empty())
+    {
+        snapshot.warpMarkers.push_back ({ startSourceSec, 0.0 });
+        for (const auto& marker : clip.warpMarkers)
+            if (marker.beat > leftOffsetBeats + eps && marker.beat < rightOffsetBeats - eps)
+                snapshot.warpMarkers.push_back ({ marker.sourceSeconds, marker.beat - leftOffsetBeats });
+        snapshot.warpMarkers.push_back ({ endSourceSec, overlap });
+    }
+
+    snapshot.lengthBeats = overlap;
+    snapshot.durationSeconds = sliceDurationSec;
+    snapshot.sourceOffsetSeconds = newSourceOffset;
+    snapshot.fadeInBeats = leftOffsetBeats <= 1.0e-6 ? std::min (clip.fadeInBeats, overlap) : 0.0;
+    snapshot.fadeOutBeats = (clippedEnd >= clip.end() - 1.0e-6) ? std::min (clip.fadeOutBeats, overlap) : 0.0;
+    return snapshot;
 }
 } // namespace roll

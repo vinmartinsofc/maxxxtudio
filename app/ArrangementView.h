@@ -36,6 +36,16 @@ public:
 
     enum class RecordingIndicatorState { None, CountIn, Audio, Midi };
 
+    struct LiveMidiRecordingPreview
+    {
+        bool active = false;
+        int trackId = -1;
+        double startBeat = 0.0;
+        double currentBeat = 0.0;
+        double endBeat = 0.0;
+        std::vector<roll::Note> notes;
+    };
+
     explicit ArrangementView (ProjectModel&);
     ~ArrangementView() override;
 
@@ -45,6 +55,7 @@ public:
     std::function<std::pair<float, float> (int trackId)> trackStereoRmsProvider;
     std::function<LiveInputValues (int trackId)> liveInputProvider;
     std::function<RecordingIndicatorState (int trackId)> recordingIndicatorProvider;
+    std::function<LiveMidiRecordingPreview()> liveMidiRecordingProvider;
     std::function<bool()> playbackStateProvider;
     std::function<bool()> computerMidiKeyboardEnabledProvider;
     std::function<void()> onMasterPeakReset;
@@ -85,10 +96,13 @@ public:
     std::function<void (bool)> onLoopToggleRequested;
     std::function<void (double beats)> onLocatorLaunchRequested;
     std::function<void (double beats)> onArrangementSeekRequested;
+    std::function<void (double beats)> onInsertMarkerChanged;
     std::function<void (const juce::String&, icons::Icon, bool active, int holdMilliseconds)> onInteractionChanged;
 
     void setPlayhead (double beats);
+    void clearInsertMarker();
     double getPlayhead() const noexcept { return playhead; }
+    double activeEditBeat() const noexcept { return hasInsertMarker ? insertMarkerBeat : playhead; }
     void scrollToBeat (double beats);
     void setBpm (double beatsPerMinute);
     void setLoopEnabled (bool on);
@@ -113,8 +127,12 @@ public:
     void zoom (double factor);
     double gridBeats() const
     {
-        return gridBeat > 0.0 && tripletGridEnabled ? gridBeat * (2.0 / 3.0) : gridBeat;
+        if (gridBeat <= 0.0)
+            return 0.0;
+        return (! adaptiveGridEnabled && tripletGridEnabled) ? gridBeat * (2.0 / 3.0) : gridBeat;
     }
+    bool isAdaptiveGridEnabled() const noexcept { return adaptiveGridEnabled; }
+    bool isTripletGridEnabled() const noexcept { return tripletGridEnabled; }
     double snapBeat (double beat) const;
     void setAdaptiveGrid (bool enabled);
     void toggleTripletGrid();
@@ -188,6 +206,8 @@ private:
     ProjectModel& project;
     double pixelsPerBeat = 22.0;          // Pixels per beat.
     double playhead = 0.0;
+    bool hasInsertMarker = false;
+    double insertMarkerBeat = 0.0;
     double bpm = 120.0;
     bool loopEnabled = true;
     double gridBeat = 0.25;
@@ -233,5 +253,6 @@ private:
     std::vector<std::pair<int, roll::AutomationTarget>> recentlyTouchedPluginParameters;
     int trackReorderSourceId = -1;
     int trackReorderDropIndex = -1;
+    int trackReorderGroupTargetId = -1;
     int trackSelectionAnchorId = -1;
 };

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "Arrangement.h"
+#include "Recording.h"
 #include <cmath>
 
 using namespace roll;
@@ -335,6 +336,9 @@ TEST_CASE("The default track output routes to Master and can be changed to ExtOu
 
     track.outputRouting = TrackOutputRouting::ExtOut;
     REQUIRE(track.outputRouting == TrackOutputRouting::ExtOut);
+
+    track.outputRouting = TrackOutputRouting::SendsOnly;
+    REQUIRE(track.outputRouting == TrackOutputRouting::SendsOnly);
 }
 
 TEST_CASE("Tracks start at unity gain")
@@ -377,4 +381,92 @@ TEST_CASE("Copying a track preserves clips and subsequent IDs")
     REQUIRE(snapshot.audioClips.front()->id == audio->id);
     REQUIRE(snapshot.audioClips.front()->sourceOffsetSeconds == 0.25);
     REQUIRE(snapshot.addAudioClip (4.0, 1.0, "C:/audio/b.wav", "b.wav")->id == audio->id + 1);
+}
+
+TEST_CASE("Adaptive grid separates straight and triplet subdivisions")
+{
+    for (double ppb : { 2.0, 6.0, 14.0, 24.0, 48.0, 100.0, 220.0 })
+    {
+        const double straight = adaptiveGridBeat (ppb);
+        REQUIRE(straight >= 0.0625 - 1.0e-9);
+        const bool isBinarySubdivision =
+            std::abs (straight - 4.0) < 1.0e-9 ||
+            std::abs (straight - 1.0) < 1.0e-9 ||
+            std::abs (straight - 0.5) < 1.0e-9 ||
+            std::abs (straight - 0.25) < 1.0e-9 ||
+            std::abs (straight - 0.125) < 1.0e-9 ||
+            std::abs (straight - 0.0625) < 1.0e-9;
+        REQUIRE(isBinarySubdivision);
+    }
+
+    const double tripletGrid = adaptiveGridBeat (48.0, 12.0, true);
+    const bool isTripletSubdivision =
+        std::abs (tripletGrid - 2.0 / 3.0) < 1.0e-6 ||
+        std::abs (tripletGrid - 1.0 / 3.0) < 1.0e-6 ||
+        std::abs (tripletGrid - 1.0 / 6.0) < 1.0e-6 ||
+        std::abs (tripletGrid - 1.0 / 12.0) < 1.0e-6;
+    REQUIRE(isTripletSubdivision);
+}
+
+TEST_CASE("Recorded MIDI notes wrap cleanly across loop boundaries when loop overdub is enabled")
+{
+    const std::vector<RecordedMidiEvent> events {
+        { 36, 1, 100, 1.0, true },
+        { 36, 1, 0, 1.5, false },
+        { 38, 1, 110, 3.75, true },
+        { 38, 1, 0, 0.25, false },
+        { 42, 1, 90, 5.25, true },
+        { 42, 1, 0, 5.75, false }
+    };
+
+    const auto notes = makeRecordedNotes (events, 0.0, 4.0, true);
+    REQUIRE(notes.size() == 3);
+    REQUIRE(notes[0].pitch == 36);
+    REQUIRE(std::abs (notes[0].startBeats - 1.0) < 1.0e-6);
+    REQUIRE(std::abs (notes[0].lengthBeats - 0.5) < 1.0e-6);
+    REQUIRE(notes[1].pitch == 42);
+    REQUIRE(std::abs (notes[1].startBeats - 1.25) < 1.0e-6);
+    REQUIRE(std::abs (notes[1].lengthBeats - 0.5) < 1.0e-6);
+    REQUIRE(notes[2].pitch == 38);
+    REQUIRE(std::abs (notes[2].startBeats - 3.75) < 1.0e-6);
+    REQUIRE(std::abs (notes[2].lengthBeats - 0.25) < 1.0e-6);
+}
+
+TEST_CASE("Audio placement time slicing preserves offset, stretched duration, waveform, fades, and warp markers")
+{
+    AudioPlacement clip;
+    clip.id = 1;
+    clip.start = 4.0;
+    clip.lengthBeats = 8.0;
+    clip.durationSeconds = 6.0; // e.g. stretched / unwarped vs 120 BPM
+    clip.sourceBpm = 120.0;
+    clip.sourceOffsetSeconds = 1.0;
+    clip.fadeInBeats = 1.0;
+    clip.fadeOutBeats = 1.0;
+    clip.waveform = {
+        { -0.1f, 0.1f }, { -0.2f, 0.2f }, { -0.3f, 0.3f }, { -0.4f, 0.4f },
+        { -0.5f, 0.5f }, { -0.6f, 0.6f }, { -0.7f, 0.7f }, { -0.8f, 0.8f }
+    };
+
+    const auto middleSlice = sliceAudioPlacement (clip, 6.0, 10.0);
+    REQUIRE(std::abs (middleSlice.start - 0.0) < 1.0e-9);
+    REQUIRE(std::abs (middleSlice.lengthBeats - 4.0) < 1.0e-9);
+    REQUIRE(std::abs (middleSlice.durationSeconds - 3.0) < 1.0e-9);
+    REQUIRE(std::abs (middleSlice.sourceOffsetSeconds - 2.5) < 1.0e-9);
+    REQUIRE(middleSlice.fadeInBeats == 0.0);
+    REQUIRE(middleSlice.fadeOutBeats == 0.0);
+    REQUIRE(middleSlice.waveform.size() == 4);
+    REQUIRE(middleSlice.waveform.front().maximum == 0.3f);
+
+    // Warped slice re-anchors markers to [0, length]
+    clip.warpEnabled = true;
+    clip.warpMarkers = { { 1.0, 0.0 }, { 3.5, 4.0 }, { 7.0, 8.0 } };
+    const auto warpedSlice = sliceAudioPlacement (clip, 6.0, 10.0);
+    REQUIRE(std::abs (warpedSlice.lengthBeats - 4.0) < 1.0e-9);
+    REQUIRE(std::abs (warpedSlice.sourceOffsetSeconds - 2.25) < 1.0e-9);
+    REQUIRE(std::abs (warpedSlice.durationSeconds - 3.0) < 1.0e-9);
+    REQUIRE(warpedSlice.warpMarkers.size() == 3);
+    REQUIRE(std::abs (warpedSlice.warpMarkers[0].beat - 0.0) < 1.0e-9);
+    REQUIRE(std::abs (warpedSlice.warpMarkers[1].beat - 2.0) < 1.0e-9);
+    REQUIRE(std::abs (warpedSlice.warpMarkers[2].beat - 4.0) < 1.0e-9);
 }

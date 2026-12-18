@@ -124,6 +124,8 @@ ChainMasterProcessor::createParameterLayout()
         juce::NormalisableRange<float> (0.0f, 100.0f, 0.5f), 100.0f));
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "show_sidechain", 1 }, "Show Sidechain", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "sc_listen", 1 }, "Listen SC", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "audio_thresh_db", 1 }, "Trigger Threshold",
         juce::NormalisableRange<float> (-60.0f, 0.0f, 0.5f), -24.0f));
@@ -173,6 +175,8 @@ void ChainMasterProcessor::prepareToPlay (double newSampleRate, int)
     triggeredPhase = 0.0f;
     triggerActive = false;
     oneShotFinished = false;
+    triggerFlashDecayState = 0.0f;
+    triggerFlash.store (0.0f, std::memory_order_relaxed);
     currentGain = 1.0f;
     sidechainEnvelope = 0.0f;
     triggerFastEnv = 0.0f;
@@ -429,6 +433,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool bandEnabled = load ("band_enabled", 0.0f) >= 0.5f;
     const float rawLowHz = std::clamp (load ("low_freq", 20.0f), 20.0f, 19500.0f);
     const float rawHighHz = std::clamp (load ("high_freq", 250.0f), rawLowHz * 1.05f, 20000.0f);
+    const bool listenSc = load ("sc_listen", 0.0f) >= 0.5f;
     const bool bypass = load ("bypass", 0.0f) >= 0.5f;
 
     if (bandEnabled)
@@ -468,6 +473,8 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         -1.0f / std::max (1.0f, static_cast<float> (sampleRate) * (smoothMs * 0.001f)));
     const float sideDecayCoeff = std::exp (
         -1.0f / std::max (1.0f, static_cast<float> (sampleRate) * 0.014f));
+    const float triggerFlashDecayCoeff = std::exp (
+        -1.0f / std::max (1.0f, static_cast<float> (sampleRate) * 0.16f));
     const float fastReleaseMs = audioAlgo == 0 ? 12.0f : (audioAlgo == 1 ? 24.0f : 16.0f);
     const float slowReleaseMs = audioAlgo == 0 ? 90.0f : (audioAlgo == 1 ? 120.0f : 70.0f);
     const float fastDecayCoeff = std::exp (
@@ -490,6 +497,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     float blockInputPeak = 0.0f, blockOutputPeak = 0.0f, blockSidechainPeak = 0.0f;
     float blockMaxReduction = 0.0f;
+    float blockTriggerFlash = 0.0f;
     float lastPhase = 0.0f;
     auto midiIt = midi.begin();
     const auto midiEnd = midi.end();
@@ -548,6 +556,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         // Audio transient detector (uses external sidechain if routed, else main input)
         bool audioTrigger = false;
+        float filteredTrigSample = 0.0f;
         if (triggerMode == 2)
         {
             float trigMono = sourceTrack > 0 && scL != nullptr
@@ -557,6 +566,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 trigMono = trigHpFilter.process (trigMono);
             if (useTrigLp)
                 trigMono = trigLpFilter.process (trigMono);
+            filteredTrigSample = trigMono;
             const float trigAbs = std::abs (trigMono);
 
             if (trigAbs > triggerFastEnv)
@@ -586,6 +596,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 gateActive = false;
         }
 
+        bool firedThisSample = false;
         float phaseValue = 0.0f;
         if (triggerMode == 0)
         {
@@ -606,8 +617,8 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         else
         {
             // MIDI (1) or Audio (2) trigger mode
-            const bool fired = (triggerMode == 1 && midiTrigger) || (triggerMode == 2 && audioTrigger);
-            if (fired)
+            firedThisSample = (triggerMode == 1 && midiTrigger) || (triggerMode == 2 && audioTrigger);
+            if (firedThisSample)
             {
                 triggerActive = true;
                 oneShotFinished = false;
@@ -694,9 +705,38 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             wetR = wetChannels[1];
         }
 
+        if (firedThisSample)
+            triggerFlashDecayState = 1.0f;
+        else
+            triggerFlashDecayState *= triggerFlashDecayCoeff;
+        blockTriggerFlash = std::max (blockTriggerFlash, triggerFlashDecayState);
+
         outL[i] = dryL + (wetL - dryL) * mix;
         if (output.getNumChannels() > 1)
             outR[i] = dryR + (wetR - dryR) * mix;
+
+        if (listenSc && ! bypass)
+        {
+            float listenL = 0.0f, listenR = 0.0f;
+            if (triggerMode == 2 && (useTrigHp || useTrigLp))
+            {
+                listenL = filteredTrigSample;
+                listenR = filteredTrigSample;
+            }
+            else if (sourceTrack > 0 && scL != nullptr)
+            {
+                listenL = scL[i];
+                listenR = scR[i];
+            }
+            else if (triggerMode == 2)
+            {
+                listenL = dryL;
+                listenR = dryR;
+            }
+            outL[i] = listenL;
+            if (output.getNumChannels() > 1)
+                outR[i] = listenR;
+        }
 
         const float absWetL = std::abs (outL[i]);
         const float absWetR = output.getNumChannels() > 1 ? std::abs (outR[i]) : absWetL;
@@ -746,6 +786,7 @@ void ChainMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     inputPeak.store (blockInputPeak, std::memory_order_relaxed);
     outputPeak.store (blockOutputPeak, std::memory_order_relaxed);
     sidechainPeak.store (blockSidechainPeak, std::memory_order_relaxed);
+    triggerFlash.store (blockTriggerFlash, std::memory_order_relaxed);
 }
 
 void ChainMasterProcessor::getStateInformation (juce::MemoryBlock& destination)

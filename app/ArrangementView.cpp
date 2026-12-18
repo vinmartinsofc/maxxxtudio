@@ -1000,17 +1000,134 @@ public:
                                     0, static_cast<int> (project.tracks.size()) - 1);
     }
 
+    struct SnapFeedback
+    {
+        bool active = false;
+        double guideBeat = 0.0;
+        juce::String label;
+    };
+
+    static juce::String formatBarBeat (double beat)
+    {
+        const double safe = std::max (0.0, beat);
+        const int totalSixteenths = static_cast<int> (std::llround (safe * 4.0));
+        const int bar = (totalSixteenths / 16) + 1;
+        const int beatInBar = ((totalSixteenths / 4) % 4) + 1;
+        const int sixteenth = (totalSixteenths % 4) + 1;
+        return juce::String (bar) + "." + juce::String (beatInBar) + "." + juce::String (sixteenth);
+    }
+
     double snapClipBeat (double beat) const
     {
-        const double grid = std::max (1.0 / 64.0,
-                                      owner.gridBeats() > 0.0 ? owner.gridBeats()
-                                                             : owner.lastGridBeat);
+        const double grid = owner.gridBeats();
+        if (grid <= 0.0)
+            return std::max (0.0, beat);
         return std::max (0.0, std::round (beat / grid) * grid);
+    }
+
+    SnapFeedback smartSnapBeat (double rawStart,
+                                double clipLength,
+                                int targetTrackIndex,
+                                int ignoreTrackId,
+                                int ignoreClipId,
+                                bool ignoreIsAudio,
+                                bool checkEndEdge,
+                                bool altBypass,
+                                double* outSnappedStart) const
+    {
+        SnapFeedback feedback;
+        if (altBypass)
+        {
+            if (outSnappedStart != nullptr)
+                *outSnappedStart = std::max (0.0, rawStart);
+            return feedback;
+        }
+
+        const double ppb = std::max (1.0, owner.pixelsPerBeat);
+        const double magneticBeats = 8.0 / ppb;
+        double bestBeat = snapClipBeat (rawStart);
+        double bestDist = std::numeric_limits<double>::max();
+        double bestGuide = bestBeat;
+        juce::String bestLabel = owner.gridBeats() > 0.0 ? "Grid" : "";
+
+        auto testCandidate = [&] (double anchorBeat, double candidateStart, const juce::String& label)
+        {
+            const double dist = std::abs (candidateStart - rawStart);
+            if (dist <= magneticBeats && dist < bestDist && candidateStart >= -1.0e-6)
+            {
+                bestDist = dist;
+                bestBeat = std::max (0.0, candidateStart);
+                bestGuide = std::max (0.0, anchorBeat);
+                bestLabel = label;
+            }
+        };
+
+        auto testEdges = [&] (double anchorBeat, const juce::String& label)
+        {
+            testCandidate (anchorBeat, anchorBeat, label);
+            if (checkEndEdge && clipLength > 1.0e-6)
+                testCandidate (anchorBeat, anchorBeat - clipLength, label + " (End)");
+        };
+
+        testEdges (owner.playhead, "Playhead");
+        if (project.loopEnd > project.loopStart)
+        {
+            testEdges (project.loopStart, "Loop Start");
+            testEdges (project.loopEnd, "Loop End");
+        }
+
+        if (targetTrackIndex >= 0 && targetTrackIndex < static_cast<int> (project.tracks.size()))
+        {
+            if (const auto* track = project.tracks[static_cast<std::size_t> (targetTrackIndex)].get())
+            {
+                for (const auto& c : track->clips)
+                {
+                    if (c == nullptr)
+                        continue;
+                    if (! ignoreIsAudio && track->id == ignoreTrackId && c->id == ignoreClipId)
+                        continue;
+                    testEdges (c->start, "Clip");
+                    testEdges (c->end(), "Clip End");
+                }
+                for (const auto& ac : track->audioClips)
+                {
+                    if (ac == nullptr)
+                        continue;
+                    if (ignoreIsAudio && track->id == ignoreTrackId && ac->id == ignoreClipId)
+                        continue;
+                    testEdges (ac->start, "Clip");
+                    testEdges (ac->end(), "Clip End");
+                }
+            }
+        }
+
+        if (owner.gridBeats() <= 0.0)
+        {
+            const double nearestBar = std::max (0.0, std::round (rawStart / 4.0) * 4.0);
+            testEdges (nearestBar, "Bar");
+        }
+
+        if (bestDist < std::numeric_limits<double>::max())
+        {
+            feedback.active = true;
+            feedback.guideBeat = bestGuide;
+            feedback.label = bestLabel;
+        }
+        else if (owner.gridBeats() > 0.0)
+        {
+            feedback.active = true;
+            feedback.guideBeat = bestBeat;
+            feedback.label = "Grid";
+        }
+
+        if (outSnappedStart != nullptr)
+            *outSnappedStart = bestBeat;
+        return feedback;
     }
 
     double moveClipBeat (double beat, juce::ModifierKeys modifiers) const
     {
-        if (owner.gridBeats() > 0.0 && modifiers.isAltDown())
+        if (modifiers.isAltDown())
             return std::max (0.0, beat);
         return snapClipBeat (beat);
     }
@@ -1019,7 +1136,6 @@ public:
     {
         const double beat = position.x / owner.pixelsPerBeat;
         const double requestedStart = origStart + (beat - downBeat);
-        double newStart = moveClipBeat (requestedStart, modifiers);
         int ti = std::clamp (owner.rowAt (juce::roundToInt (position.y)),
                              0, static_cast<int> (project.tracks.size()) - 1);
         const int anchorTrack = ! multiDragSources.empty()
@@ -1039,11 +1155,28 @@ public:
 
             if (moveAxisLock == MoveAxisLock::Time)
                 ti = anchorTrack;
-            else if (moveAxisLock == MoveAxisLock::Track)
-                newStart = origStart;
         }
         else
             moveAxisLock = MoveAxisLock::None;
+
+        double newStart = origStart;
+        if (modifiers.isShiftDown() && moveAxisLock == MoveAxisLock::Track)
+        {
+            activeSnapFeedback = {};
+        }
+        else
+        {
+            activeSnapFeedback = smartSnapBeat (
+                requestedStart,
+                origLen,
+                ti,
+                curTrack,
+                curAudioClipId >= 0 ? curAudioClipId : curClip,
+                curAudioClipId >= 0,
+                multiDragSources.empty(),
+                modifiers.isAltDown(),
+                &newStart);
+        }
 
         movePreviewIsCopy = modifiers.isCtrlDown();
         const auto* targetTrack = project.tracks[static_cast<std::size_t> (ti)].get();
@@ -1133,6 +1266,27 @@ public:
                 repaint (newX - 2, 0, 5, getHeight());
             }
         }
+    }
+
+    void setInsertMarker (double beat)
+    {
+        const double clamped = std::max (0.0, beat);
+        owner.hasInsertMarker = true;
+        owner.insertMarkerBeat = clamped;
+        const bool isPlaying = owner.playbackStateProvider && owner.playbackStateProvider();
+        if (isPlaying)
+        {
+            if (owner.onInsertMarkerChanged)
+                owner.onInsertMarkerChanged (clamped);
+        }
+        else
+        {
+            if (owner.onSeek)
+                owner.onSeek (clamped);
+            else
+                owner.setPlayhead (clamped);
+        }
+        repaint();
     }
 
     void finishPendingAutomationEdit()
@@ -1232,7 +1386,7 @@ public:
             g.drawVerticalLine (static_cast<int> (b * ppb), static_cast<float> (cb.getY()), static_cast<float> (cb.getBottom()));
         }
         const double grid = owner.gridBeats();
-        if (grid < 1.0 && grid * ppb >= 2.0)
+        if (grid > 0.0 && grid < 1.0 && grid * ppb >= 4.0)
         {
             const int firstGrid = std::max (0, static_cast<int> (std::floor (cb.getX() / (grid * ppb))));
             const int lastGrid = static_cast<int> (std::ceil (cb.getRight() / (grid * ppb)));
@@ -1635,6 +1789,71 @@ public:
             }
         }
 
+        if (owner.liveMidiRecordingProvider)
+        {
+            const auto preview = owner.liveMidiRecordingProvider();
+            if (preview.active)
+            {
+                const int trackIndex = project.trackIndex (preview.trackId);
+                const int rowH = trackIndex >= 0 ? owner.rowHeight (trackIndex) : 0;
+                if (rowH > 0)
+                {
+                    const double startBeat = std::min (preview.startBeat, preview.currentBeat);
+                    const double endBeat = std::max ({ preview.endBeat, preview.currentBeat, startBeat + 0.25 });
+                    const float x = static_cast<float> (startBeat * ppb);
+                    const float w = std::max (8.0f, static_cast<float> ((endBeat - startBeat) * ppb));
+                    const float y = static_cast<float> (owner.rowTop (trackIndex) + 3);
+                    const float h = static_cast<float> (std::max (1, rowH - 6));
+                    const auto rect = juce::Rectangle<float> (x, y, w, h);
+                    const auto recColour = juce::Colour (0xffe63946);
+
+                    g.setColour (recColour.withAlpha (0.24f));
+                    g.fillRoundedRectangle (rect, 5.0f);
+                    g.setColour (recColour);
+                    g.drawRoundedRectangle (rect, 5.0f, 1.8f);
+
+                    g.saveState();
+                    g.reduceClipRegion (rect.toNearestInt());
+
+                    const auto headerRect = juce::Rectangle<float> (x, y, w, std::min (18.0f, h));
+                    g.setColour (recColour.withAlpha (0.85f));
+                    g.fillRect (headerRect);
+                    g.setColour (theme::ThemeColors::text_primary);
+                    g.setFont (theme::fontOptions (10.5f, juce::Font::bold));
+                    if (w >= 46.0f)
+                        g.drawText ("REC MIDI", headerRect.toNearestInt().reduced (6, 0),
+                                    juce::Justification::centredLeft, true);
+
+                    if (! preview.notes.empty() && h > 22.0f)
+                    {
+                        int minPitch = 127;
+                        int maxPitch = 0;
+                        for (const auto& note : preview.notes)
+                        {
+                            minPitch = std::min (minPitch, note.pitch);
+                            maxPitch = std::max (maxPitch, note.pitch);
+                        }
+                        const int span = std::max (8, maxPitch - minPitch + 2);
+                        const float noteAreaTop = y + 20.0f;
+                        const float noteAreaHeight = std::max (4.0f, h - 24.0f);
+                        const float noteHeight = std::clamp (noteAreaHeight / static_cast<float> (span), 2.5f, 6.0f);
+
+                        g.setColour (theme::ThemeColors::text_primary.withAlpha (0.9f));
+                        for (const auto& note : preview.notes)
+                        {
+                            const float noteX = static_cast<float> ((startBeat + note.startBeats) * ppb);
+                            const float noteW = std::max (3.0f, static_cast<float> (note.lengthBeats * ppb));
+                            const float norm = static_cast<float> (note.pitch - minPitch + 1) / static_cast<float> (span);
+                            const float noteY = noteAreaTop + noteAreaHeight - norm * noteAreaHeight;
+                            g.fillRoundedRectangle (noteX, noteY, noteW, noteHeight, 1.0f);
+                        }
+                    }
+
+                    g.restoreState();
+                }
+            }
+        }
+
         if (owner.automationMode)
         {
             for (size_t i = 0; i < project.tracks.size(); ++i)
@@ -1783,7 +2002,44 @@ public:
         g.setColour (theme::playhead());
         g.drawVerticalLine (static_cast<int> (owner.playhead * ppb), 0.0f, static_cast<float> (getHeight()));
 
+        if (owner.hasInsertMarker)
+        {
+            const float markerX = static_cast<float> (owner.insertMarkerBeat * ppb);
+            g.setColour (theme::ThemeColors::text_primary.withAlpha (0.85f));
+            g.drawVerticalLine (juce::roundToInt (markerX), 0.0f, static_cast<float> (getHeight()));
+            juce::Path cap;
+            cap.addTriangle (markerX - 4.0f, 0.0f, markerX + 4.0f, 0.0f, markerX, 6.0f);
+            g.fillPath (cap);
+        }
+
         drawMovePreview (g, ppb);
+
+        if (activeSnapFeedback.active
+            && activeSnapFeedback.label.isNotEmpty()
+            && activeSnapFeedback.label != "Grid"
+            && (mode == Mode::Move || mode == Mode::Resize || mode == Mode::ResizeLeft))
+        {
+            const float guideX = static_cast<float> (activeSnapFeedback.guideBeat * ppb);
+            const auto guideColour = juce::Colour (0xff4cc9f0);
+            g.setColour (guideColour.withAlpha (0.85f));
+            g.drawLine (guideX, 0.0f, guideX, static_cast<float> (getHeight()), 1.5f);
+            const int targetRow = movePreviewActive
+                ? movePreviewTrackIndex
+                : project.trackIndex (curTrack);
+            if (targetRow >= 0 && targetRow < static_cast<int> (project.tracks.size()))
+            {
+                const int badgeY = owner.rowTop (targetRow) + 4;
+                const auto badge = juce::Rectangle<int> (
+                    juce::roundToInt (guideX) + 4, badgeY, 82, 16);
+                g.setColour (theme::panel().withAlpha (0.94f));
+                g.fillRoundedRectangle (badge.toFloat(), 3.0f);
+                g.setColour (guideColour);
+                g.drawRoundedRectangle (badge.toFloat(), 3.0f, 1.0f);
+                g.setFont (theme::fontOptions (10.0f, juce::Font::bold));
+                g.drawText (activeSnapFeedback.label, badge.reduced (4, 0),
+                            juce::Justification::centredLeft, true);
+            }
+        }
 
         if (dragTrackIndex >= 0)
         {
@@ -2142,6 +2398,7 @@ public:
         grabKeyboardFocus();
         mode = Mode::None;
         dragActive = false;
+        activeSnapFeedback = {};
         resizeTrackSnapshot.reset();
         resizeReplacedContent = false;
         timeStretchRejected = false;
@@ -2236,8 +2493,7 @@ public:
         {
             selectedFrozenTrackId = trackId;
             project.selectClip (trackId, -1);
-            if (owner.onSeek)
-                owner.onSeek (h.frozenClip->start);
+            setInsertMarker (h.frozenClip->start);
             notifyAction ("Clip selected", icons::Icon::Pointer, false, 650);
             repaint();
             return;
@@ -2340,7 +2596,9 @@ public:
             else if (mode == Mode::Resize)
                 mode = Mode::TimeStretch;
         }
-        const bool focusesClipTime = mode == Mode::None && isClipTimeSelectionArea (h, e.position);
+        const bool focusesClipTime = mode == Mode::None
+            && (isClipTimeSelectionArea (h, e.position)
+                || (e.mods.isShiftDown() && (h.clip != nullptr || h.audioClip != nullptr)));
         bool dragExistingSelection = ! focusesClipTime && selectedClips.size() > 1
             && isClipSelected (clickedClip.trackId, clickedClip.clipId, clickedClip.audio);
         if (focusesClipTime)
@@ -2366,8 +2624,7 @@ public:
         if (h.audioClip != nullptr)
         {
             project.selectAudioClip (trackId, h.audioClip->id);
-            if (owner.onSeek)
-                owner.onSeek (focusesClipTime ? seekBeat : h.audioClip->start);
+            setInsertMarker (focusesClipTime ? seekBeat : h.audioClip->start);
             curTrack = trackId; curClip = -1; curAudioClipId = h.audioClip->id;
             origStart = h.audioClip->start; origLen = h.audioClip->lengthBeats;
             origFadeIn = h.audioClip->fadeInBeats; origFadeOut = h.audioClip->fadeOutBeats;
@@ -2377,8 +2634,7 @@ public:
         else
         {
             project.selectClip (trackId, h.clip->id);
-            if (owner.onSeek)
-                owner.onSeek (focusesClipTime ? seekBeat : h.clip->start);
+            setInsertMarker (focusesClipTime ? seekBeat : h.clip->start);
             curTrack = trackId; curClip = h.clip->id; curAudioClipId = -1;
             origStart = h.clip->start; origLen = h.clip->clip.length();
         }
@@ -2508,6 +2764,8 @@ public:
                       hasRangeSelection && owner.onConsolidateRequested != nullptr);
         menu.addItem (17, theme::ui ("Rename (F2)"),
                       clipId >= 0 || selectedClips.size() == 1);
+        menu.addItem (18, theme::ui ("Snap Clip Start to Grid"), clipId >= 0);
+        menu.addItem (19, theme::ui ("Snap to Previous Clip End"), clipId >= 0);
         menu.addItem (2, theme::ui ("Delete (Del)"), hasSelection);
 
         const auto* contextTrack = project.track (trackId);
@@ -2683,6 +2941,89 @@ public:
                 return;
             }
             if (clipId < 0) return;
+            if (result == 18)
+            {
+                double start = 0.0;
+                bool found = false;
+                if (const auto* track = safeThis->project.track (trackId))
+                {
+                    if (isAudio)
+                    {
+                        if (const auto* clip = track->findAudioClip (clipId))
+                        {
+                            start = clip->start;
+                            found = true;
+                        }
+                    }
+                    else if (const auto* clip = track->find (clipId))
+                    {
+                        start = clip->start;
+                        found = true;
+                    }
+                }
+                if (found)
+                {
+                    const double grid = safeThis->owner.gridBeats() > 0.0
+                        ? safeThis->owner.gridBeats()
+                        : (safeThis->owner.lastGridBeat > 0.0 ? safeThis->owner.lastGridBeat : 1.0);
+                    const double snappedStart = std::max (0.0, std::round (start / grid) * grid);
+                    if (std::abs (snappedStart - start) > 1.0e-9)
+                    {
+                        if (isAudio)
+                            safeThis->project.moveAudioClip (trackId, clipId, trackId, snappedStart);
+                        else
+                            safeThis->project.moveClip (trackId, clipId, trackId, snappedStart);
+                    }
+                }
+                return;
+            }
+            if (result == 19)
+            {
+                double currentStart = 0.0;
+                double bestPrevEnd = -1.0;
+                if (const auto* track = safeThis->project.track (trackId))
+                {
+                    bool found = false;
+                    if (isAudio)
+                    {
+                        if (const auto* clip = track->findAudioClip (clipId))
+                        {
+                            currentStart = clip->start;
+                            found = true;
+                        }
+                    }
+                    else if (const auto* clip = track->find (clipId))
+                    {
+                        currentStart = clip->start;
+                        found = true;
+                    }
+                    if (found)
+                    {
+                        for (const auto& c : track->clips)
+                        {
+                            if (c == nullptr || (! isAudio && c->id == clipId)) continue;
+                            const double end = c->end();
+                            if (end <= currentStart + 1.0e-6 && end > bestPrevEnd)
+                                bestPrevEnd = end;
+                        }
+                        for (const auto& ac : track->audioClips)
+                        {
+                            if (ac == nullptr || (isAudio && ac->id == clipId)) continue;
+                            const double end = ac->end();
+                            if (end <= currentStart + 1.0e-6 && end > bestPrevEnd)
+                                bestPrevEnd = end;
+                        }
+                    }
+                }
+                if (bestPrevEnd >= 0.0 && std::abs (bestPrevEnd - currentStart) > 1.0e-9)
+                {
+                    if (isAudio)
+                        safeThis->project.moveAudioClip (trackId, clipId, trackId, bestPrevEnd);
+                    else
+                        safeThis->project.moveClip (trackId, clipId, trackId, bestPrevEnd);
+                }
+                return;
+            }
             if (result == 4)
                 safeThis->project.setClipEnabled (trackId, clipId, isAudio, enableClip);
             else if (result == 5 && isAudio && safeThis->owner.onLocateAudioFileRequested)
@@ -3010,6 +3351,11 @@ public:
             movePreviewIsCopy = true;
         }
         if (mode == Mode::None) return;
+        if (! dragActive
+            && (mode == Mode::Move || mode == Mode::Resize || mode == Mode::ResizeLeft
+                || mode == Mode::TimeStretch || mode == Mode::TimeStretchLeft)
+            && e.getDistanceFromDragStart() < 4.0f)
+            return;
         dragActive = true;
         if ((mode == Mode::Resize || mode == Mode::ResizeLeft
              || mode == Mode::TimeStretch || mode == Mode::TimeStretchLeft)
@@ -3075,6 +3421,10 @@ public:
         if (mode == Mode::RangeSelect)
         {
             updateRangeSelection (e.position, e.mods);
+            owner.hasInsertMarker = true;
+            owner.insertMarkerBeat = std::min (rangeStartBeat, rangeEndBeat);
+            if (owner.playbackStateProvider && owner.playbackStateProvider() && owner.onInsertMarkerChanged)
+                owner.onInsertMarkerChanged (owner.insertMarkerBeat);
             notifyInteraction (true, 0, true);
             repaint();
             return;
@@ -3131,22 +3481,33 @@ public:
         else if (mode == Mode::Resize)
         {
             const double beat = e.position.x / owner.pixelsPerBeat;
+            const int trackIdx = project.trackIndex (curTrack);
             if (curAudioClipId >= 0)
             {
                 const double minimumLength = owner.gridBeats() > 0.0 ? owner.gridBeats() : 1.0 / 64.0;
-                const double newLen = std::max (minimumLength, noSnap ? origLen + (beat - downBeat)
-                                                                       : owner.snapBeat (origLen + (beat - downBeat)));
                 if (auto* track = project.track (curTrack))
-                    if (auto* clip = track->findAudioClip (curAudioClipId);
-                        clip != nullptr && std::abs (newLen - clip->lengthBeats) > 1.0e-9)
-                        project.resizeAudioClip (curTrack, curAudioClipId, newLen);
+                    if (auto* clip = track->findAudioClip (curAudioClipId))
+                    {
+                        const double requestedEnd = clip->start + origLen + (beat - downBeat);
+                        double snappedEnd = requestedEnd;
+                        activeSnapFeedback = smartSnapBeat (
+                            requestedEnd, 0.0, trackIdx, curTrack, curAudioClipId, true,
+                            false, noSnap, &snappedEnd);
+                        const double newLen = std::max (minimumLength, snappedEnd - clip->start);
+                        if (std::abs (newLen - clip->lengthBeats) > 1.0e-9)
+                            project.resizeAudioClip (curTrack, curAudioClipId, newLen);
+                    }
             }
             else if (auto* t = project.track (curTrack))
                 if (auto* p = t->find (curClip))
                 {
-                    double newLen = origLen + (beat - downBeat);
-                    newLen = std::max (owner.gridBeats() > 0.0 ? owner.gridBeats() : 1.0 / 64.0,
-                                       noSnap ? newLen : owner.snapBeat (newLen));
+                    const double minimumLength = owner.gridBeats() > 0.0 ? owner.gridBeats() : 1.0 / 64.0;
+                    const double requestedEnd = p->start + origLen + (beat - downBeat);
+                    double snappedEnd = requestedEnd;
+                    activeSnapFeedback = smartSnapBeat (
+                        requestedEnd, 0.0, trackIdx, curTrack, curClip, false,
+                        false, noSnap, &snappedEnd);
+                    const double newLen = std::max (minimumLength, snappedEnd - p->start);
                     if (std::abs (newLen - p->clip.length()) > 1.0e-9)
                         project.resizeClip (curTrack, curClip, newLen);
                 }
@@ -3154,7 +3515,12 @@ public:
         else if (mode == Mode::ResizeLeft)
         {
             const double beat = e.position.x / owner.pixelsPerBeat;
-            const double requestedStart = noSnap ? beat : owner.snapBeat (beat);
+            const int trackIdx = project.trackIndex (curTrack);
+            double requestedStart = beat;
+            activeSnapFeedback = smartSnapBeat (
+                beat, 0.0, trackIdx, curTrack,
+                curAudioClipId >= 0 ? curAudioClipId : curClip,
+                curAudioClipId >= 0, false, noSnap, &requestedStart);
             if (curAudioClipId >= 0)
             {
                 if (auto* track = project.track (curTrack))
@@ -3275,6 +3641,7 @@ public:
         }
 
         dragActive = false;
+        activeSnapFeedback = {};
         if (mode == Mode::AutomationEdit)
         {
             finishAutomationEdit();
@@ -3295,8 +3662,7 @@ public:
         {
             const double rawBeat = std::max (0.0, e.position.x / owner.pixelsPerBeat);
             const double beat = e.mods.isAltDown() ? rawBeat : owner.snapBeat (rawBeat);
-            if (owner.onSeek)
-                owner.onSeek (beat);
+            setInsertMarker (beat);
 
             const int bar = static_cast<int> (std::floor (beat / 4.0)) + 1;
             const double beatInBar = std::fmod (beat, 4.0) + 1.0;
@@ -3312,7 +3678,10 @@ public:
 
         if (mode == Mode::ClipTimeSelectPending)
         {
-            notifyAction ("Playback position set", icons::Icon::Pointer, false, 650);
+            const double rawBeat = std::max (0.0, e.position.x / owner.pixelsPerBeat);
+            const double beat = e.mods.isAltDown() ? rawBeat : owner.snapBeat (rawBeat);
+            setInsertMarker (beat);
+            notifyAction ("Insert mark set", icons::Icon::Pointer, false, 650);
             mode = Mode::None;
             movePreviewActive = false;
             curAudioClipId = -1;
@@ -3687,8 +4056,7 @@ public:
                 selectedClips.clear();
                 selectionAnchor = {};
                 hasRangeSelection = false;
-                if (owner.onSeek)
-                    owner.onSeek (start);
+                setInsertMarker (start);
                 notifyAction ("Time deleted across all tracks.", icons::Icon::Pointer, false, 700);
             }
             repaint();
@@ -3714,7 +4082,7 @@ public:
 
         if (ctrl && k.getModifiers().isShiftDown() && key == 'M')
         {
-            project.addLocator (owner.snapBeat (owner.playhead));
+            project.addLocator (owner.snapBeat (owner.activeEditBeat()));
             return true;
         }
         const bool left = k.isKeyCode (juce::KeyPress::leftKey);
@@ -3884,27 +4252,25 @@ public:
                 }
             }
 
-            const double beat = owner.snapBeat (std::max (0.0, owner.playhead
+            const double beat = owner.snapBeat (std::max (0.0, owner.activeEditBeat()
                 + (right ? step : -step)));
-            if (owner.onSeek)
-                owner.onSeek (beat);
-            else
-                owner.setPlayhead (beat);
+            setInsertMarker (beat);
             return true;
         }
         if (ctrl && (left || right))
         {
+            const double origin = owner.activeEditBeat();
             double target = right ? project.totalBeats : 0.0;
             bool found = false;
             const auto consider = [&] (double beat)
             {
-                if (right && beat > owner.playhead + 1.0e-9
+                if (right && beat > origin + 1.0e-9
                     && (! found || beat < target))
                 {
                     target = beat;
                     found = true;
                 }
-                else if (! right && beat < owner.playhead - 1.0e-9
+                else if (! right && beat < origin - 1.0e-9
                          && (! found || beat > target))
                 {
                     target = beat;
@@ -3928,10 +4294,7 @@ public:
             }
             for (const auto& locator : project.locators)
                 consider (locator.beat);
-            if (owner.onSeek)
-                owner.onSeek (target);
-            else
-                owner.setPlayhead (target);
+            setInsertMarker (target);
             return true;
         }
         if ((ctrl || shift) && (up || down))
@@ -3985,8 +4348,20 @@ public:
                 if (t != nullptr && t->type == roll::TrackType::Group)
                     project.ungroupTrack (t->id);
             }
-            else
-                project.groupTracks (project.selectedTrackIds);
+            else if (project.groupTracks (project.selectedTrackIds) < 0)
+            {
+                int selectedGroupId = -1;
+                int groupCount = 0;
+                for (const int id : project.selectedTrackIds)
+                    if (const auto* candidate = project.track (id);
+                        candidate != nullptr && candidate->type == roll::TrackType::Group)
+                    {
+                        selectedGroupId = candidate->id;
+                        ++groupCount;
+                    }
+                if (groupCount == 1 && selectedGroupId > 0)
+                    project.addTracksToGroup (project.selectedTrackIds, selectedGroupId);
+            }
             return true;
         }
         if (ctrl && key == '1')
@@ -4030,8 +4405,7 @@ public:
             selectedClips.clear();
             selectionAnchor = {};
             hasRangeSelection = false;
-            if (owner.onSeek)
-                owner.onSeek (start);
+            setInsertMarker (start);
             notifyAction ("Time cut across all tracks.", icons::Icon::Cut, false, 700);
             repaint();
             return true;
@@ -4043,7 +4417,7 @@ public:
                 notifyAction ("Copy a time range before Paste Time.", icons::Icon::Pointer, false, 900);
                 return true;
             }
-            return pasteClipboardAt (owner.playhead, true);
+            return pasteClipboardAt (owner.activeEditBeat(), true);
         }
         if (ctrl && shift && key == 'D')
         {
@@ -4060,7 +4434,7 @@ public:
         }
         if (ctrl && key == 'I')
         {
-            const double start = owner.playhead;
+            const double start = owner.activeEditBeat();
             const double length = hasRangeSelection
                 ? std::abs (rangeEndBeat - rangeStartBeat) : 4.0;
             if (! project.insertSilence (start, length))
@@ -4068,8 +4442,7 @@ public:
                 notifyAction ("Could not insert silence at this position.", icons::Icon::Pointer, false, 900);
                 return true;
             }
-            if (owner.onSeek)
-                owner.onSeek (start + length);
+            setInsertMarker (start + length);
             notifyAction ("Silence inserted across all tracks.", icons::Icon::Pointer, false, 700);
             repaint();
             return true;
@@ -4386,21 +4759,22 @@ public:
             }
             else if (! selectedClips.empty())
             {
+                const double splitBeat = owner.activeEditBeat();
                 project.beginEdit();
                 bool changed = false;
                 for (const auto& selected : selectedClips)
                     changed |= selected.audio
-                        ? project.splitAudioClip (selected.trackId, selected.clipId, owner.playhead) >= 0
-                        : project.splitClip (selected.trackId, selected.clipId, owner.playhead) >= 0;
+                        ? project.splitAudioClip (selected.trackId, selected.clipId, splitBeat) >= 0
+                        : project.splitClip (selected.trackId, selected.clipId, splitBeat) >= 0;
                 if (changed)
                     project.endEdit();
                 else
                     project.cancelEdit();
             }
             else if (t != nullptr && project.selectedAudioClipId >= 0)
-                project.splitAudioClip (t->id, project.selectedAudioClipId, owner.playhead);
+                project.splitAudioClip (t->id, project.selectedAudioClipId, owner.activeEditBeat());
             else if (t != nullptr && project.selectedClipId >= 0)
-                project.splitClip (t->id, project.selectedClipId, owner.playhead);
+                project.splitClip (t->id, project.selectedClipId, owner.activeEditBeat());
             return true;
         }
 
@@ -5600,8 +5974,8 @@ private:
     bool copySelection (bool cut, bool forceRange = false, bool globalTime = false)
     {
         double start = 0.0, end = 0.0;
-        const bool rangeSelection = forceRange || (selectedClips.empty() && hasRangeSelection);
-        std::vector<ClipSelection> sources = globalTime
+        const bool rangeSelection = forceRange || hasRangeSelection;
+        std::vector<ClipSelection> sources = (globalTime || rangeSelection)
             ? std::vector<ClipSelection>() : selectedClips;
         if (rangeSelection)
         {
@@ -5629,7 +6003,7 @@ private:
                 else
                 {
                     for (const auto& clip : track.clips)
-                        if (clip->start < end - 1.0e-9 && clip->end() >= start + 1.0e-9)
+                        if (clip->start < end - 1.0e-9 && clip->end() > start + 1.0e-9)
                             sources.push_back ({ track.id, clip->id, false });
                 }
             }
@@ -5645,18 +6019,24 @@ private:
         {
             baseTrackRow = 0;
         }
+        else if (! sources.empty())
+        {
+            for (const auto& source : sources)
+            {
+                const int rowIdx = project.trackIndex (source.trackId);
+                if (rowIdx >= 0)
+                    baseTrackRow = std::min (baseTrackRow, rowIdx);
+            }
+        }
         else if (rangeSelection)
             baseTrackRow = std::min (rangeStartTrack, rangeEndTrack);
-        else
-            for (const auto& source : sources)
-                baseTrackRow = std::min (baseTrackRow, project.trackIndex (source.trackId));
         if (baseTrackRow < 0 || baseTrackRow >= static_cast<int> (project.tracks.size()))
             return false;
 
         clipboard.clear();
         clipboardAutomation.clear();
         clipboardGlobalTime = globalTime;
-        clipboardDuration = globalTime ? end - start : 0.0;
+        clipboardDuration = end - start;
         if (globalTime)
         {
             const auto copyEnvelopeRange = [this, start, end] (
@@ -5703,19 +6083,12 @@ private:
             {
                 if (const auto* clip = track->findAudioClip (source.clipId))
                 {
-                    roll::AudioPlacement snapshot (*clip);
-                    const double clippedStart = std::max (snapshot.start, start);
-                    const double clippedEnd = std::min (snapshot.end(), end);
-                    const double overlap = clippedEnd - clippedStart;
-                    if (overlap <= 1.0e-9)
+                    const double clippedStart = std::max (clip->start, start);
+                    const double clippedEnd = std::min (clip->end(), end);
+                    if (clippedEnd - clippedStart <= 1.0e-9)
                         continue;
-                    const double leftBeats = clippedStart - snapshot.start;
-                    snapshot.start = 0.0;
-                    snapshot.lengthBeats = overlap;
-                    snapshot.durationSeconds = overlap * 60.0 / std::max (snapshot.sourceBpm, 20.0);
-                    snapshot.sourceOffsetSeconds += leftBeats * 60.0 / std::max (snapshot.sourceBpm, 20.0);
-                    snapshot.fadeInBeats = std::min (snapshot.fadeInBeats, overlap);
-                    snapshot.fadeOutBeats = std::min (snapshot.fadeOutBeats, overlap);
+                    roll::AudioPlacement snapshot = roll::sliceAudioPlacement (
+                        *clip, clippedStart, clippedEnd);
                     clipboard.push_back ({ trackOffset, clippedStart - start, true, nullptr,
                                            std::make_unique<roll::AudioPlacement> (std::move (snapshot)) });
                 }
@@ -5768,7 +6141,7 @@ private:
 
     bool pasteClipboard()
     {
-        return pasteClipboardAt (owner.playhead, false);
+        return pasteClipboardAt (owner.activeEditBeat(), false);
     }
 
     bool pasteClipboardAt (double beat, bool insertTime)
@@ -5815,8 +6188,7 @@ private:
         if (clipboard.empty() && clipboardAutomation.empty())
         {
             project.endEdit();
-            if (owner.onSeek)
-                owner.onSeek (beat + clipboardDuration);
+            setInsertMarker (beat + clipboardDuration);
             return true;
         }
         std::vector<ClipSelection> pasted;
@@ -5831,8 +6203,8 @@ private:
                 ? (item.audioClip != nullptr ? item.audioClip->lengthBeats : 0.0)
                 : (item.midiClip != nullptr ? item.midiClip->clip.length() : 0.0);
             const int id = item.audio
-                ? (item.audioClip != nullptr ? project.copyAudioClip (*item.audioClip, targetTrackId, start) : -1)
-                : (item.midiClip != nullptr ? project.copyClip (*item.midiClip, targetTrackId, start) : -1);
+                ? (item.audioClip != nullptr ? project.copyAudioClipReplacingRange (*item.audioClip, targetTrackId, start) : -1)
+                : (item.midiClip != nullptr ? project.copyClipReplacingRange (*item.midiClip, targetTrackId, start) : -1);
             if (id < 0)
             {
                 succeeded = false;
@@ -5853,8 +6225,7 @@ private:
 
         if (pasted.empty())
         {
-            if (owner.onSeek)
-                owner.onSeek (beat + clipboardDuration);
+            setInsertMarker (beat + clipboardDuration);
             repaint();
             return true;
         }
@@ -5863,8 +6234,7 @@ private:
         selectionAnchor = selectedClips.front();
         setProjectSelection (selectedClips.back());
         updateRangeFromSelection (true);
-        if (owner.onSeek)
-            owner.onSeek (pastedEnd);
+        setInsertMarker (pastedEnd);
         repaint();
         return true;
     }
@@ -6479,7 +6849,7 @@ private:
 
     void drawActionHint (juce::Graphics& g)
     {
-        if (mode == Mode::None)
+        if (mode == Mode::None || ! dragActive)
             return;
 
         const auto* track = project.track (curTrack);
@@ -6499,13 +6869,15 @@ private:
             clipLength = clip->clip.length();
         }
 
+        const juce::String snapSuffix =
+            (activeSnapFeedback.active && activeSnapFeedback.label.isNotEmpty())
+                ? (" [" + activeSnapFeedback.label + "]")
+                : "";
         juce::String message;
         if (mode == Mode::TimeStretch || mode == Mode::TimeStretchLeft)
             message = "Time-stretch: " + juce::String (clipLength / 4.0, 1) + " bars";
         else if (mode == Mode::Resize || mode == Mode::ResizeLeft)
-            message = "Clip: " + juce::String (clipLength / 4.0, 1)
-                    + " bars; loop: "
-                    + juce::String ((project.loopEnd - project.loopStart) / 4.0, 1);
+            message = formatBarBeat (clipStart) + " | Len " + juce::String (clipLength, 2) + " b" + snapSuffix;
         else if (mode == Mode::FadeIn || mode == Mode::FadeOut)
         {
             const auto* clip = track->findAudioClip (curAudioClipId);
@@ -6534,17 +6906,16 @@ private:
         else if (movePreviewActive)
         {
             clipStart = movePreviewStart;
-            message = juce::String (movePreviewReplacesSource ? "Replacing"
-                                    : movePreviewIsCopy ? "Copying" : "Moving")
-                    + ": bar "
-                    + juce::String (static_cast<int> (std::floor (clipStart / 4.0)) + 1);
+            const juce::String prefix = movePreviewReplacesSource ? "Replace "
+                                      : movePreviewIsCopy ? "Copy " : "";
+            message = prefix + formatBarBeat (clipStart) + " | Len " + juce::String (clipLength, 2) + " b" + snapSuffix;
         }
         else
-            message = "Moving: bar " + juce::String (static_cast<int> (std::floor (clipStart / 4.0)) + 1);
+            message = formatBarBeat (clipStart) + " | Len " + juce::String (clipLength, 2) + " b" + snapSuffix;
         const int targetRow = movePreviewActive ? movePreviewTrackIndex : project.trackIndex (curTrack);
         const int hintWidth = mode == Mode::Resize || mode == Mode::ResizeLeft
                            || mode == Mode::TimeStretch || mode == Mode::TimeStretchLeft
-            ? 310 : 230;
+            ? 320 : 275;
         const int x = std::clamp (static_cast<int> ((clipStart + clipLength) * owner.pixelsPerBeat) + 8,
                                   4, std::max (4, getWidth() - hintWidth - 4));
         const int y = owner.rowTop (targetRow) + 8;
@@ -6575,6 +6946,7 @@ private:
     float automationLastDragX = 0.0f;
     Mode mode = Mode::None;
     MoveAxisLock moveAxisLock = MoveAxisLock::None;
+    SnapFeedback activeSnapFeedback;
     bool clipMarqueeSelection = false;
     bool dragActive = false, movePreviewActive = false, movePreviewIsCopy = false, movePreviewAllowed = true;
     bool movePreviewReplacesSource = false;
@@ -7912,14 +8284,75 @@ public:
         updateRoutingButton();
         routingButton.onClick = [this]
         {
-            if (auto* tr = project.track (trackId))
+            const auto* tr = project.track (trackId);
+            if (tr == nullptr || tr->type == roll::TrackType::Return)
+                return;
+
+            juce::PopupMenu menu;
+            menu.addItem (1, theme::ui ("Master"), true,
+                          tr->parentGroupId == 0 && tr->outputRouting == roll::TrackOutputRouting::Master);
+            menu.addItem (2, theme::ui ("Sends Only"), true,
+                          tr->outputRouting == roll::TrackOutputRouting::SendsOnly);
+            menu.addItem (3, theme::ui ("Ext. Out"), true,
+                          tr->outputRouting == roll::TrackOutputRouting::ExtOut);
+
+            std::vector<std::pair<int, juce::String>> availableGroups;
+            if (tr->type != roll::TrackType::Group)
             {
-                auto next = (tr->outputRouting == roll::TrackOutputRouting::Master)
-                                ? roll::TrackOutputRouting::ExtOut
-                                : roll::TrackOutputRouting::Master;
-                project.setTrackRouting (trackId, next);
-                updateRoutingButton();
+                for (const auto& candidate : project.tracks)
+                    if (candidate != nullptr && candidate->type == roll::TrackType::Group)
+                        availableGroups.emplace_back (candidate->id, juce::String (candidate->name));
             }
+            if (! availableGroups.empty())
+            {
+                menu.addSeparator();
+                menu.addSectionHeader (theme::ui ("Groups"));
+                for (std::size_t i = 0; i < availableGroups.size(); ++i)
+                {
+                    const int groupId = availableGroups[i].first;
+                    const juce::String& groupName = availableGroups[i].second;
+                    const bool isMemberAndRouted = tr->parentGroupId == groupId
+                        && tr->outputRouting == roll::TrackOutputRouting::Master;
+                    menu.addItem (100 + static_cast<int> (i),
+                                  theme::ui ("Group: ") + groupName,
+                                  true, isMemberAndRouted);
+                }
+            }
+
+            juce::Component::SafePointer<Header> safeThis (this);
+            menu.showMenuAsync (
+                juce::PopupMenu::Options().withTargetComponent (&routingButton),
+                [safeThis, availableGroups] (int result)
+                {
+                    if (safeThis == nullptr || result <= 0)
+                        return;
+                    if (result >= 100)
+                    {
+                        const auto idx = static_cast<std::size_t> (result - 100);
+                        if (idx < availableGroups.size())
+                        {
+                            const int targetGroupId = availableGroups[idx].first;
+                            safeThis->project.beginEdit();
+                            safeThis->project.setTrackRouting (
+                                safeThis->trackId, roll::TrackOutputRouting::Master);
+                            safeThis->project.addTrackToGroup (safeThis->trackId, targetGroupId);
+                            safeThis->project.endEdit();
+                        }
+                    }
+                    else
+                    {
+                        const auto routing = result == 2 ? roll::TrackOutputRouting::SendsOnly
+                                           : result == 3 ? roll::TrackOutputRouting::ExtOut
+                                                         : roll::TrackOutputRouting::Master;
+                        safeThis->project.beginEdit();
+                        if (result == 1)
+                            safeThis->project.removeTrackFromGroup (safeThis->trackId);
+                        safeThis->project.setTrackRouting (safeThis->trackId, routing);
+                        safeThis->project.endEdit();
+                    }
+                    safeThis->updateRoutingButton();
+                    safeThis->repaint();
+                });
         };
 
         name.setText (ArrangementView::displayNameFor (*t), juce::dontSendNotification);
@@ -8290,6 +8723,7 @@ public:
             pan.setValue (tr->pan, juce::dontSendNotification);
             updatePanText (tr->pan);
         }
+        updateRoutingButton();
         resized();
         repaint();
     }
@@ -8495,10 +8929,30 @@ public:
     {
         if (auto* tr = project.track (trackId))
         {
-            const bool ext = (tr->outputRouting == roll::TrackOutputRouting::ExtOut);
-            routingText = ext ? "Ext. Out" : "Master";
-            routingButton.setTooltip (ext ? theme::ui ("Destination: Ext. Out (Direct - bypasses Master)")
-                                          : theme::ui ("Destination: Master (processed by the Master channel)"));
+            if (tr->outputRouting == roll::TrackOutputRouting::ExtOut)
+            {
+                routingText = "Ext. Out";
+                routingButton.setTooltip (theme::ui ("Destination: Ext. Out (Direct - bypasses Master)"));
+            }
+            else if (tr->outputRouting == roll::TrackOutputRouting::SendsOnly)
+            {
+                routingText = "Sends Only";
+                routingButton.setTooltip (theme::ui (
+                    "Destination: Sends Only (feeds Sends and Sidechain triggers only, excluded from Master)"));
+            }
+            else if (tr->parentGroupId != 0)
+            {
+                const auto* group = project.track (tr->parentGroupId);
+                const juce::String groupName = group != nullptr
+                    ? juce::String (group->name) : juce::String ("Group");
+                routingText = groupName;
+                routingButton.setTooltip (theme::ui ("Destination: Group (") + groupName + ")");
+            }
+            else
+            {
+                routingText = "Master";
+                routingButton.setTooltip (theme::ui ("Destination: Master (processed by the Master channel)"));
+            }
         }
     }
 
@@ -8601,7 +9055,20 @@ public:
             }
         }
 
-        if (owner.trackReorderSourceId >= 0 && owner.trackReorderDropIndex >= 0)
+        if (owner.trackReorderSourceId >= 0 && owner.trackReorderGroupTargetId == trackId)
+        {
+            g.fillAll (theme::accent().withAlpha (0.22f));
+            g.setColour (theme::accent());
+            g.drawRect (getLocalBounds().reduced (1), 2);
+            const auto badge = juce::Rectangle<int> (getWidth() - 102, 4, 94, 18);
+            g.setColour (theme::panel().withAlpha (0.95f));
+            g.fillRoundedRectangle (badge.toFloat(), 4.0f);
+            g.setColour (theme::accent());
+            g.drawRoundedRectangle (badge.toFloat(), 4.0f, 1.0f);
+            g.setFont (Fonts::label (10.0f));
+            g.drawText (theme::ui ("Add to Group"), badge, juce::Justification::centred, false);
+        }
+        else if (owner.trackReorderSourceId >= 0 && owner.trackReorderDropIndex >= 0)
         {
             const int index = project.trackIndex (trackId);
             if (owner.trackReorderDropIndex == index)
@@ -8639,11 +9106,16 @@ public:
 
         if (routingButton.isVisible())
         {
+            const bool isSendsOnly = track != nullptr
+                && track->outputRouting == roll::TrackOutputRouting::SendsOnly;
             const auto buttonBounds = routingButton.getBounds().toFloat().reduced (0.5f);
-            g.setColour (routingButton.isMouseOver() ? theme::hover()
-                                                     : theme::ThemeColors::pill_inactive_bg);
+            g.setColour (routingButton.isMouseOver()
+                             ? theme::hover()
+                             : (isSendsOnly ? theme::warning().withAlpha (0.16f)
+                                            : theme::ThemeColors::pill_inactive_bg));
             g.fillRoundedRectangle (buttonBounds, 3.5f);
-            g.setColour (theme::ThemeColors::pill_inactive_border);
+            g.setColour (isSendsOnly ? theme::warning().withAlpha (0.65f)
+                                     : theme::ThemeColors::pill_inactive_border);
             g.drawRoundedRectangle (buttonBounds, 3.5f, 1.0f);
 
             auto route = routingButton.getBounds().reduced (6, 0);
@@ -8739,7 +9211,7 @@ public:
         const int titleRight = muteX - 5;
         name.setBounds (50, 3, std::max (0, titleRight - 50), 20);
 
-        constexpr int routeWidth = 66;
+        constexpr int routeWidth = 76;
         const int routeX = controlsRight - routeWidth;
         routingButton.setBounds (routeX, 28, routeWidth, 18);
         const auto summary = subtitleText();
@@ -8854,12 +9326,19 @@ public:
         updateReorderDropIndex (e);
         const int sourceIndex = project.trackIndex (trackId);
         int targetIndex = owner.trackReorderDropIndex;
+        const int targetGroupId = owner.trackReorderGroupTargetId;
         owner.trackReorderSourceId = -1;
         owner.trackReorderDropIndex = -1;
+        owner.trackReorderGroupTargetId = -1;
         owner.headerHolder.repaint();
         owner.lanes->repaint();
         reorderDragging = false;
 
+        if (targetGroupId > 0)
+        {
+            project.addTrackToGroup (trackId, targetGroupId);
+            return;
+        }
         if (sourceIndex < 0 || targetIndex < 0)
             return;
         if (targetIndex > sourceIndex)
@@ -8907,7 +9386,31 @@ public:
         }
         m.addItem (1, theme::ui ("New MIDI Track"));
         m.addItem (3, theme::ui ("New Audio Track"));
-        const bool canGroup = project.selectedTrackIds.size() >= 2
+        int selectedGroupId = -1;
+        int selectedGroupCount = 0;
+        bool hasAddableTrackForGroup = false;
+        for (const int id : project.selectedTrackIds)
+        {
+            const auto* candidate = project.track (id);
+            if (candidate != nullptr && candidate->type == roll::TrackType::Group)
+            {
+                selectedGroupId = candidate->id;
+                ++selectedGroupCount;
+            }
+        }
+        if (selectedGroupCount == 1 && selectedGroupId > 0)
+        {
+            hasAddableTrackForGroup = std::any_of (
+                project.selectedTrackIds.begin(), project.selectedTrackIds.end(),
+                [this, selectedGroupId] (int id)
+                {
+                    const auto* candidate = project.track (id);
+                    return candidate != nullptr && candidate->type != roll::TrackType::Group
+                        && candidate->type != roll::TrackType::Return
+                        && candidate->parentGroupId != selectedGroupId;
+                });
+        }
+        const bool canCreateGroup = project.selectedTrackIds.size() >= 2
             && std::all_of (project.selectedTrackIds.begin(), project.selectedTrackIds.end(),
                 [this] (int id)
                 {
@@ -8916,7 +9419,10 @@ public:
                         && selected->type != roll::TrackType::Return
                         && selected->parentGroupId == 0;
                 });
-        m.addItem (4, theme::ui ("Group Selected Tracks (Ctrl+G)"), canGroup);
+        const bool canAddToGroup = selectedGroupCount == 1 && hasAddableTrackForGroup;
+        m.addItem (4, theme::ui (canAddToGroup ? "Add Selected Tracks to Group (Ctrl+G)"
+                                               : "Group Selected Tracks (Ctrl+G)"),
+                   canCreateGroup || canAddToGroup);
         const bool canLink = project.selectedTrackIds.size() >= 2;
         const bool canUnlink = std::any_of (project.selectedTrackIds.begin(),
             project.selectedTrackIds.end(), [this] (int id)
@@ -8936,6 +9442,46 @@ public:
             m.addItem (2, theme::ui ("Delete Return Track"), project.tracks.size() > 1);
         else
         {
+            if (selected != nullptr && selected->parentGroupId != 0)
+                m.addItem (16, theme::ui ("Remove from Group"));
+            std::vector<int> tracksToMove;
+            if (project.isTrackSelected (tid))
+            {
+                for (const int selId : project.selectedTrackIds)
+                    if (const auto* selTrack = project.track (selId);
+                        selTrack != nullptr && selTrack->type != roll::TrackType::Group
+                        && selTrack->type != roll::TrackType::Return)
+                        tracksToMove.push_back (selId);
+            }
+            if (tracksToMove.empty())
+                tracksToMove.push_back (tid);
+
+            juce::PopupMenu moveGroupMenu;
+            int groupMenuCount = 0;
+            for (const auto& candidate : project.tracks)
+            {
+                if (candidate == nullptr || candidate->type != roll::TrackType::Group)
+                    continue;
+                const bool anyNotInGroup = std::any_of (tracksToMove.begin(), tracksToMove.end(),
+                    [&] (int id)
+                    {
+                        const auto* tr = project.track (id);
+                        return tr != nullptr && tr->parentGroupId != candidate->id;
+                    });
+                if (anyNotInGroup)
+                {
+                    ++groupMenuCount;
+                    moveGroupMenu.addItem (
+                        juce::PopupMenu::Item (juce::String (candidate->name))
+                            .setAction ([safeThis, tracksToMove, groupId = candidate->id]
+                            {
+                                if (safeThis != nullptr)
+                                    safeThis->project.addTracksToGroup (tracksToMove, groupId);
+                            }));
+                }
+            }
+            if (groupMenuCount > 0)
+                m.addSubMenu (theme::ui ("Move to Group"), moveGroupMenu);
             m.addItem (6, theme::ui ("Duplicate Track (Ctrl+D)"));
             m.addItem (2, theme::ui ("Delete Track"), project.tracks.size() > 1);
             m.addSeparator();
@@ -8954,10 +9500,26 @@ public:
             if (r == 1) proj->addTrack();
             if (r == 2) proj->removeTrack (tid);
             if (r == 3) proj->addTrack (roll::TrackType::Audio);
-            if (r == 4) proj->groupTracks (proj->selectedTrackIds);
+            if (r == 4)
+            {
+                if (proj->groupTracks (proj->selectedTrackIds) < 0)
+                {
+                    int groupTarget = -1, groupCnt = 0;
+                    for (const int id : proj->selectedTrackIds)
+                        if (const auto* candidate = proj->track (id);
+                            candidate != nullptr && candidate->type == roll::TrackType::Group)
+                        {
+                            groupTarget = candidate->id;
+                            ++groupCnt;
+                        }
+                    if (groupCnt == 1 && groupTarget > 0)
+                        proj->addTracksToGroup (proj->selectedTrackIds, groupTarget);
+                }
+            }
             if (r == 5) proj->ungroupTrack (tid);
             if (r == 14) proj->linkTracks (proj->selectedTrackIds);
             if (r == 15) proj->unlinkTracks (proj->selectedTrackIds);
+            if (r == 16) proj->removeTrackFromGroup (tid);
             if (r == 6 && arrangement->onTrackDuplicateRequested)
                 arrangement->onTrackDuplicateRequested (tid);
             if (r == 7 && arrangement->onFreezeTrackRequested)
@@ -9008,8 +9570,36 @@ private:
     void updateReorderDropIndex (const juce::MouseEvent& e)
     {
         const auto position = e.getEventRelativeTo (&owner.headerHolder).position;
-        const auto contentY = position.y + static_cast<float> (owner.viewport.getViewPositionY());
-        owner.trackReorderDropIndex = owner.rowInsertionIndexAt (juce::roundToInt (contentY));
+        const auto contentY = juce::roundToInt (position.y) + owner.viewport.getViewPositionY();
+        owner.trackReorderGroupTargetId = -1;
+
+        const auto* moving = project.track (trackId);
+        if (moving != nullptr && moving->type != roll::TrackType::Group
+            && moving->type != roll::TrackType::Return)
+        {
+            const int hoveredRow = owner.rowAt (contentY);
+            if (hoveredRow >= 0 && hoveredRow < static_cast<int> (project.tracks.size()))
+            {
+                const auto* hovered = project.tracks[static_cast<std::size_t> (hoveredRow)].get();
+                if (hovered != nullptr && hovered->type == roll::TrackType::Group
+                    && moving->parentGroupId != hovered->id)
+                {
+                    const int top = owner.rowTop (hoveredRow);
+                    const int height = owner.rowHeight (hoveredRow);
+                    const int edge = std::min (10, height / 4);
+                    if (contentY >= top + edge && contentY < top + height - edge)
+                    {
+                        owner.trackReorderGroupTargetId = hovered->id;
+                        owner.trackReorderDropIndex = -1;
+                        owner.headerHolder.repaint();
+                        owner.lanes->repaint();
+                        return;
+                    }
+                }
+            }
+        }
+
+        owner.trackReorderDropIndex = owner.rowInsertionIndexAt (contentY);
         owner.headerHolder.repaint();
         owner.lanes->repaint();
     }
@@ -9995,6 +10585,8 @@ double ArrangementView::snapBeat (double beat) const
 void ArrangementView::toggleTripletGrid()
 {
     tripletGridEnabled = ! tripletGridEnabled;
+    if (adaptiveGridEnabled)
+        updateAdaptiveGrid();
     if (onGridChanged)
         onGridChanged();
 }
@@ -10656,7 +11248,7 @@ void ArrangementView::updateAutomationStatus()
 void ArrangementView::updateAdaptiveGrid()
 {
     const double previousGrid = gridBeat;
-    gridBeat = roll::adaptiveGridBeat (pixelsPerBeat);
+    gridBeat = roll::adaptiveGridBeat (pixelsPerBeat, 12.0, tripletGridEnabled);
     lastGridBeat = gridBeat;
     if (std::abs (previousGrid - gridBeat) > 1.0e-9)
     {
@@ -10675,6 +11267,15 @@ void ArrangementView::setGridBeat (double beats)
         lastGridBeat = gridBeat;
     lanes->repaint();
     if (onGridChanged) onGridChanged();
+}
+
+void ArrangementView::clearInsertMarker()
+{
+    if (! hasInsertMarker)
+        return;
+    hasInsertMarker = false;
+    insertMarkerBeat = 0.0;
+    lanes->repaint();
 }
 
 void ArrangementView::setPlayhead (double beats)
@@ -11013,6 +11614,9 @@ void ArrangementView::timerCallback()
     if (recordingIndicatorProvider)
         for (auto& header : headers)
             header->setRecordingIndicatorState (recordingIndicatorProvider (header->id()));
+
+    if (liveMidiRecordingProvider && liveMidiRecordingProvider().active)
+        lanes->repaint();
 
     if (meterProvider)
     {

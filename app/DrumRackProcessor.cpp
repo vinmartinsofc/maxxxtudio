@@ -537,7 +537,11 @@ bool DrumRackProcessor::canRedo() const
 void DrumRackProcessor::triggerPad (int pad)
 {
     if (pad >= 0 && pad < numPads)
+    {
         queuedPadTriggers.fetch_or (std::uint32_t { 1 } << pad, std::memory_order_relaxed);
+        if (onPadTriggered)
+            onPadTriggered (pad);
+    }
 }
 
 juce::String DrumRackProcessor::padName (int pad) const

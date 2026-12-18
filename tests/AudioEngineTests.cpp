@@ -4280,3 +4280,135 @@ TEST_CASE ("Warped audio clips sync to project BPM without shifting pitch except
         CHECK (std::abs (measureDominantHz (output.file) - 880.0) < 20.0);
     }
 }
+
+TEST_CASE ("Group tracks run native effects such as Chain Master on summed child audio")
+{
+    AudioEngine engine;
+    engine.addTrack (10, roll::TrackType::Group);
+    engine.addTrack (1, roll::TrackType::Audio);
+    engine.setTrackRouting (1, roll::TrackOutputRouting::Master, 10);
+
+    const int chainId = engine.addNativeEffect (10, AudioEngine::chainMasterPluginIdentifier, -1, true);
+    REQUIRE (chainId > 0);
+    auto* chain = dynamic_cast<ChainMasterProcessor*> (engine.deviceProcessor (10, chainId));
+    REQUIRE (chain != nullptr);
+    // Set Mix = 100%, Trim = -6 dB on Group bus effect.
+    if (auto* param = chain->parameters.getParameter ("mix"))
+        param->setValueNotifyingHost (1.0f);
+    if (auto* param = chain->parameters.getParameter ("trim_db"))
+        param->setValueNotifyingHost (param->convertTo0to1 (-6.0f));
+
+    auto source = std::make_shared<AudioFileData>();
+    source->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < 44100; ++i)
+            source->samples->setSample (ch, i, 0.5f);
+    source->sampleRate = 44100.0;
+    source->durationSeconds = 1.0;
+
+    AudioClipPlayback clip;
+    clip.lengthBeats = 2.0;
+    clip.sourceBpm = 120.0;
+    clip.source = source;
+    clip.warpEnabled = false;
+    engine.publishAudioClips (1, { clip });
+
+    juce::String error;
+    REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+    juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+    const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+    engine.finishOfflineRender();
+
+    REQUIRE (result.wasOk());
+    const float level = std::abs (rendered.getSample (0, rendered.getNumSamples() - 1));
+    CHECK (level > 0.20f);
+    CHECK (level < 0.30f);
+}
+
+TEST_CASE ("SendsOnly track bypasses Master while feeding Return sends and Chain Master sidechain")
+{
+    AudioEngine engine;
+    engine.addTrack (1, roll::TrackType::Audio); // Silent/SendsOnly trigger track
+    engine.addTrack (2, roll::TrackType::Audio); // Target track with Chain Master
+    engine.addTrack (3, roll::TrackType::Return);
+
+    engine.setTrackRouting (1, roll::TrackOutputRouting::SendsOnly, 0);
+
+    // 1. SendsOnly track alone with no sends does NOT reach Master.
+    auto triggerSource = std::make_shared<AudioFileData>();
+    triggerSource->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < 44100; ++i)
+            triggerSource->samples->setSample (ch, i, 0.5f);
+    triggerSource->sampleRate = 44100.0;
+    triggerSource->durationSeconds = 1.0;
+
+    AudioClipPlayback triggerClip;
+    triggerClip.lengthBeats = 2.0;
+    triggerClip.sourceBpm = 120.0;
+    triggerClip.source = triggerSource;
+    triggerClip.warpEnabled = false;
+    engine.publishAudioClips (1, { triggerClip });
+
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+        juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+        const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) < 1.0e-5f);
+    }
+
+    // 2. SendsOnly track feeds Return sends cleanly.
+    engine.setTrackSends (1, { { 3, 0.5, true } }, false);
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+        juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+        const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        const float level = std::abs (rendered.getSample (0, rendered.getNumSamples() - 1));
+        CHECK (level > 0.22f);
+        CHECK (level < 0.28f);
+    }
+
+    // 3. SendsOnly track triggers Chain Master sidechain without summing into Master.
+    engine.setTrackSends (1, {}, false);
+    const int chainId = engine.addNativeEffect (2, AudioEngine::chainMasterPluginIdentifier, -1, true);
+    REQUIRE (chainId > 0);
+    REQUIRE (engine.setChainMasterSidechainTrack (2, chainId, 1));
+    CHECK (engine.activeSidechainSourcesForTrack (2) == std::vector<int> { 1 });
+    auto* chain = dynamic_cast<ChainMasterProcessor*> (engine.deviceProcessor (2, chainId));
+    REQUIRE (chain != nullptr);
+    if (auto* param = chain->parameters.getParameter ("trigger_mode"))
+        param->setValueNotifyingHost (param->convertTo0to1 (2.0f)); // Audio trigger
+
+    // Track 2 carries a 0.4 constant signal; track 1 is 0.5 -> triggers Chain Master audio ducking.
+    auto bassSource = std::make_shared<AudioFileData>();
+    bassSource->samples = std::make_shared<juce::AudioBuffer<float>> (2, 44100);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < 44100; ++i)
+            bassSource->samples->setSample (ch, i, 0.4f);
+    bassSource->sampleRate = 44100.0;
+    bassSource->durationSeconds = 1.0;
+    AudioClipPlayback bassClip;
+    bassClip.lengthBeats = 2.0;
+    bassClip.sourceBpm = 120.0;
+    bassClip.source = bassSource;
+    bassClip.warpEnabled = false;
+    engine.publishAudioClips (2, { bassClip });
+
+    {
+        juce::String error;
+        REQUIRE (engine.beginOfflineTrackRender (AudioEngine::masterTrackId, error));
+        juce::AudioBuffer<float> rendered (2, juce::roundToInt (engine.offlineRenderSampleRate()));
+        const auto result = engine.renderTrackRange (0.0, 2.0, rendered, {}, {});
+        engine.finishOfflineRender();
+        REQUIRE (result.wasOk());
+        // Track 1 is SendsOnly (never added to 0.4f), yet triggers Chain Master's external sidechain input.
+        CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) <= 0.41f);
+        CHECK (chain->sidechainLevel() > 0.1f);
+    }
+}

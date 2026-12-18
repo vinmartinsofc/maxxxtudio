@@ -36,6 +36,16 @@
 
 namespace
 {
+bool isCtrlShiftLetterShortcut (const juce::KeyPress& key, juce::juce_wchar letter)
+{
+    const auto modifiers = key.getModifiers();
+    const bool ctrl = modifiers.isCtrlDown() || modifiers.isCommandDown();
+    const auto keyCode = juce::CharacterFunctions::toUpperCase (
+        static_cast<juce::juce_wchar> (key.getKeyCode()));
+    return ctrl && modifiers.isShiftDown() && ! modifiers.isAltDown()
+        && keyCode == juce::CharacterFunctions::toUpperCase (letter);
+}
+
 bool isPianoRollToggleShortcut (const juce::KeyPress& key)
 {
     const bool ctrl = key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown();
@@ -2294,6 +2304,8 @@ struct MainComponent::RecordingSession
     int trackId = -1;
     double startBeat = 0.0, startBpm = 120.0, sampleRate = 0.0;
     bool loopWasEnabled = false;
+    bool loopOverdub = false;
+    double loopStart = 0.0, loopEnd = 4.0;
     int audioChannels = 0;
     juce::File audioFile;
     juce::TimeSliceThread writerThread { "Audio Recording Writer" };
@@ -2649,10 +2661,12 @@ MainComponent::MainComponent()
     {
         publishAudioTrack (trackId);
     };
+    lastSelectionTrackId = project.selectedTrackId;
     project.onSelectionChanged = [this]
     {
-        if (transport.isCountInActive())
+        if (transport.isCountInActive() && project.selectedTrackId != lastSelectionTrackId)
             transport.cancelCountIn();
+        lastSelectionTrackId = project.selectedTrackId;
         if (recordingSession != nullptr && project.selectedTrackId != recordingSession->trackId)
         {
             finishRecording();
@@ -2786,6 +2800,7 @@ MainComponent::MainComponent()
         pendingArrangementSeekBeat = g;
         transportPosition = g;
         engine.graph().seek (g);
+        arrangement.clearInsertMarker();
         arrangement.setPlayhead (g);
         editor.setPlayhead (g - model.clipStartBeats);
     };
@@ -2793,6 +2808,11 @@ MainComponent::MainComponent()
     {
         pendingArrangementSeek = ! engine.graph().isPlaying();
         pendingArrangementSeekBeat = beats;
+    };
+    arrangement.onInsertMarkerChanged = [this] (double beats)
+    {
+        pendingArrangementSeek = true;
+        pendingArrangementSeekBeat = std::max (0.0, beats);
     };
     arrangement.onLocatorLaunchRequested = [this] (double beats)
     {
@@ -2831,6 +2851,32 @@ MainComponent::MainComponent()
         return recordingSession->kind == RecordingSession::Kind::Audio
             ? ArrangementView::RecordingIndicatorState::Audio
             : ArrangementView::RecordingIndicatorState::Midi;
+    };
+    arrangement.liveMidiRecordingProvider = [this]
+    {
+        ArrangementView::LiveMidiRecordingPreview preview;
+        if (recordingSession == nullptr || recordingSession->kind != RecordingSession::Kind::Midi)
+            return preview;
+        preview.active = true;
+        preview.trackId = recordingSession->trackId;
+        preview.currentBeat = std::max (0.0, engine.graph().positionBeats());
+        preview.startBeat = recordingSession->loopOverdub
+            ? recordingSession->loopStart : recordingSession->startBeat;
+        preview.endBeat = recordingSession->loopOverdub
+            ? recordingSession->loopEnd
+            : std::max (preview.startBeat + 0.25, preview.currentBeat);
+        const auto count = std::min (
+            recordingSession->midiEventCount.load (std::memory_order_acquire),
+            RecordingSession::midiEventCapacity);
+        if (count > 0)
+        {
+            std::vector<roll::RecordedMidiEvent> events (
+                recordingSession->midiEvents.begin(),
+                recordingSession->midiEvents.begin() + count);
+            preview.notes = roll::makeRecordedNotes (
+                events, preview.startBeat, preview.endBeat, recordingSession->loopOverdub);
+        }
+        return preview;
     };
     arrangement.masterStereoPeakProvider = [this] { return engine.masterPeakStereo(); };
     arrangement.liveMixerProvider = [this] (int id)
@@ -3015,10 +3061,9 @@ MainComponent::MainComponent()
         const auto* targetTrack = targetTrackId == AudioEngine::masterTrackId
             ? nullptr : project.track (targetTrackId);
         if ((sourceTrackId != AudioEngine::masterTrackId
-             && (sourceTrack == nullptr || sourceTrack->frozen || sourceTrack->type == roll::TrackType::Group))
+             && (sourceTrack == nullptr || sourceTrack->frozen))
             || (targetTrackId != AudioEngine::masterTrackId
-                && (targetTrack == nullptr || targetTrack->frozen
-                    || targetTrack->type == roll::TrackType::Group)))
+                && (targetTrack == nullptr || targetTrack->frozen)))
             return false;
 
         const auto sourceDevices = engine.devices (sourceTrackId);
@@ -3330,6 +3375,7 @@ MainComponent::MainComponent()
             transportPaused = false;
             transportPosition = seekBeat;
             engine.graph().seek (seekBeat);
+            arrangement.clearInsertMarker();
             arrangement.setPlayhead (seekBeat);
             editor.setPlayhead (seekBeat - model.clipStartBeats);
             return;
@@ -3435,9 +3481,11 @@ MainComponent::MainComponent()
     deviceView.sidechainSourcesProvider = [this] (int targetTrackId)
     {
         std::vector<std::pair<int, juce::String>> sources;
+        const auto* targetTrack = project.track (targetTrackId);
         for (const auto& track : project.tracks)
         {
-            if (track != nullptr && track->id > 0 && track->id != targetTrackId)
+            if (track != nullptr && track->id > 0 && track->id != targetTrackId
+                && (targetTrack == nullptr || targetTrack->parentGroupId != track->id))
                 sources.emplace_back (track->id, juce::String (track->name));
         }
         return sources;
@@ -3451,12 +3499,22 @@ MainComponent::MainComponent()
         project.beginExternalEdit ({ trackId });
         engine.setChainMasterSidechainTrack (trackId, deviceId, sourceTrackId);
         project.endEdit();
+        applyMixers();
         refreshDeviceView();
         project.sendChangeMessage();
     };
     deviceView.onTriggerDrumPad = [this] (int trackId, int deviceId, int pad)
     {
         engine.triggerDrumRackPad (trackId, deviceId, pad);
+        if (recordingSession != nullptr && recordingSession->kind == RecordingSession::Kind::Midi
+            && recordingSession->trackId == trackId
+            && pad >= 0 && pad < DrumRackProcessor::numPads)
+        {
+            const int pitch = DrumRackProcessor::firstMidiNote + pad;
+            const double beat = std::max (0.0, engine.graph().positionBeats());
+            captureRecordedMidiEvent (pitch, 1, computerMidiVelocity, beat, true);
+            captureRecordedMidiEvent (pitch, 1, 0, beat + 0.125, false);
+        }
     };
     deviceView.onLoadDrumPadSample = [this] (int trackId, int deviceId, int pad, const juce::File& file)
     {
@@ -4091,7 +4149,7 @@ void MainComponent::transferDeviceToTrack (int sourceTrackId, int sourceDeviceId
     const auto* targetTrack = targetTrackId == AudioEngine::masterTrackId
         ? nullptr : project.track (targetTrackId);
     if (targetTrackId != AudioEngine::masterTrackId
-        && (targetTrack == nullptr || targetTrack->frozen || targetTrack->type == roll::TrackType::Group))
+        && (targetTrack == nullptr || targetTrack->frozen))
     {
         setProjectStatus ("The target channel is not available for a device transfer.");
         return;
@@ -4102,6 +4160,14 @@ void MainComponent::transferDeviceToTrack (int sourceTrackId, int sourceDeviceId
         if (targetTrack == nullptr || targetTrack->type != roll::TrackType::Midi)
         {
             setProjectStatus ("The Drum Master can only be moved or copied to a MIDI channel.");
+            return;
+        }
+    }
+    else if (sourceDevice->isInstrument)
+    {
+        if (targetTrack == nullptr || targetTrack->type != roll::TrackType::Midi)
+        {
+            setProjectStatus ("Instruments can only be moved or copied to a MIDI channel.");
             return;
         }
     }
@@ -5872,17 +5938,18 @@ void MainComponent::playSelectedTrack()
         return;
     }
 
-    if (pendingArrangementSeek
-        && std::abs (transportPosition - pendingArrangementSeekBeat) < 1.0e-6)
+    if (pendingArrangementSeek)
     {
+        pendingArrangementSeek = false;
+        transportPaused = false;
         transportPosition = pendingArrangementSeekBeat;
         engine.graph().seek (pendingArrangementSeekBeat);
+        arrangement.clearInsertMarker();
         arrangement.setPlayhead (pendingArrangementSeekBeat);
         editor.setPlayhead (pendingArrangementSeekBeat - model.clipStartBeats);
         transport.togglePlay();
         return;
     }
-    pendingArrangementSeek = false;
 
     double start = 0.0, end = 0.0;
     const auto* selectedTrack = project.selectedTrack();
@@ -5939,6 +6006,7 @@ void MainComponent::seekTransport (double beats)
     transportPosition = position;
     pausedPosition = position;
     engine.graph().seek (position);
+    arrangement.clearInsertMarker();
     arrangement.setPlayhead (position);
     arrangement.scrollToBeat (position);
     editor.setPlayhead (position - model.clipStartBeats);
@@ -5965,15 +6033,20 @@ double MainComponent::projectEndBeat() const
 
 bool MainComponent::handleFollowKeyPress (const juce::KeyPress& key)
 {
-    const auto modifiers = key.getModifiers();
-    const bool ctrl = modifiers.isCtrlDown() || modifiers.isCommandDown();
-    const auto keyCode = juce::CharacterFunctions::toUpperCase (
-        static_cast<juce::juce_wchar> (key.getKeyCode()));
-    if (! ctrl || ! modifiers.isShiftDown() || modifiers.isAltDown()
-        || keyCode != 'F' || isTextEditorFocused())
+    if (! isCtrlShiftLetterShortcut (key, 'F') || isTextEditorFocused())
         return false;
 
     setFollowArrangementEnabled (! followArrangement);
+    return true;
+}
+
+bool MainComponent::handleAudioExportKeyPress (const juce::KeyPress& key)
+{
+    if (! isCtrlShiftLetterShortcut (key, 'R') || isTextEditorFocused()
+        || juce::Component::getCurrentlyModalComponent() != nullptr)
+        return false;
+
+    openAudioExportDialog();
     return true;
 }
 
@@ -6060,6 +6133,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
         return false;
     if (handleFollowKeyPress (key))
         return true;
+    if (handleAudioExportKeyPress (key))
+        return true;
 
     if (key.getKeyCode() == juce::KeyPress::tabKey
         && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isCommandDown()
@@ -6105,6 +6180,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     if (audioRenderInProgress)
         return true;
     if (handleFollowKeyPress (k))
+        return true;
+    if (handleAudioExportKeyPress (k))
         return true;
 
     if (k.getKeyCode() == juce::KeyPress::tabKey && ! isTextEditorFocused()
@@ -6294,22 +6371,65 @@ juce::String MainComponent::deviceSummary (int trackId) const
 void MainComponent::applyMixers()
 {
     bool anySolo = false;
-    for (const auto& t : project.tracks) anySolo |= t->solo;
+    bool anyReturnSolo = false;
+    for (const auto& t : project.tracks)
+    {
+        anySolo |= t->solo;
+        if (t->type == roll::TrackType::Return)
+            anyReturnSolo |= t->solo;
+    }
+
+    auto isInitiallyAudible = [&] (const roll::Track& t)
+    {
+        if (! anySolo)
+            return true;
+        bool audible = t.solo;
+        if (t.type == roll::TrackType::Return)
+        {
+            if (! anyReturnSolo)
+                audible = true;
+        }
+        else if (t.type == roll::TrackType::Group)
+        {
+            audible |= std::any_of (project.tracks.begin(), project.tracks.end(),
+                [id = t.id] (const auto& child) { return child->parentGroupId == id && child->solo; });
+        }
+        else if (t.parentGroupId != 0)
+        {
+            if (const auto* group = project.track (t.parentGroupId))
+                audible |= group->solo;
+        }
+        return audible;
+    };
+
+    // Keep SendsOnly tracks active when Solo is engaged if an audible track uses them as a Chain Master sidechain trigger.
+    std::vector<int> activeSidechainTriggerIds;
+    if (anySolo && ! anyReturnSolo)
+    {
+        for (const auto& t : project.tracks)
+        {
+            if (t->mute || ! isInitiallyAudible (*t))
+                continue;
+            for (const int srcId : engine.activeSidechainSourcesForTrack (t->id))
+                if (std::find (activeSidechainTriggerIds.begin(), activeSidechainTriggerIds.end(), srcId)
+                    == activeSidechainTriggerIds.end())
+                    activeSidechainTriggerIds.push_back (srcId);
+        }
+        for (const int srcId : engine.activeSidechainSourcesForTrack (AudioEngine::masterTrackId))
+            if (std::find (activeSidechainTriggerIds.begin(), activeSidechainTriggerIds.end(), srcId)
+                == activeSidechainTriggerIds.end())
+                activeSidechainTriggerIds.push_back (srcId);
+    }
+
     for (const auto& t : project.tracks)
     {
         engine.setTrackRouting (t->id, t->outputRouting, t->parentGroupId);
         engine.setTrackSends (t->id, t->sends, t->preFaderSends);
-        bool audibleWhenSoloed = t->solo;
-        if (t->type == roll::TrackType::Group)
-        {
-            audibleWhenSoloed |= std::any_of (project.tracks.begin(), project.tracks.end(),
-                [id = t->id] (const auto& child) { return child->parentGroupId == id && child->solo; });
-        }
-        else if (t->parentGroupId != 0)
-        {
-            if (const auto* group = project.track (t->parentGroupId))
-                audibleWhenSoloed |= group->solo;
-        }
+        bool audibleWhenSoloed = isInitiallyAudible (*t);
+        if (! audibleWhenSoloed && t->outputRouting == roll::TrackOutputRouting::SendsOnly
+            && std::find (activeSidechainTriggerIds.begin(), activeSidechainTriggerIds.end(), t->id)
+                   != activeSidechainTriggerIds.end())
+            audibleWhenSoloed = true;
         engine.setMixer (t->id, static_cast<float> (t->volume), static_cast<float> (t->pan),
                          t->mute || (anySolo && ! audibleWhenSoloed), t->mute);
         engine.setTrackAutomation (t->id, t->automation);
@@ -6410,12 +6530,19 @@ bool MainComponent::startRecording (bool loopWasEnabled)
 
     if (track->type == roll::TrackType::Midi)
     {
-        if (! track->isFree (session->startBeat, 1.0 / 16.0))
-        {
-            setProjectStatus ("Recording cannot start: the selected MIDI track already has a clip here.");
-            return false;
-        }
         session->kind = RecordingSession::Kind::Midi;
+        if (loopWasEnabled && project.loopEnd > project.loopStart + 0.1)
+        {
+            session->loopOverdub = true;
+            session->loopStart = project.loopStart;
+            session->loopEnd = project.loopEnd;
+            if (session->startBeat < session->loopStart || session->startBeat >= session->loopEnd)
+            {
+                session->startBeat = session->loopStart;
+                engine.graph().seek (session->loopStart);
+                arrangement.setPlayhead (session->loopStart);
+            }
+        }
     }
     else
     {
@@ -6478,8 +6605,15 @@ bool MainComponent::startRecording (bool loopWasEnabled)
             writer.release(), session->writerThread, bufferedSamples);
     }
 
-    if (session->loopWasEnabled)
+    if (session->kind == RecordingSession::Kind::Midi)
+    {
+        if (session->loopOverdub)
+            transport.setLoopEnabled (true);
+    }
+    else if (session->loopWasEnabled)
+    {
         transport.setLoopEnabled (false);
+    }
     session->generation = nextRecordingGeneration.fetch_add (1, std::memory_order_relaxed);
     recordingSession = std::move (session);
     automationRecordingActive = true;
@@ -6619,7 +6753,9 @@ void MainComponent::finishRecording (bool discard)
     }
     std::vector<roll::RecordedMidiEvent> events (
         session->midiEvents.begin(), session->midiEvents.begin() + capturedEvents);
-    const auto notes = roll::makeRecordedNotes (events, session->startBeat, endBeat);
+    const double rangeStart = session->loopOverdub ? session->loopStart : session->startBeat;
+    const double rangeEnd = session->loopOverdub ? session->loopEnd : endBeat;
+    const auto notes = roll::makeRecordedNotes (events, rangeStart, rangeEnd, session->loopOverdub);
     if (notes.empty())
     {
         setProjectStatus ("No MIDI notes were received; no clip was created.");
@@ -6631,25 +6767,118 @@ void MainComponent::finishRecording (bool discard)
         reportFailure ("the target track no longer exists.");
         return;
     }
-    double lengthBeats = 0.25;
+    double maxNoteEnd = 0.25;
+    double minNoteStart = notes.front().startBeats;
     for (const auto& note : notes)
-        lengthBeats = std::max (lengthBeats, note.endBeats());
-    lengthBeats = std::ceil (lengthBeats * 16.0) / 16.0;
-    if (! target->isFree (session->startBeat, lengthBeats))
     {
-        reportFailure ("the recorded range overlaps an existing clip.");
+        minNoteStart = std::min (minNoteStart, note.startBeats);
+        maxNoteEnd = std::max (maxNoteEnd, note.endBeats());
+    }
+    const double recStart = rangeStart;
+    const double recEnd = session->loopOverdub
+        ? std::max (session->loopEnd, recStart + std::ceil (maxNoteEnd * 16.0) / 16.0)
+        : recStart + std::max (0.25, std::ceil (maxNoteEnd * 16.0) / 16.0);
+
+    std::vector<int> overlappingIds;
+    for (const auto& existing : target->clips)
+    {
+        if (existing != nullptr && existing->start < recEnd - 1.0e-6
+            && existing->end() > recStart + 1.0e-6)
+        {
+            overlappingIds.push_back (existing->id);
+        }
+    }
+
+    if (overlappingIds.empty())
+    {
+        auto* clip = project.addClip (session->trackId, recStart, std::max (0.25, recEnd - recStart));
+        if (clip == nullptr)
+        {
+            reportFailure ("a clip could not be inserted because the track changed or became occupied.");
+            return;
+        }
+        for (auto note : notes)
+            clip->clip.addNote (note);
+        project.selectClip (session->trackId, clip->id);
+        project.notifyTrackNotes (session->trackId);
+        project.sendChangeMessage();
+        setProjectStatus ("MIDI recording created " + juce::String (notes.size()) + " notes.");
         return;
     }
-    auto* clip = project.addClip (session->trackId, session->startBeat, lengthBeats);
-    if (clip == nullptr)
+
+    int primaryClipId = overlappingIds.front();
+    for (const int id : overlappingIds)
     {
-        reportFailure ("a clip could not be inserted because the track changed or became occupied.");
-        return;
+        if (const auto* candidate = target->find (id);
+            candidate != nullptr && session->startBeat >= candidate->start - 1.0e-6
+            && session->startBeat <= candidate->end() + 1.0e-6)
+        {
+            primaryClipId = id;
+            break;
+        }
     }
-    for (auto note : notes)
-        clip->clip.addNote (note);
+
+    const auto* primary = target->find (primaryClipId);
+    if (primary == nullptr)
+        return;
+
+    const double minNoteGlobal = std::floor ((recStart + minNoteStart) * 16.0) / 16.0;
+    const double maxNoteGlobal = std::ceil ((recStart + maxNoteEnd) * 16.0) / 16.0;
+    double desiredStart = std::min (primary->start, minNoteGlobal);
+    double desiredEnd = std::max (primary->end(), maxNoteGlobal);
+    for (const auto& other : target->clips)
+    {
+        if (other == nullptr || other->id == primaryClipId)
+            continue;
+        if (other->end() <= primary->start + 1.0e-6)
+            desiredStart = std::max (desiredStart, other->end());
+        if (other->start >= primary->end() - 1.0e-6)
+            desiredEnd = std::min (desiredEnd, other->start);
+    }
+
+    project.beginEdit();
+    if (desiredStart < primary->start - 1.0e-6 || desiredEnd > primary->end() + 1.0e-6)
+        project.resizeClipStart (session->trackId, primaryClipId, desiredStart,
+                                 std::max (0.25, desiredEnd - desiredStart));
+
+    int addedCount = 0;
+    for (const auto& note : notes)
+    {
+        const double globalBeat = recStart + note.startBeats;
+        roll::Placement* dest = target->find (primaryClipId);
+        if (dest == nullptr || globalBeat < dest->start - 1.0e-6 || globalBeat >= dest->end() - 1.0e-6)
+        {
+            for (const int id : overlappingIds)
+            {
+                if (auto* candidate = target->find (id);
+                    candidate != nullptr && globalBeat >= candidate->start - 1.0e-6
+                    && globalBeat < candidate->end() - 1.0e-6)
+                {
+                    dest = candidate;
+                    break;
+                }
+            }
+        }
+        if (dest == nullptr)
+            dest = target->find (primaryClipId);
+        if (dest == nullptr)
+            continue;
+
+        roll::Note localNote = note;
+        localNote.startBeats = std::max (0.0, globalBeat - dest->start);
+        const double remaining = dest->clip.length() - localNote.startBeats;
+        if (remaining >= 0.01)
+        {
+            localNote.lengthBeats = std::min (localNote.lengthBeats, remaining);
+            dest->clip.addNote (localNote);
+            ++addedCount;
+        }
+    }
+    project.endEdit();
+    project.selectClip (session->trackId, primaryClipId);
     project.notifyTrackNotes (session->trackId);
-    setProjectStatus ("MIDI recording created " + juce::String (notes.size()) + " notes.");
+    project.sendChangeMessage();
+    setProjectStatus ("MIDI overdub added " + juce::String (addedCount) + " notes to the clip.");
 }
 
 void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputChannelData,
@@ -8086,8 +8315,6 @@ void MainComponent::onSelectionChanged()
     auto* p = project.selectedClip();
     const auto* selectedTrack = project.selectedTrack();
     stopGroovePreview();
-    const auto* audio = selectedTrack != nullptr
-        ? selectedTrack->findAudioClip (project.selectedAudioClipId) : nullptr;
     roll::Clip* target = p != nullptr ? &p->clip : nullptr;
     const bool changed = (target != (model.hasClip() ? &model.clip() : nullptr));
 
@@ -8105,12 +8332,6 @@ void MainComponent::onSelectionChanged()
 
     if (project.selectedAudioClipId < 0)
         audioClipEditorOpen = false;
-    if (audio != nullptr)
-    {
-        transportPosition = audio->start;
-        engine.graph().seek (transportPosition);
-        arrangement.setPlayhead (transportPosition);
-    }
     refreshAudioClipEditor();
     if (grooveBrowserWindow != nullptr)
     {
@@ -9088,9 +9309,11 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
             const auto alive = token.lock();
             if (alive == nullptr || ! alive->load())
                 return sources;
+            const auto* targetTrack = project.track (trackId);
             for (const auto& track : project.tracks)
             {
-                if (track != nullptr && track->id > 0 && track->id != trackId)
+                if (track != nullptr && track->id > 0 && track->id != trackId
+                    && (targetTrack == nullptr || targetTrack->parentGroupId != track->id))
                     sources.emplace_back (track->id, juce::String (track->name));
             }
             return sources;
@@ -9103,6 +9326,7 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
             project.beginExternalEdit ({ trackId });
             engine.setChainMasterSidechainTrack (trackId, deviceId, sourceTrackId);
             project.endEdit();
+            applyMixers();
             refreshDeviceView();
             project.sendChangeMessage();
         };
@@ -9110,6 +9334,26 @@ void MainComponent::openDeviceEditor (int trackId, int deviceId)
 
     if (auto ed = engine.createDeviceEditor (trackId, deviceId))
     {
+        if (auto* drumRack = dynamic_cast<DrumRackProcessor*> (engine.deviceProcessor (trackId, deviceId)))
+        {
+            const std::weak_ptr<std::atomic<bool>> token = lifetimeToken;
+            drumRack->onPadTriggered = [this, token, trackId] (int pad)
+            {
+                const auto alive = token.lock();
+                if (alive == nullptr || ! alive->load())
+                    return;
+                if (recordingSession != nullptr && recordingSession->kind == RecordingSession::Kind::Midi
+                    && recordingSession->trackId == trackId
+                    && pad >= 0 && pad < DrumRackProcessor::numPads)
+                {
+                    const int pitch = DrumRackProcessor::firstMidiNote + pad;
+                    const double beat = std::max (0.0, engine.graph().positionBeats());
+                    captureRecordedMidiEvent (pitch, 1, computerMidiVelocity, beat, true);
+                    captureRecordedMidiEvent (pitch, 1, 0, beat + 0.125, false);
+                }
+            };
+        }
+
         if (auto* drumRackEditor = dynamic_cast<DrumRackEditor*> (ed.get()))
         {
             const std::weak_ptr<std::atomic<bool>> token = lifetimeToken;

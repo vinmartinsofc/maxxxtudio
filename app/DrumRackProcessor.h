@@ -45,6 +45,7 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     void triggerPad (int pad);
+    std::function<void (int pad)> onPadTriggered;
     std::uint32_t consumeTriggeredPads() { return triggeredPadMask.exchange (0, std::memory_order_relaxed); }
     std::uint32_t padTriggerSequence (int pad) const noexcept
     {

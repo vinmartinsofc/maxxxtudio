@@ -11,7 +11,7 @@
 namespace roll
 {
 enum class TrackType { Midi, Audio, Group, Return };
-enum class TrackOutputRouting { Master, ExtOut };
+enum class TrackOutputRouting { Master, ExtOut, SendsOnly };
 
 struct TrackSend
 {
@@ -395,5 +395,9 @@ std::vector<Note> flatten (const Track& track);
 // Linear <-> decibel conversion for faders and meters.
 float gainToDecibels (float gain, float minusInfinityDb = -60.0f);
 float decibelsToGain (float decibels);
-double adaptiveGridBeat (double pixelsPerBeat, double targetSpacingPixels = 12.0);
+double adaptiveGridBeat (double pixelsPerBeat, double targetSpacingPixels = 12.0,
+                         bool triplet = false);
+AudioPlacement sliceAudioPlacement (const AudioPlacement& clip,
+                                    double sliceStartBeat,
+                                    double sliceEndBeat);
 } // namespace roll

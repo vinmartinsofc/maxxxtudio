@@ -116,6 +116,7 @@ private:
     void seekTransport (double beats);
     double projectEndBeat() const;
     bool handleFollowKeyPress (const juce::KeyPress&);
+    bool handleAudioExportKeyPress (const juce::KeyPress&);
     void setFollowArrangementEnabled (bool);
     bool handleTransportKeyPress (const juce::KeyPress&);
     void loopSelectedTrack();
@@ -270,6 +271,7 @@ private:
     std::atomic<RecordingSession*> activeRecordingSession { nullptr };
     std::atomic<std::uint64_t> activeRecordingGeneration { 0 }, nextRecordingGeneration { 1 };
     std::atomic<int> recordingCallbacksInFlight { 0 };
+    int lastSelectionTrackId = -1;
     std::array<std::atomic<float>, 2> liveAudioInputPeaks {};
     bool audioFinalizationInProgress = false;
     bool automationRecordingActive = false, automationOnlyRecording = false;

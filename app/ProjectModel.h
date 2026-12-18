@@ -104,6 +104,9 @@ public:
     int duplicateTrack (int id);
     int groupTracks (const std::vector<int>& trackIds);
     bool ungroupTrack (int groupId);
+    bool addTrackToGroup (int trackId, int groupId);
+    bool addTracksToGroup (const std::vector<int>& trackIds, int groupId);
+    bool removeTrackFromGroup (int trackId);
     bool linkTracks (const std::vector<int>& trackIds);
     bool unlinkTracks (const std::vector<int>& trackIds);
     void selectTrack (int id, bool toggleSelection = false);

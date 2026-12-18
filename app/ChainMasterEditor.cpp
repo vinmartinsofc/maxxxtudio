@@ -491,9 +491,11 @@ public:
           divisionBox ("division_sync"),
           audioAlgoBox ("audio_algo_box"),
           showScToggle (proc.parameters, "show_sidechain", "SHOW SC"),
+          scListenToggle (proc.parameters, "sc_listen", "LISTEN SC"),
           bandToggle (proc.parameters, "band_enabled", "FREQ BAND"),
           bypass (proc.parameters, "bypass", "BYPASS"),
           sidechainLabel ("SIDECHAIN TRIGGER"),
+          scStatusLabel ("IDLE"),
           audioAlgoLabel ("TRANSIENT ALGO"),
           displayAndMeters (toolStripPanel, display, { &inputMeter, &outputMeter, &sidechainMeter })
     {
@@ -724,7 +726,7 @@ public:
         audioAlgoBox.attachTo (processor.parameters, "audio_algo");
         addChildComponent (audioAlgoBox);
 
-        for (auto* label : { &sidechainLabel, &audioAlgoLabel })
+        for (auto* label : { &sidechainLabel, &scStatusLabel, &audioAlgoLabel })
         {
             label->setSkin (skin);
             label->setTransparentBackground (true);
@@ -732,14 +734,20 @@ public:
             label->setFont (Fonts::label (mx::MxLayoutTokens::labelFontSize));
             label->setJustificationType (juce::Justification::centredLeft);
         }
+        scStatusLabel.setJustificationType (juce::Justification::centredRight);
+        scStatusLabel.setTooltip ("Live sidechain / trigger activity indicator");
         addAndMakeVisible (sidechainLabel);
+        addAndMakeVisible (scStatusLabel);
         addChildComponent (audioAlgoLabel);
 
         showScToggle.setSkin (skin);
         showScToggle.setTooltip ("Overlay external sidechain waveform onto main display");
+        scListenToggle.setSkin (skin);
+        scListenToggle.setTooltip ("Audition the incoming sidechain / trigger audio directly through Chain Master");
         bandToggle.setSkin (skin);
         bypass.setSkin (skin);
         addAndMakeVisible (showScToggle);
+        addAndMakeVisible (scListenToggle);
         addAndMakeVisible (bandToggle);
         addAndMakeVisible (bypass);
 
@@ -756,6 +764,7 @@ public:
         refreshModeButtons();
         updateBandControlsState();
         updateAudioSetupVisibility();
+        updateTriggerFeedback();
     }
 
     ~ChainControlPanel() override
@@ -778,8 +787,10 @@ public:
         divisionBox.setSkin (skin);
         audioAlgoBox.setSkin (skin);
         sidechainLabel.setSkin (skin);
+        scStatusLabel.setSkin (skin);
         audioAlgoLabel.setSkin (skin);
         showScToggle.setSkin (skin);
+        scListenToggle.setSkin (skin);
         bandToggle.setSkin (skin);
         bypass.setSkin (skin);
         for (auto* btn : { &clearWaveBtn, &randWaveBtn, &doubleWaveBtn, &shiftLeftBtn,
@@ -945,15 +956,21 @@ public:
         bypass.setBounds (bypassArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
         bottomRow.removeFromRight (mx::MxLayoutTokens::gap);
 
-        auto bandArea = bottomRow.removeFromRight (104);
+        auto bandArea = bottomRow.removeFromRight (96);
         bandToggle.setBounds (bandArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
         bottomRow.removeFromRight (mx::MxLayoutTokens::gap);
 
-        auto showScArea = bottomRow.removeFromRight (94);
+        auto showScArea = bottomRow.removeFromRight (86);
         showScToggle.setBounds (showScArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
         bottomRow.removeFromRight (mx::MxLayoutTokens::gap);
 
-        sidechainLabel.setBounds (bottomRow.removeFromTop (mx::MxLayoutTokens::controlLabelHeight));
+        auto listenScArea = bottomRow.removeFromRight (92);
+        scListenToggle.setBounds (listenScArea.removeFromBottom (mx::MxLayoutTokens::controlHeight));
+        bottomRow.removeFromRight (mx::MxLayoutTokens::gap);
+
+        auto labelRow = bottomRow.removeFromTop (mx::MxLayoutTokens::controlLabelHeight);
+        scStatusLabel.setBounds (labelRow.removeFromRight (std::min (150, labelRow.getWidth() / 2)));
+        sidechainLabel.setBounds (labelRow);
         bottomRow.removeFromTop (3);
         sidechainBox.setBounds (bottomRow.removeFromTop (mx::MxLayoutTokens::controlHeight));
     }
@@ -965,6 +982,61 @@ public:
         inputMeter.setLevels (input, 0.0f);
         outputMeter.setLevels (output, 0.0f);
         sidechainMeter.setLevels (sidechain, 0.0f);
+    }
+
+    void updateTriggerFeedback()
+    {
+        const auto skin = mx::MxSkin::current();
+        const int sourceTrack = processor.getSidechainSourceTrackId();
+        const int trigMode = juce::roundToInt (
+            processor.parameters.getRawParameterValue ("trigger_mode")->load (std::memory_order_relaxed));
+        const float scPeak = processor.sidechainLevel();
+        const float flash = processor.triggerFlashLevel();
+
+        juce::String status;
+        juce::Colour colour = skin.textSecondary;
+        if (flash > 0.08f)
+        {
+            const float db = scPeak > 0.0005f
+                ? juce::Decibels::gainToDecibels (scPeak)
+                : juce::Decibels::gainToDecibels (std::max (processor.inputLevel(), 0.0005f));
+            status = sourceTrack > 0
+                ? ("TRIG! " + juce::String (db, 1) + " dB")
+                : "TRIG!";
+            colour = juce::Colour (0xfff59e0b);
+        }
+        else if (sourceTrack > 0)
+        {
+            if (scPeak > 0.001f)
+            {
+                const float scDb = juce::Decibels::gainToDecibels (scPeak);
+                status = "SC " + juce::String (scDb, 1) + " dB";
+                colour = skin.accent;
+            }
+            else
+            {
+                status = "SC NO SIGNAL";
+                colour = skin.textSecondary.withAlpha (0.7f);
+            }
+        }
+        else if (trigMode == 2)
+        {
+            status = "INT AUDIO TRIG";
+            colour = skin.textSecondary;
+        }
+        else if (trigMode == 1)
+        {
+            status = "MIDI TRIG";
+            colour = skin.textSecondary;
+        }
+        else
+        {
+            status = "TEMPO SYNC";
+            colour = skin.textSecondary;
+        }
+
+        scStatusLabel.setText (status, juce::dontSendNotification);
+        scStatusLabel.setColour (juce::Label::textColourId, colour);
     }
 
 private:
@@ -1361,6 +1433,22 @@ private:
                          juce::Colour (0xfff59e0b).withAlpha (0.55f));
         }
 
+        const int trigMode = juce::roundToInt (
+            processor.parameters.getRawParameterValue ("trigger_mode")->load (std::memory_order_relaxed));
+        if (trigMode == 2 && (showExternalSc || showingAudioSetup))
+        {
+            const float threshDb = processor.parameters.getRawParameterValue ("audio_thresh_db")
+                                       ->load (std::memory_order_relaxed);
+            const float threshLin = std::clamp (std::pow (10.0f, threshDb / 20.0f), 0.0f, 1.0f);
+            const float dy = threshLin * (plot.getHeight() * 0.44f);
+            const float cy = plot.getCentreY();
+            const std::array<float, 2> dash { 4.0f, 4.0f };
+            g.setColour (juce::Colour (0xfff59e0b).withAlpha (0.72f));
+            for (const float lineY : { cy - dy, cy + dy })
+                g.drawDashedLine (juce::Line<float> (plot.getX(), lineY, plot.getRight(), lineY),
+                                  dash.data(), 2, 1.0f);
+        }
+
         // Exclusive Chain Master Band Split strip
         const bool bandEnabled =
             processor.parameters.getRawParameterValue ("band_enabled")->load (std::memory_order_relaxed) >= 0.5f;
@@ -1578,6 +1666,25 @@ private:
             g.setColour (skin.accent);
             g.drawText ("GR " + juce::String (grDb, 1) + " dB",
                         plot.toNearestInt().withHeight (14), juce::Justification::topRight, false);
+        }
+
+        const bool listenSc = processor.parameters.getRawParameterValue ("sc_listen")
+                                  ->load (std::memory_order_relaxed) >= 0.5f;
+        const float trigFlash = processor.triggerFlashLevel();
+        if (listenSc || trigFlash > 0.05f)
+        {
+            const juce::String pillText = listenSc ? "LISTEN SC ACTIVE" : "TRIG";
+            const int pillW = listenSc ? 122 : 46;
+            const auto pillRect = juce::Rectangle<float> (
+                plot.getCentreX() - static_cast<float> (pillW) * 0.5f,
+                plot.getY() + 2.0f, static_cast<float> (pillW), 14.0f);
+            const auto pillCol = juce::Colour (0xfff59e0b).withAlpha (listenSc ? 0.92f : std::clamp (trigFlash, 0.25f, 1.0f));
+            g.setColour (skin.meterWell.withAlpha (0.90f));
+            g.fillRoundedRectangle (pillRect, 3.0f);
+            g.setColour (pillCol);
+            g.drawRoundedRectangle (pillRect, 3.0f, 1.0f);
+            g.setFont (Fonts::label (9.0f));
+            g.drawText (pillText, pillRect, juce::Justification::centred, false);
         }
     }
 
@@ -2176,8 +2283,8 @@ private:
     mx::MxLavaKnobControl mix, trim, smooth, freeRate, lowFreq, highFreq;
     mx::MxLavaKnobControl audioThresh, audioDetail, audioShift, audioLowHz, audioHighHz;
     mx::MxComboBox sidechainBox, divisionBox, audioAlgoBox;
-    mx::MxToggle showScToggle, bandToggle, bypass;
-    mx::MxValueField sidechainLabel, audioAlgoLabel;
+    mx::MxToggle showScToggle, scListenToggle, bandToggle, bypass;
+    mx::MxValueField sidechainLabel, scStatusLabel, audioAlgoLabel;
     StereoLevelMeter inputMeter { StereoLevelMeter::Density::Compact };
     StereoLevelMeter outputMeter { StereoLevelMeter::Density::Compact };
     StereoLevelMeter sidechainMeter { StereoLevelMeter::Density::Compact };
@@ -2317,6 +2424,7 @@ private:
     {
         controls.refreshSidechainSources();
         controls.updateBandControlsState();
+        controls.updateTriggerFeedback();
         controls.shapeDisplay().repaint();
         controls.setLevels (chainProcessor.inputLevel(), chainProcessor.outputLevel(),
                             chainProcessor.sidechainLevel());

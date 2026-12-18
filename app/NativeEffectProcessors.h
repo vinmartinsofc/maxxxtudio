@@ -214,6 +214,7 @@ public:
     float inputLevel() const noexcept { return inputPeak.load (std::memory_order_relaxed); }
     float outputLevel() const noexcept { return outputPeak.load (std::memory_order_relaxed); }
     float sidechainLevel() const noexcept { return sidechainPeak.load (std::memory_order_relaxed); }
+    float triggerFlashLevel() const noexcept { return triggerFlash.load (std::memory_order_relaxed); }
 
 private:
     struct Biquad
@@ -264,6 +265,7 @@ private:
     float sidechainEnvelope = 0.0f;
     float triggerFastEnv = 0.0f;
     float triggerSlowEnv = 0.0f;
+    float triggerFlashDecayState = 0.0f;
     bool gateActive = false;
     int triggerCooldownSamples = 0;
     int lastWaveformBin = -1;
@@ -290,6 +292,7 @@ private:
     std::array<std::atomic<float>, waveformBinCount> modulationTraceBins {};
     std::atomic<float> displayPhase { 0.0f }, displayGainReduction { 0.0f };
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f }, sidechainPeak { 0.0f };
+    std::atomic<float> triggerFlash { 0.0f };
 };
 
 class EqMasterProcessor final : public juce::AudioProcessor

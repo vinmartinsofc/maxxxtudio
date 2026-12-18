@@ -674,8 +674,8 @@ bool ProjectModel::moveTrack (int id, int newIndex)
         || oldIndex == newIndex)
         return false;
 
-    const bool isReturn = tracks[static_cast<std::size_t> (oldIndex)]->type
-        == roll::TrackType::Return;
+    const auto& movingTrack = *tracks[static_cast<std::size_t> (oldIndex)];
+    const bool isReturn = movingTrack.type == roll::TrackType::Return;
     const int firstReturn = static_cast<int> (std::distance (tracks.begin(),
         std::find_if (tracks.begin(), tracks.end(),
             [] (const auto& track) { return track->type == roll::TrackType::Return; })));
@@ -683,6 +683,148 @@ bool ProjectModel::moveTrack (int id, int newIndex)
     newIndex = isReturn
         ? std::clamp (newIndex, firstReturnAfterRemoval, static_cast<int> (tracks.size()) - 1)
         : std::clamp (newIndex, 0, std::max (0, firstReturnAfterRemoval));
+
+    if (movingTrack.type == roll::TrackType::Group)
+    {
+        std::vector<int> remainingIndices;
+        remainingIndices.reserve (tracks.size());
+        int remainingBeforeDestination = 0;
+        const int targetPos = newIndex > oldIndex ? newIndex + 1 : newIndex;
+        for (int i = 0; i < static_cast<int> (tracks.size()); ++i)
+        {
+            const auto& item = tracks[static_cast<std::size_t> (i)];
+            if (item->id == id || item->parentGroupId == id)
+                continue;
+            if (i < targetPos && item->type != roll::TrackType::Return)
+                ++remainingBeforeDestination;
+            remainingIndices.push_back (i);
+        }
+
+        const int remFirstReturn = static_cast<int> (std::count_if (
+            remainingIndices.begin(), remainingIndices.end(),
+            [this] (int idx) { return tracks[static_cast<std::size_t> (idx)]->type != roll::TrackType::Return; }));
+        int insertAt = std::clamp (remainingBeforeDestination, 0, remFirstReturn);
+        if (insertAt < remFirstReturn)
+        {
+            const int targetGroupId = tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (insertAt)])]->parentGroupId;
+            if (targetGroupId != 0)
+            {
+                if (newIndex > oldIndex)
+                {
+                    while (insertAt < remFirstReturn
+                           && tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (insertAt)])]->parentGroupId == targetGroupId)
+                        ++insertAt;
+                }
+                else
+                {
+                    while (insertAt > 0)
+                    {
+                        const auto& prev = tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (insertAt - 1)])];
+                        if (prev->parentGroupId == targetGroupId || prev->id == targetGroupId)
+                            --insertAt;
+                        else
+                            break;
+                    }
+                }
+            }
+        }
+
+        std::vector<int> newOrder;
+        newOrder.reserve (tracks.size());
+        for (int i = 0; i < insertAt; ++i)
+            newOrder.push_back (tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (i)])]->id);
+        for (const auto& item : tracks)
+            if (item->id == id || item->parentGroupId == id)
+                newOrder.push_back (item->id);
+        for (int i = insertAt; i < static_cast<int> (remainingIndices.size()); ++i)
+            newOrder.push_back (tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (i)])]->id);
+
+        bool changed = false;
+        for (std::size_t i = 0; i < tracks.size(); ++i)
+            if (tracks[i]->id != newOrder[i])
+            {
+                changed = true;
+                break;
+            }
+        if (! changed)
+            return false;
+
+        recordUndo();
+        std::vector<std::unique_ptr<roll::Track>> reordered;
+        reordered.reserve (tracks.size());
+        std::vector<std::unique_ptr<roll::Track>> groupBlock;
+        std::vector<std::unique_ptr<roll::Track>> remainingTracks;
+        for (auto& item : tracks)
+        {
+            if (item->id == id || item->parentGroupId == id)
+                groupBlock.push_back (std::move (item));
+            else
+                remainingTracks.push_back (std::move (item));
+        }
+        for (int i = 0; i < insertAt; ++i)
+            reordered.push_back (std::move (remainingTracks[static_cast<std::size_t> (i)]));
+        for (auto& item : groupBlock)
+            reordered.push_back (std::move (item));
+        for (int i = insertAt; i < static_cast<int> (remainingTracks.size()); ++i)
+            reordered.push_back (std::move (remainingTracks[static_cast<std::size_t> (i)]));
+        tracks = std::move (reordered);
+        sendChangeMessage();
+        return true;
+    }
+
+    if (movingTrack.parentGroupId != 0)
+    {
+        const int groupId = movingTrack.parentGroupId;
+        int minChildIdx = oldIndex;
+        int maxChildIdx = oldIndex;
+        for (int i = 0; i < static_cast<int> (tracks.size()); ++i)
+        {
+            if (tracks[static_cast<std::size_t> (i)]->parentGroupId == groupId)
+            {
+                minChildIdx = std::min (minChildIdx, i);
+                maxChildIdx = std::max (maxChildIdx, i);
+            }
+        }
+        newIndex = std::clamp (newIndex, minChildIdx, maxChildIdx);
+    }
+    else if (! isReturn)
+    {
+        std::vector<int> remainingIndices;
+        remainingIndices.reserve (tracks.size());
+        for (int i = 0; i < static_cast<int> (tracks.size()); ++i)
+            if (i != oldIndex)
+                remainingIndices.push_back (i);
+
+        const int remFirstReturn = static_cast<int> (std::count_if (
+            remainingIndices.begin(), remainingIndices.end(),
+            [this] (int idx) { return tracks[static_cast<std::size_t> (idx)]->type != roll::TrackType::Return; }));
+        newIndex = std::clamp (newIndex, 0, remFirstReturn);
+        if (newIndex < remFirstReturn)
+        {
+            const int targetGroupId = tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (newIndex)])]->parentGroupId;
+            if (targetGroupId != 0)
+            {
+                if (newIndex >= oldIndex)
+                {
+                    while (newIndex < remFirstReturn
+                           && tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (newIndex)])]->parentGroupId == targetGroupId)
+                        ++newIndex;
+                }
+                else
+                {
+                    while (newIndex > 0)
+                    {
+                        const auto& prev = tracks[static_cast<std::size_t> (remainingIndices[static_cast<std::size_t> (newIndex - 1)])];
+                        if (prev->parentGroupId == targetGroupId || prev->id == targetGroupId)
+                            --newIndex;
+                        else
+                            break;
+                    }
+                }
+            }
+        }
+    }
+
     if (oldIndex == newIndex)
         return false;
 
@@ -865,7 +1007,7 @@ bool ProjectModel::ungroupTrack (int groupId)
     if (index < 0 || tracks[static_cast<size_t> (index)]->type != roll::TrackType::Group)
         return false;
 
-    recordUndo();
+    beginExternalEdit ({ groupId });
     int firstChildId = -1;
     for (const auto& item : tracks)
         if (item->parentGroupId == groupId)
@@ -902,6 +1044,91 @@ bool ProjectModel::ungroupTrack (int groupId)
         onMixerChanged();
     if (onSelectionChanged)
         onSelectionChanged();
+    endEdit();
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::addTrackToGroup (int trackId, int groupId)
+{
+    const int oldIndex = trackIndex (trackId);
+    const int groupIdx = trackIndex (groupId);
+    auto* child = track (trackId);
+    const auto* group = track (groupId);
+    if (oldIndex < 0 || groupIdx < 0 || child == nullptr || group == nullptr
+        || child->type == roll::TrackType::Group || child->type == roll::TrackType::Return
+        || group->type != roll::TrackType::Group || child->parentGroupId == groupId)
+        return false;
+
+    recordUndo();
+    child->parentGroupId = groupId;
+    auto moved = std::move (tracks[static_cast<std::size_t> (oldIndex)]);
+    tracks.erase (tracks.begin() + oldIndex);
+    int insertPos = trackIndex (groupId) + 1;
+    while (insertPos < static_cast<int> (tracks.size())
+           && tracks[static_cast<std::size_t> (insertPos)]->parentGroupId == groupId)
+        ++insertPos;
+    tracks.insert (tracks.begin() + insertPos, std::move (moved));
+
+    if (onMixerChanged)
+        onMixerChanged();
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::addTracksToGroup (const std::vector<int>& trackIds, int groupId)
+{
+    const auto* group = track (groupId);
+    if (group == nullptr || group->type != roll::TrackType::Group)
+        return false;
+
+    std::vector<int> eligible;
+    for (const int id : trackIds)
+    {
+        if (id == groupId)
+            continue;
+        const auto* candidate = track (id);
+        if (candidate == nullptr || candidate->type == roll::TrackType::Group
+            || candidate->type == roll::TrackType::Return
+            || candidate->parentGroupId == groupId)
+            continue;
+        if (std::find (eligible.begin(), eligible.end(), id) == eligible.end())
+            eligible.push_back (id);
+    }
+    if (eligible.empty())
+        return false;
+
+    beginEdit();
+    bool anyAdded = false;
+    for (const int id : eligible)
+        anyAdded |= addTrackToGroup (id, groupId);
+    endEdit();
+    return anyAdded;
+}
+
+bool ProjectModel::removeTrackFromGroup (int trackId)
+{
+    const int oldIndex = trackIndex (trackId);
+    auto* child = track (trackId);
+    if (oldIndex < 0 || child == nullptr || child->parentGroupId == 0)
+        return false;
+
+    const int groupId = child->parentGroupId;
+    recordUndo();
+    child->parentGroupId = 0;
+
+    auto moved = std::move (tracks[static_cast<std::size_t> (oldIndex)]);
+    tracks.erase (tracks.begin() + oldIndex);
+    const int groupIdx = trackIndex (groupId);
+    int insertPos = groupIdx >= 0 ? groupIdx + 1 : oldIndex;
+    while (insertPos < static_cast<int> (tracks.size())
+           && tracks[static_cast<std::size_t> (insertPos)]->parentGroupId == groupId)
+        ++insertPos;
+    tracks.insert (tracks.begin() + std::clamp (insertPos, 0, static_cast<int> (tracks.size())),
+                   std::move (moved));
+
+    if (onMixerChanged)
+        onMixerChanged();
     sendChangeMessage();
     return true;
 }

@@ -596,6 +596,7 @@ public:
     void setDeviceBypassed (int trackId, int deviceId, bool bypassed);
     bool setChainMasterSidechainTrack (int targetTrackId, int deviceId, int sourceTrackId);
     int chainMasterSidechainTrack (int targetTrackId, int deviceId) const;
+    std::vector<int> activeSidechainSourcesForTrack (int targetTrackId) const;
     std::vector<DeviceInfo> devices (int trackId) const;
     juce::String pluginParameterValueText (int trackId, const roll::AutomationTarget&,
                                            double normalizedValue) const;

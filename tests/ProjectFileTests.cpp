@@ -660,3 +660,25 @@ TEST_CASE ("Recovery snapshots keep recent complete versions and discard partial
     ProjectFile::clearRecoveryFiles (temporary.folder);
     REQUIRE (ProjectFile::recoveryFiles (temporary.folder).empty());
 }
+
+TEST_CASE ("Project files preserve SendsOnly output routing")
+{
+    TemporaryProjectFolder temporary;
+    ProjectFileData data;
+    data.project.master.id = AudioEngine::masterTrackId;
+
+    roll::Track kick;
+    kick.id = 1;
+    kick.type = roll::TrackType::Audio;
+    kick.name = "Kick Trigger";
+    kick.outputRouting = roll::TrackOutputRouting::SendsOnly;
+    data.project.tracks.push_back (kick);
+
+    const auto file = temporary.folder.getChildFile ("sends_only_test.std");
+    REQUIRE (ProjectFile::save (file, data).wasOk());
+
+    ProjectFileData loaded;
+    REQUIRE (ProjectFile::load (file, loaded).wasOk());
+    REQUIRE (loaded.project.tracks.size() == 1);
+    CHECK (loaded.project.tracks[0].outputRouting == roll::TrackOutputRouting::SendsOnly);
+}

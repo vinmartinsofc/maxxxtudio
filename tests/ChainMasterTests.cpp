@@ -353,3 +353,28 @@ TEST_CASE ("Chain Master editor hosts VolumeShaper wave editor, trigger controls
     CHECK (selectedFromUi == 2);
     CHECK (processor.getSidechainSourceTrackId() == 2);
 }
+
+TEST_CASE ("Chain Master SC Listen auditions incoming sidechain audio and flashes trigger feedback")
+{
+    ChainMasterProcessor processor;
+    processor.prepareToPlay (48000.0, 256);
+    processor.setSidechainSourceTrackId (2);
+    setDenormalizedParameter (processor, "trigger_mode", 2.0f); // Audio trigger
+    setDenormalizedParameter (processor, "sc_listen", 1.0f);    // Audition sidechain
+
+    juce::AudioBuffer<float> buffer (4, 256);
+    for (int i = 0; i < 256; ++i)
+    {
+        buffer.setSample (0, i, 0.0f);
+        buffer.setSample (1, i, 0.0f);
+        buffer.setSample (2, i, 0.65f);
+        buffer.setSample (3, i, 0.65f);
+    }
+    juce::MidiBuffer midi;
+    processor.processBlock (buffer, midi);
+
+    CHECK (std::abs (buffer.getSample (0, 128) - 0.65f) < 0.01f);
+    CHECK (std::abs (buffer.getSample (1, 128) - 0.65f) < 0.01f);
+    CHECK (processor.sidechainLevel() > 0.4f);
+    CHECK (processor.triggerFlashLevel() > 0.5f);
+}

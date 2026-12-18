@@ -190,7 +190,11 @@ void writeTrack (juce::XmlElement& parent, const roll::Track& track,
     node->setAttribute ("collapsed", track.collapsed);
     node->setAttribute ("frozen", track.frozen);
     node->setAttribute ("freezeReversible", track.freezeReversible);
-    node->setAttribute ("routing", track.outputRouting == roll::TrackOutputRouting::ExtOut ? "external" : "master");
+    const juce::String routingName =
+        track.outputRouting == roll::TrackOutputRouting::ExtOut ? "external"
+        : track.outputRouting == roll::TrackOutputRouting::SendsOnly ? "sendsOnly"
+                                                                     : "master";
+    node->setAttribute ("routing", routingName);
     node->setAttribute ("preFaderSends", track.preFaderSends);
 
     for (const auto& send : track.sends)
@@ -417,8 +421,10 @@ bool readTrack (const juce::XmlElement& node, roll::Track& track,
     track.freezeReversible = node.getBoolAttribute ("freezeReversible", true);
     if (! track.frozen && ! track.freezeReversible)
         return false;
-    track.outputRouting = node.getStringAttribute ("routing") == "external"
-        ? roll::TrackOutputRouting::ExtOut : roll::TrackOutputRouting::Master;
+    const auto routingName = node.getStringAttribute ("routing");
+    track.outputRouting = routingName == "external" ? roll::TrackOutputRouting::ExtOut
+                        : routingName == "sendsOnly" ? roll::TrackOutputRouting::SendsOnly
+                                                     : roll::TrackOutputRouting::Master;
     track.preFaderSends = node.getBoolAttribute ("preFaderSends", false);
     if (track.parentGroupId < 0 || track.linkedGroupId < 0
         || ! validNumber (track.volume) || track.volume < 0.0 || track.volume > 1.5

@@ -3052,14 +3052,21 @@ void AudioEngine::rewire (TrackNodes& t)
 
     auto* master = find (masterTrackId);
     auto* parentGroup = t.parentGroupId != 0 ? find (t.parentGroupId) : nullptr;
-    auto destNode = t.isReturn && master != nullptr ? master->source
-        : (t.routing == roll::TrackOutputRouting::ExtOut || master == nullptr)
+    if (t.isReturn && master != nullptr)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            seqGraph.addConnection ({ { t.mixer->nodeID, ch }, { master->source->nodeID, ch } });
+    }
+    else if (t.routing != roll::TrackOutputRouting::SendsOnly)
+    {
+        auto destNode = (t.routing == roll::TrackOutputRouting::ExtOut || master == nullptr)
             ? outputNode
-            : parentGroup != nullptr && parentGroup->isGroup ? parentGroup->source
-                                                             : master->source;
-
-    for (int ch = 0; ch < 2; ++ch)
-        seqGraph.addConnection ({ { t.mixer->nodeID, ch }, { destNode->nodeID, ch } });
+            : (parentGroup != nullptr && parentGroup->isGroup && ! parentGroup->isReturn)
+                ? parentGroup->source
+                : master->source;
+        for (int ch = 0; ch < 2; ++ch)
+            seqGraph.addConnection ({ { t.mixer->nodeID, ch }, { destNode->nodeID, ch } });
+    }
 
     if (t.frozen)
     {
@@ -3104,6 +3111,7 @@ void AudioEngine::rewire (TrackNodes& t)
     if (t.devices.empty() || ! t.devices.front().instrument)
     {
         rewireSends (t);
+        rewireChainSidechains();
         return;
     }
 
@@ -3256,7 +3264,8 @@ void AudioEngine::rewireChainSidechains()
                 continue;
 
             const auto sourceIt = tracks.find (sourceTrackId);
-            if (sourceIt == tracks.end() || sourceIt->second.isMaster || sourceIt->second.mixer == nullptr)
+            if (sourceIt == tracks.end() || sourceIt->second.isMaster || sourceIt->second.mixer == nullptr
+                || target.second.parentGroupId == sourceTrackId)
                 continue;
 
             for (int channel = 0; channel < 2; ++channel)
@@ -5072,7 +5081,7 @@ bool AudioEngine::setChainMasterSidechainTrack (int targetTrackId, int deviceId,
         if (auto* chain = dynamic_cast<ChainMasterProcessor*> (device.node->getProcessor()))
         {
             int resolvedSourceId = 0;
-            if (sourceTrackId > 0 && sourceTrackId != targetTrackId)
+            if (sourceTrackId > 0 && sourceTrackId != targetTrackId && target->parentGroupId != sourceTrackId)
                 if (const auto* source = find (sourceTrackId); source != nullptr && ! source->isMaster)
                     resolvedSourceId = sourceTrackId;
 
@@ -5095,6 +5104,21 @@ int AudioEngine::chainMasterSidechainTrack (int targetTrackId, int deviceId) con
                 if (const auto* chain = dynamic_cast<const ChainMasterProcessor*> (device.node->getProcessor()))
                     return chain->getSidechainSourceTrackId();
     return 0;
+}
+
+std::vector<int> AudioEngine::activeSidechainSourcesForTrack (int targetTrackId) const
+{
+    std::vector<int> sources;
+    if (const auto* target = find (targetTrackId))
+        for (const auto& device : target->devices)
+            if (device.node != nullptr)
+                if (const auto* chain = dynamic_cast<const ChainMasterProcessor*> (device.node->getProcessor()))
+                {
+                    const int srcId = chain->getSidechainSourceTrackId();
+                    if (srcId > 0 && std::find (sources.begin(), sources.end(), srcId) == sources.end())
+                        sources.push_back (srcId);
+                }
+    return sources;
 }
 
 std::vector<DeviceInfo> AudioEngine::devices (int trackId) const

@@ -1453,3 +1453,108 @@ TEST_CASE ("ProjectModel preserves 90-degree vertical automation steps across un
     CHECK (points[1].value == 0.2);
     CHECK (points[2].value == 1.0);
 }
+
+TEST_CASE ("ProjectModel moveTrack keeps group blocks contiguous and supports adding or removing group children")
+{
+    ProjectModel project;
+    const int a = project.addTrack (roll::TrackType::Audio)->id;
+    const int b = project.addTrack (roll::TrackType::Audio)->id;
+    const int soloTrack = project.addTrack (roll::TrackType::Midi)->id;
+    const int returnId = project.addTrack (roll::TrackType::Return)->id;
+    const int groupId = project.groupTracks ({ a, b });
+    REQUIRE (groupId > 0);
+    // Initial order: [groupId, a, b, soloTrack, returnId]
+    REQUIRE (project.tracks[0]->id == groupId);
+    REQUIRE (project.tracks[3]->id == soloTrack);
+
+    // Moving the Group header past soloTrack moves the entire group block atomically.
+    REQUIRE (project.moveTrack (groupId, 3));
+    REQUIRE (project.tracks[0]->id == soloTrack);
+    REQUIRE (project.tracks[1]->id == groupId);
+    REQUIRE (project.tracks[2]->id == a);
+    REQUIRE (project.tracks[3]->id == b);
+    REQUIRE (project.tracks[4]->id == returnId);
+
+    // Dragging soloTrack past the group header jumps cleanly past the entire group without splitting it.
+    REQUIRE (project.moveTrack (soloTrack, 1));
+    REQUIRE (project.tracks[0]->id == groupId);
+    REQUIRE (project.tracks[1]->id == a);
+    REQUIRE (project.tracks[2]->id == b);
+    REQUIRE (project.tracks[3]->id == soloTrack);
+    REQUIRE (project.tracks[4]->id == returnId);
+
+    // Dragging soloTrack back up into the middle of the group snaps cleanly before the group header.
+    REQUIRE (project.moveTrack (soloTrack, 2));
+    REQUIRE (project.tracks[0]->id == soloTrack);
+    REQUIRE (project.tracks[1]->id == groupId);
+    REQUIRE (project.tracks[2]->id == a);
+    REQUIRE (project.tracks[3]->id == b);
+
+    // Reordering a child keeps it inside its group block.
+    REQUIRE (project.moveTrack (b, 0));
+    REQUIRE (project.tracks[1]->id == groupId);
+    REQUIRE (project.tracks[2]->id == b);
+    REQUIRE (project.tracks[3]->id == a);
+
+    // Adding and removing a track from an existing group updates parentGroupId and order cleanly.
+    REQUIRE (project.addTrackToGroup (soloTrack, groupId));
+    REQUIRE (project.track (soloTrack)->parentGroupId == groupId);
+    REQUIRE (project.tracks[3]->id == soloTrack);
+    REQUIRE (project.tracks[4]->id == returnId);
+    REQUIRE (project.removeTrackFromGroup (soloTrack));
+    REQUIRE (project.track (soloTrack)->parentGroupId == 0);
+    REQUIRE (project.undo());
+    REQUIRE (project.track (soloTrack)->parentGroupId == groupId);
+
+    // Multi-track batch add into an existing group works cleanly in one undo step.
+    const int extraTrack = project.addTrack (roll::TrackType::Audio)->id;
+    REQUIRE (project.removeTrackFromGroup (soloTrack));
+    REQUIRE (project.addTracksToGroup ({ soloTrack, extraTrack, groupId }, groupId));
+    REQUIRE (project.track (soloTrack)->parentGroupId == groupId);
+    REQUIRE (project.track (extraTrack)->parentGroupId == groupId);
+    REQUIRE (project.undo());
+    REQUIRE (project.track (soloTrack)->parentGroupId == 0);
+    REQUIRE (project.track (extraTrack)->parentGroupId == 0);
+}
+
+TEST_CASE ("ProjectModel ungroupTrack captures group plugin history for undo and redo")
+{
+    ProjectModel project;
+    const int first = project.addTrack (roll::TrackType::Audio)->id;
+    const int second = project.addTrack (roll::TrackType::Audio)->id;
+    const int groupId = project.groupTracks ({ first, second });
+    REQUIRE (groupId > 0);
+
+    std::vector<std::vector<int>> capturedScopes;
+    std::vector<std::vector<int>> restoredScopes;
+    project.capturePluginHistoryState = [&] (const std::vector<int>& trackIds,
+                                              const std::vector<PluginState>&)
+    {
+        capturedScopes.push_back (trackIds);
+        std::vector<PluginState> states;
+        for (int id : trackIds)
+            if (id == groupId && project.track (id) != nullptr)
+            {
+                PluginState st;
+                st.trackId = groupId;
+                st.identifier = "native.chain_master";
+                states.push_back (std::move (st));
+            }
+        return states;
+    };
+    project.restorePluginHistoryState = [&] (const std::vector<PluginState>& plugins,
+                                              const std::vector<int>& trackIds)
+    {
+        restoredScopes.push_back (trackIds);
+        CHECK ((plugins.empty() || plugins.front().trackId == groupId));
+    };
+
+    REQUIRE (project.ungroupTrack (groupId));
+    REQUIRE (project.track (groupId) == nullptr);
+    REQUIRE (capturedScopes.size() == 1);
+    REQUIRE (capturedScopes.front() == std::vector<int> { groupId });
+    REQUIRE (project.undo());
+    REQUIRE (project.track (groupId) != nullptr);
+    REQUIRE (restoredScopes.size() == 1);
+    REQUIRE (restoredScopes.front() == std::vector<int> { groupId });
+}
