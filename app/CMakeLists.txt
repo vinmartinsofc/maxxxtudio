@@ -271,6 +271,8 @@ target_sources(MaXXXtudio PRIVATE
     RemotePluginProcessor.cpp
     DrumRackProcessor.cpp
     DrumRackEditor.cpp
+    SampleMasterProcessor.cpp
+    SampleMasterEditor.cpp
     NativeEffectProcessors.cpp
     CompStage2aDisplay.cpp
     ChainMasterProcessor.cpp
@@ -492,6 +494,8 @@ if(ROLL_BUILD_TESTS)
         RemotePluginProcessor.cpp
         DrumRackProcessor.cpp
         DrumRackEditor.cpp
+        SampleMasterProcessor.cpp
+        SampleMasterEditor.cpp
         Theme.cpp
         ThemeKnobSlider.cpp
         AppModalDialog.cpp

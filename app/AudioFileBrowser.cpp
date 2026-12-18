@@ -69,9 +69,14 @@ public:
 
     juce::String getTooltip() override
     {
-        return kind == Kind::SearchResultEntry || kind == Kind::SearchFolderEntry
-            ? file.getFullPathName() : juce::String();
+        if (kind == Kind::SearchResultEntry || kind == Kind::SearchFolderEntry)
+            return file.getFullPathName();
+        if (kind == Kind::FileSystem || kind == Kind::FavoriteEntry)
+            return file.getFileName();
+        return {};
     }
+
+    int getItemWidth() const override { return -1; }
 
     void itemSelectionChanged (bool isNowSelected) override
     {
@@ -203,15 +208,16 @@ public:
             isBold = cachedDirectory;
         }
 
-        const int textX = favoriteColor >= 0 ? 22 : 5;
+        const int textX = favoriteColor >= 0 ? 18 : 4;
         if (favoriteColor >= 0)
         {
             g.setColour (favoriteColors[static_cast<std::size_t> (favoriteColor)]);
-            g.fillRoundedRectangle (5.0f, static_cast<float> (height / 2 - 5), 10.0f, 10.0f, 2.0f);
+            g.fillRoundedRectangle (3.0f, static_cast<float> (height / 2 - 5), 10.0f, 10.0f, 2.0f);
         }
         g.setColour (theme::text());
         g.setFont (theme::fontOptions (13.5f, isBold ? juce::Font::bold : juce::Font::plain));
-        g.drawText (label, textX, 0, width - textX - 5, height, juce::Justification::centredLeft, true);
+        g.drawText (label, textX, 0, std::max (0, width - textX - 4), height,
+                    juce::Justification::centredLeft, true);
     }
 
     void itemOpennessChanged (bool isOpen) override
@@ -227,6 +233,7 @@ public:
             owner.populate (*this);
         if (isOpen)
             owner.restoreExpandedChildren (*this);
+        owner.setTreeIndent();
     }
 
 private:
@@ -617,7 +624,8 @@ AudioFileBrowser::AudioFileBrowser (const juce::AudioFormatManager& audioFormats
         restoringTreeExpansion = false;
     }
     tree.setMultiSelectEnabled (true);
-    tree.setIndentSize (16);
+    tree.getViewport()->setScrollBarsShown (true, false);
+    setTreeIndent();
     tree.setWantsKeyboardFocus (true);
     addAndMakeVisible (tree);
 
@@ -864,6 +872,7 @@ void AudioFileBrowser::resized()
     previewWaveformBounds = previewArea.withWidth (std::min (360, previewArea.getWidth()));
     area.removeFromTop (4);
     tree.setBounds (area.removeFromTop (std::max (0, area.getHeight() - 30)));
+    setTreeIndent();
     status.setBounds (area);
 }
 
@@ -1459,6 +1468,30 @@ void AudioFileBrowser::saveExpandedItemsIfNeeded()
         return;
     expandedItemsDirty = false;
     saveExpandedItems();
+}
+
+void AudioFileBrowser::setTreeIndent()
+{
+    int maxDepth = 1;
+    if (auto* root = tree.getRootItem())
+    {
+        std::function<void (const juce::TreeViewItem&, int)> scan =
+            [&] (const juce::TreeViewItem& item, int depth)
+        {
+            maxDepth = std::max (maxDepth, depth);
+            if (! item.isOpen())
+                return;
+            for (int i = 0; i < item.getNumSubItems(); ++i)
+                if (const auto* child = item.getSubItem (i))
+                    scan (*child, depth + 1);
+        };
+        scan (*root, 1);
+    }
+
+    const int widthBudget = tree.getWidth() > 0 ? std::clamp (tree.getWidth() / 4, 44, 56) : 52;
+    const int indent = std::clamp (widthBudget / std::max (1, maxDepth), 5, 11);
+    if (tree.getIndentSize() != indent)
+        tree.setIndentSize (indent);
 }
 
 void AudioFileBrowser::treeItemOpennessChanged (const juce::String& name, bool isOpen)

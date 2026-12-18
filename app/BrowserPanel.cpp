@@ -1,5 +1,6 @@
 #include "BrowserPanel.h"
 #include "DrumRackProcessor.h"
+#include "SampleMasterProcessor.h"
 #include "FavoriteColorPalette.h"
 #include "PluginFolderGrouping.h"
 #include "Icons.h"
@@ -226,6 +227,18 @@ void BrowserPanel::NativeToolCard::drawBadgeIcon (juce::Graphics& g, juce::Recta
                                             y + static_cast<float> (r) * (ch + gap),
                                             cw, ch, 1.0f);
                 }
+            }
+            break;
+        }
+        case NativeIconKind::Sample:
+        {
+            juce::Path p;
+            const std::array<float, 9> amps { 0.15f, 0.45f, 0.90f, 0.65f, 0.80f, 0.42f, 0.30f, 0.18f, 0.10f };
+            for (int i = 0; i < static_cast<int> (amps.size()); ++i)
+            {
+                const float bx = x + static_cast<float> (i) * (w / static_cast<float> (amps.size()));
+                const float bh = std::max (2.0f, h * amps[static_cast<std::size_t> (i)]);
+                g.fillRoundedRectangle (bx, cy - bh * 0.5f, 1.6f, bh, 0.8f);
             }
             break;
         }
@@ -537,6 +550,9 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
       drumRackCard ("Drum Master", "Drag to MIDI channel",
                     "plugin:" + juce::String (DrumRackProcessor::pluginIdentifier),
                     NativeCategory::Inst, "INST", NativeIconKind::Drum),
+      sampleMasterCard ("Sample Master", "Pitch, scale lock & ADSR",
+                        "plugin:" + juce::String (SampleMasterProcessor::pluginIdentifier),
+                        NativeCategory::Inst, "INST", NativeIconKind::Sample),
       utilityCard ("Volume Master", "Gain, stereo & phase",
                    "plugin:" + juce::String ("MaXXXtudio.Utility"),
                    NativeCategory::Meter, "UTIL", NativeIconKind::Volume),
@@ -679,6 +695,11 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
         if (onAddDrumRackRequested)
             setStatus (onAddDrumRackRequested());
     };
+    sampleMasterCard.onClick = [this]
+    {
+        if (onAddSampleMasterRequested)
+            setStatus (onAddSampleMasterRequested());
+    };
     utilityCard.onClick = [this]
     {
         if (onAddUtilityRequested)
@@ -745,6 +766,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
             setStatus (onOpenReferenceRequested());
     };
     addAndMakeVisible (drumRackCard);
+    addAndMakeVisible (sampleMasterCard);
     addAndMakeVisible (utilityCard);
     addAndMakeVisible (harmonicMasterCard);
     addAndMakeVisible (compMasterCard);
@@ -758,7 +780,7 @@ BrowserPanel::BrowserPanel (PluginScanner& s)
     addAndMakeVisible (filterMasterCard);
     addAndMakeVisible (meterMasterCard);
     addAndMakeVisible (referenceCard);
-    for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
+    for (auto* card : { &drumRackCard, &sampleMasterCard, &utilityCard, &harmonicMasterCard,
                         &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                         &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
                         &filterMasterCard, &meterMasterCard, &referenceCard })
@@ -1339,7 +1361,7 @@ void BrowserPanel::layoutNativeCards()
     int y = 2;
     maXXXtudioDescription.setBounds ({});
     int visibleCount = 0;
-    for (auto* card : { &drumRackCard, &utilityCard, &harmonicMasterCard,
+    for (auto* card : { &drumRackCard, &sampleMasterCard, &utilityCard, &harmonicMasterCard,
                         &compMasterCard, &chainMasterCard, &chorusMasterCard, &eqMasterCard,
                         &delayMasterCard, &echoMasterCard, &reverbMasterCard, &scopeMasterCard,
                         &filterMasterCard, &meterMasterCard, &referenceCard })

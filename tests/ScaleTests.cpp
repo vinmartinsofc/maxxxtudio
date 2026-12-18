@@ -31,3 +31,27 @@ TEST_CASE("Tonic outside 0..11 is normalized")
     REQUIRE(Scale(-3, Mode::Major).root() == 9);
     REQUIRE(Scale(14, Mode::Major).root() == 2);
 }
+
+TEST_CASE("Scale snaps out-of-scale MIDI notes and computes nearest semitone offset")
+{
+    Scale cMinor(0, Mode::NaturalMinor); // C, D, D#, F, G, G#, A#
+    REQUIRE(cMinor.contains(60));
+    REQUIRE(cMinor.snapMidiNote(60) == 60);
+    REQUIRE(cMinor.nearestSemitoneOffset(60) == 0);
+
+    // E4 (64) is outside C minor; nearest scale tones are Eb (63) and F (65) at +/-1 st.
+    REQUIRE_FALSE(cMinor.contains(64));
+    const int snappedE = cMinor.snapMidiNote(64);
+    REQUIRE(cMinor.contains(snappedE));
+    REQUIRE(std::abs(snappedE - 64) == 1);
+    REQUIRE(std::abs(cMinor.nearestSemitoneOffset(64)) == 1);
+
+    // F#4 (66) is outside C minor; nearest scale tones are F (65) and G (67) at +/-1 st.
+    const int snappedFs = cMinor.snapMidiNote(66);
+    REQUIRE(cMinor.contains(snappedFs));
+    REQUIRE(std::abs(snappedFs - 66) == 1);
+
+    // Bounds check at 0 and 127.
+    REQUIRE(cMinor.snapMidiNote(-5) == 0);
+    REQUIRE(cMinor.contains(cMinor.snapMidiNote(127)));
+}

@@ -79,7 +79,17 @@ const std::vector<SecondaryKnobSpec>& nativeSecondaryKnobs (const juce::String& 
         { "pan_rate", "Rate", false },
         { "pan_phase", "Phase", false }
     };
+    static const std::vector<SecondaryKnobSpec> sampleMasterSpecs {
+        { "attack_ms", "Attack", false },
+        { "decay_ms", "Decay", false },
+        { "sustain", "Sustain", false },
+        { "release_ms", "Release", false },
+        { "filter_cutoff", "Cutoff", false },
+        { "filter_res", "Res", false }
+    };
     static const std::vector<SecondaryKnobSpec> emptySpecs;
+
+    if (id == AudioEngine::sampleMasterPluginIdentifier)  return sampleMasterSpecs;
 
     if (id == AudioEngine::compMasterPluginIdentifier)    return compSpecs;
     if (id == AudioEngine::filterMasterPluginIdentifier)  return filterSpecs;
@@ -102,7 +112,15 @@ const std::vector<SecondaryToggleSpec>& nativeSecondaryToggles (const juce::Stri
     static const std::vector<SecondaryToggleSpec> chainToggles {
         { "band_enabled", "Band" }
     };
+    static const std::vector<SecondaryToggleSpec> sampleMasterToggles {
+        { "scale_lock", "Scale" },
+        { "loop_enabled", "Loop" },
+        { "reverse", "Rev" },
+        { "filter_enabled", "Filter" }
+    };
     static const std::vector<SecondaryToggleSpec> emptyToggles;
+    if (id == AudioEngine::sampleMasterPluginIdentifier)
+        return sampleMasterToggles;
     if (id == AudioEngine::utilityPluginIdentifier)
         return utilityToggles;
     if (id == AudioEngine::chainMasterPluginIdentifier)
@@ -1993,7 +2011,8 @@ public:
         else if (id == AudioEngine::harmonicMasterPluginIdentifier)
             baseWidth = 292;
         else if (id == AudioEngine::compMasterPluginIdentifier
-              || id == AudioEngine::chainMasterPluginIdentifier)
+              || id == AudioEngine::chainMasterPluginIdentifier
+              || id == AudioEngine::sampleMasterPluginIdentifier)
             baseWidth = 316;
         else if (id == AudioEngine::drumRackPluginIdentifier)
             baseWidth = 328;
@@ -2296,6 +2315,13 @@ private:
             addKnob ("gain", "Gain", true);
             addKnob ("width", "Width");
             addKnob ("balance", "Pan", true);
+        }
+        else if (id == AudioEngine::sampleMasterPluginIdentifier)
+        {
+            addKnob ("gain_db", "Gain", true);
+            addKnob ("root_note", "Root");
+            addKnob ("transpose", "Transp", true);
+            addKnob ("fine_cents", "Fine", true);
         }
         else if (id == AudioEngine::chorusMasterPluginIdentifier)
         {
@@ -2836,7 +2862,8 @@ private:
                            || id == AudioEngine::echoMasterPluginIdentifier
                            || id == AudioEngine::reverbMasterPluginIdentifier
                            || id == AudioEngine::filterMasterPluginIdentifier
-                           || id == AudioEngine::scopeMasterPluginIdentifier;
+                           || id == AudioEngine::scopeMasterPluginIdentifier
+                           || id == AudioEngine::sampleMasterPluginIdentifier;
         if (hasMeter)
         {
             meterBounds = body.removeFromRight (isComp ? 40 : 20).toFloat();
@@ -4477,4 +4504,19 @@ void DeviceView::toggleGroupCollapse (int groupId)
     grabKeyboardFocus();
     resized();
     repaint();
+}
+
+int DeviceView::sampleMasterDeviceAtScreenPosition (juce::Point<int> screenPosition) const
+{
+    if (! isShowing() || trackId <= 0)
+        return -1;
+    for (const auto& box : boxes)
+    {
+        if (box == nullptr
+            || box->deviceInfo().pluginIdentifier != AudioEngine::sampleMasterPluginIdentifier)
+            continue;
+        if (box->getScreenBounds().contains (screenPosition))
+            return box->deviceInfo().id;
+    }
+    return -1;
 }

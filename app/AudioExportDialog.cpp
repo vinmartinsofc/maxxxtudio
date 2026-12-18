@@ -191,6 +191,7 @@ AudioExportDialog::AudioExportDialog (juce::Component& owner,
     styleComboBox (rangeBox);
     const bool hasArrangement = context.arrangementEndBeat > 0.0;
     const bool hasLoop = context.loopEndBeat > context.loopStartBeat;
+    const bool hasSelection = context.selectionEndBeat > context.selectionStartBeat + 1.0e-9;
     if (hasArrangement)
         rangeBox.addItem ("Entire Arrangement", 1);
     if (hasLoop)
@@ -199,7 +200,13 @@ AudioExportDialog::AudioExportDialog (juce::Component& owner,
         const int endBar = std::max (startBar, static_cast<int> (std::ceil (context.loopEndBeat / 4.0)) + 1);
         rangeBox.addItem ("Loop Region (Bars " + juce::String (startBar) + "-" + juce::String (endBar) + ")", 2);
     }
-    rangeBox.setSelectedId (hasArrangement ? 1 : 2, juce::dontSendNotification);
+    if (hasSelection)
+    {
+        const int startBar = std::max (1, static_cast<int> (std::floor (context.selectionStartBeat / 4.0)) + 1);
+        const int endBar = std::max (startBar, static_cast<int> (std::ceil (context.selectionEndBeat / 4.0)) + 1);
+        rangeBox.addItem ("Selected Time Range (Bars " + juce::String (startBar) + "-" + juce::String (endBar) + ")", 3);
+    }
+    rangeBox.setSelectedId (hasSelection ? 3 : (hasArrangement ? 1 : 2), juce::dontSendNotification);
     rangeBox.onChange = [this] { updateSummary(); };
     addAndMakeVisible (rangeBox);
 
@@ -353,14 +360,25 @@ double AudioExportDialog::selectedSampleRate() const
     }
 }
 
+std::pair<double, double> AudioExportDialog::activeBeatRange() const
+{
+    const int id = rangeBox.getSelectedId();
+    if (id == 3)
+        return { std::max (0.0, context.selectionStartBeat),
+                 std::max (0.0, context.selectionEndBeat) };
+    if (id == 2)
+        return { std::max (0.0, context.loopStartBeat),
+                 std::max (0.0, context.loopEndBeat) };
+    return { 0.0, std::max (0.0, context.arrangementEndBeat) };
+}
+
 AudioExportOptions AudioExportDialog::buildExportOptions() const
 {
     AudioExportOptions opts;
     opts.format = selectedFormat;
     opts.normalize = normalizeToggle.getToggleState();
 
-    const bool useLoop = rangeBox.getSelectedId() == 2;
-    opts.startBeat = useLoop ? std::max (0.0, context.loopStartBeat) : 0.0;
+    opts.startBeat = activeBeatRange().first;
 
     const int qId = qualityBox.getSelectedId();
     if (selectedFormat == AudioExportFormat::Wav)
@@ -392,9 +410,7 @@ void AudioExportDialog::updateSummary()
         return;
     }
 
-    const bool useLoop = rangeBox.getSelectedId() == 2;
-    const double startBeat = useLoop ? std::max (0.0, context.loopStartBeat) : 0.0;
-    const double endBeat = useLoop ? context.loopEndBeat : context.arrangementEndBeat;
+    const auto [startBeat, endBeat] = activeBeatRange();
     const double safeBpm = std::isfinite (context.bpm) && context.bpm > 0.0 ? context.bpm : 120.0;
     const double durationSeconds = std::max (0.0, endBeat - startBeat) * 60.0 / safeBpm + tailSeconds;
 
@@ -439,10 +455,14 @@ void AudioExportDialog::dismiss (bool confirmed)
         double tailSeconds = 2.0;
         if (! parseTailSeconds (tailSeconds))
             return;
+        const auto [startBeat, endBeat] = activeBeatRange();
         result.exportOptions = buildExportOptions();
         result.sampleRate = selectedSampleRate();
         result.tailSeconds = tailSeconds;
         result.useLoopRange = (rangeBox.getSelectedId() == 2);
+        result.hasCustomRange = (rangeBox.getSelectedId() == 3);
+        result.startBeat = startBeat;
+        result.endBeat = endBeat;
     }
 
     auto confirmCb = std::move (onConfirm);

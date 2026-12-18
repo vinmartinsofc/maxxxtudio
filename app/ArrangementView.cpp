@@ -1340,6 +1340,16 @@ public:
         return true;
     }
 
+    bool getTimeSelectionRange (double& startBeat, double& endBeat) const
+    {
+        if (! hasRangeSelection || std::abs (rangeEndBeat - rangeStartBeat) < 1.0e-9)
+            return false;
+
+        startBeat = std::min (rangeStartBeat, rangeEndBeat);
+        endBeat = std::max (rangeStartBeat, rangeEndBeat);
+        return endBeat > startBeat + 1.0e-9;
+    }
+
     bool hasSelectionToDuplicate() const
     {
         return hasRangeSelection
@@ -2496,13 +2506,23 @@ public:
         multiMovePreviewItems.clear();
         multiDragAnchorTrackIndex = -1;
         selectedFrozenTrackId = -1;
+        shiftClickedTimeArea = false;
+        draggedAudioExternalHover = false;
+        draggedAudioFile = {};
 
         const int row = owner.rowAt (juce::roundToInt (e.position.y));
-        if (owner.automationMode && e.mods.isLeftButtonDown()
-            && row >= 0 && row <= static_cast<int> (project.tracks.size()))
+        if (owner.automationMode && row >= 0 && row <= static_cast<int> (project.tracks.size()))
         {
-            beginAutomationEdit (e, row);
-            return;
+            if (e.mods.isPopupMenu())
+            {
+                showAutomationContextMenu (trackIdAt (row), e.getScreenPosition());
+                return;
+            }
+            if (e.mods.isLeftButtonDown())
+            {
+                beginAutomationEdit (e, row);
+                return;
+            }
         }
 
         if (! (hasRangeSelection && (e.mods.isCtrlDown() || e.mods.isShiftDown()
@@ -2528,7 +2548,15 @@ public:
                 ? ClipSelection { trackId, h.audioClip->id, true }
                 : h.clip != nullptr ? ClipSelection { trackId, h.clip->id, false }
                                     : ClipSelection {};
-            if (clicked.clipId >= 0 && ! isClipSelected (
+            const double clickBeat = e.position.x / owner.pixelsPerBeat;
+            const double selMinBeat = std::min (rangeStartBeat, rangeEndBeat);
+            const double selMaxBeat = std::max (rangeStartBeat, rangeEndBeat);
+            const int selMinRow = std::min (rangeStartTrack, rangeEndTrack);
+            const int selMaxRow = std::max (rangeStartTrack, rangeEndTrack);
+            const bool insideRangeSelection = hasRangeSelection
+                && h.trackIndex >= selMinRow && h.trackIndex <= selMaxRow
+                && clickBeat >= selMinBeat - 1.0e-6 && clickBeat <= selMaxBeat + 1.0e-6;
+            if (! insideRangeSelection && clicked.clipId >= 0 && ! isClipSelected (
                     clicked.trackId, clicked.clipId, clicked.audio))
             {
                 selectedClips.clear();
@@ -2636,6 +2664,7 @@ public:
             pendingSelection = { trackId,
                 h.audioClip != nullptr ? h.audioClip->id : h.clip->id,
                 h.audioClip != nullptr };
+            shiftClickedTimeArea = isClipTimeSelectionArea (h, e.position);
             selectionDownPosition = e.position;
             mode = Mode::ShiftPending;
             setMouseCursor (juce::MouseCursor::DraggingHandCursor);
@@ -2746,6 +2775,8 @@ public:
         }
         else if (mode == Mode::None)
             mode = Mode::Move;
+        if (mode == Mode::Move && h.audioClip != nullptr && ! dragExistingSelection)
+            draggedAudioFile = juce::File (juce::String (h.audioClip->filePath));
         if (mode == Mode::Move && dragExistingSelection)
             captureMultiDragSources (clickedClip);
         if (mode == Mode::Resize || mode == Mode::ResizeLeft
@@ -2787,36 +2818,33 @@ public:
                 ? (audioClip != nullptr ? audioClip->colour : 0u)
                 : (midiClip != nullptr ? midiClip->colour : 0u);
             const bool canChangeClipColour = audioClip != nullptr || midiClip != nullptr;
-            menu.addItem (
-                juce::PopupMenu::Item (theme::ui ("Clip Color: Automatic"))
+            juce::PopupMenu colourMenu;
+            colourMenu.addItem (
+                juce::PopupMenu::Item (theme::ui ("Automatic"))
                     .setID (20)
                     .setTicked (currentColour == 0)
                     .setEnabled (canChangeClipColour)
                     .setAction ([safeThis, trackId, clipId, isAudio]
                     {
                         if (safeThis != nullptr)
-                        {
-                            safeThis->project.setClipColour (trackId, clipId, isAudio, 0);
-                            safeThis->repaint();
-                        }
+                            safeThis->applyClipColourToSelection (trackId, clipId, isAudio, 0);
                     }));
             for (std::size_t i = 0; i < trackColourNames.size(); ++i)
             {
                 const auto colour = trackColours[i];
-                menu.addItem (
-                    juce::PopupMenu::Item (theme::ui ("Clip Color: ") + theme::ui (trackColourNames[i]))
+                colourMenu.addItem (
+                    juce::PopupMenu::Item (theme::ui (trackColourNames[i]))
                         .setID (21 + static_cast<int> (i))
                         .setTicked (currentColour == colour)
                         .setEnabled (canChangeClipColour)
                         .setAction ([safeThis, trackId, clipId, isAudio, colour]
                         {
                             if (safeThis != nullptr)
-                            {
-                                safeThis->project.setClipColour (trackId, clipId, isAudio, colour);
-                                safeThis->repaint();
-                            }
+                                safeThis->applyClipColourToSelection (
+                                    trackId, clipId, isAudio, colour);
                         }));
             }
+            menu.addSubMenu (theme::ui ("Clip Color"), colourMenu);
             const bool enabled = isAudio ? (audioClip != nullptr && audioClip->enabled)
                                          : (midiClip != nullptr && midiClip->enabled);
             menu.addItem (4, theme::ui (enabled ? "Disable Clip (0)" : "Enable Clip (0)"));
@@ -3529,6 +3557,27 @@ public:
 
         if (mode == Mode::Move)
         {
+            const bool externalTargetHover = draggedAudioFile.existsAsFile()
+                && multiDragSources.empty()
+                && ((owner.onAudioDropHover
+                     && owner.onAudioDropHover (draggedAudioFile, e.getScreenPosition(), true))
+                    || ! getLocalBounds().toFloat().contains (e.position));
+            if (externalTargetHover)
+            {
+                draggedAudioExternalHover = true;
+                movePreviewActive = false;
+                setMouseCursor (juce::MouseCursor::PointingHandCursor);
+                notifyAction ("Drop onto Sample Master / Drum Master", icons::Icon::Pointer, true, 0);
+                repaint();
+                return;
+            }
+            if (draggedAudioExternalHover)
+            {
+                draggedAudioExternalHover = false;
+                if (owner.onAudioDropHover)
+                    owner.onAudioDropHover ({}, {}, false);
+                setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+            }
             updateMovePreview (e.position, e.mods);
             notifyInteraction (true, 0, true);
             repaint();
@@ -3798,7 +3847,7 @@ public:
 
         if (mode == Mode::ShiftPending)
         {
-            if (pendingSelection.clipId >= 0)
+            if (pendingSelection.clipId >= 0 && ! shiftClickedTimeArea)
                 extendClipSelection (pendingSelection);
             else
                 extendClipSelectionToPosition (
@@ -3807,6 +3856,7 @@ public:
                         : owner.snapBeat (std::max (0.0, e.position.x / owner.pixelsPerBeat)),
                     std::clamp (owner.rowAt (juce::roundToInt (e.position.y)),
                                 0, static_cast<int> (project.tracks.size()) - 1));
+            shiftClickedTimeArea = false;
             notifyAction ("Clip selected", icons::Icon::Pointer, false, 650);
             mode = Mode::None;
             movePreviewActive = false;
@@ -3894,6 +3944,27 @@ public:
                     }
                 }
             }
+        }
+
+        if (mode == Mode::Move && draggedAudioExternalHover && owner.onAudioDropHover)
+        {
+            owner.onAudioDropHover ({}, {}, false);
+            draggedAudioExternalHover = false;
+        }
+        if (mode == Mode::Move && e.getDistanceFromDragStart() >= 4.0f
+            && draggedAudioFile.existsAsFile() && multiDragSources.empty()
+            && owner.onAudioDropIntercept
+            && owner.onAudioDropIntercept (draggedAudioFile, e.getScreenPosition()))
+        {
+            mode = Mode::None;
+            dragActive = false;
+            movePreviewActive = false;
+            draggedAudioFile = {};
+            curAudioClipId = -1;
+            updateCursor (e.position);
+            notifyAction ("Loaded into instrument", icons::Icon::Pointer, false, 800);
+            repaint();
+            return;
         }
 
         bool moveFailed = false;
@@ -5934,15 +6005,18 @@ private:
         double start = shiftRangeAnchorBeat >= 0.0 ? shiftRangeAnchorBeat : targetBeat;
         double end = targetBeat;
         int anchorRow = shiftRangeAnchorTrack;
-        double anchorStart = 0.0, anchorEnd = 0.0;
-        if (selectionAnchor.trackId >= 0
-            && getClipBounds (selectionAnchor, anchorStart, anchorEnd))
+        if (shiftRangeAnchorBeat < 0.0)
         {
-            start = std::min (start, anchorStart);
-            end = std::max (end, anchorEnd);
-            const int clipAnchorRow = project.trackIndex (selectionAnchor.trackId);
-            if (clipAnchorRow >= 0)
-                anchorRow = clipAnchorRow;
+            double anchorStart = 0.0, anchorEnd = 0.0;
+            if (selectionAnchor.trackId >= 0
+                && getClipBounds (selectionAnchor, anchorStart, anchorEnd))
+            {
+                start = std::min (start, anchorStart);
+                end = std::max (end, anchorEnd);
+                const int clipAnchorRow = project.trackIndex (selectionAnchor.trackId);
+                if (clipAnchorRow >= 0)
+                    anchorRow = clipAnchorRow;
+            }
         }
         if (anchorRow < 0)
             anchorRow = targetRow;
@@ -7248,7 +7322,134 @@ private:
     std::vector<roll::Note> origMidiSlipNotes;
     double origFadeIn = 0.0, origFadeOut = 0.0;
     double origFadeInCurve = 0.0, origFadeOutCurve = 0.0, downY = 0.0;
+    void applyClipColourToSelection (int clickedTrackId, int clickedClipId,
+                                      bool clickedIsAudio, std::uint32_t colour)
+    {
+        if (hasRangeSelection && std::abs (rangeEndBeat - rangeStartBeat) > 1.0e-9)
+        {
+            const double start = std::min (rangeStartBeat, rangeEndBeat);
+            const double end = std::max (rangeStartBeat, rangeEndBeat);
+            const int firstRow = std::clamp (std::min (rangeStartTrack, rangeEndTrack), 0,
+                                             static_cast<int> (project.tracks.size()) - 1);
+            const int lastRow = std::clamp (std::max (rangeStartTrack, rangeEndTrack), 0,
+                                            static_cast<int> (project.tracks.size()) - 1);
+            project.beginEdit();
+            for (int row = firstRow; row <= lastRow; ++row)
+            {
+                const auto* track = project.tracks[static_cast<std::size_t> (row)].get();
+                if (track == nullptr || track->frozen)
+                    continue;
+                const int tid = track->id;
+                if (track->type == roll::TrackType::Audio)
+                {
+                    std::vector<int> candidateIds;
+                    for (const auto& ac : track->audioClips)
+                        if (ac != nullptr && ac->end() > start + 1.0e-6 && ac->start < end - 1.0e-6)
+                            candidateIds.push_back (ac->id);
+                    for (const int id : candidateIds)
+                    {
+                        const auto* ac = track->findAudioClip (id);
+                        if (ac == nullptr)
+                            continue;
+                        int targetId = id;
+                        if (ac->start < start - 1.0e-6 && ac->end() > start + 1.0e-6)
+                        {
+                            const int rightId = project.splitAudioClip (tid, targetId, start);
+                            if (rightId >= 0)
+                                targetId = rightId;
+                        }
+                        if (const auto* targetClip = track->findAudioClip (targetId);
+                            targetClip != nullptr && targetClip->start < end - 1.0e-6
+                            && targetClip->end() > end + 1.0e-6)
+                            project.splitAudioClip (tid, targetId, end);
+                    }
+                    for (const auto& ac : track->audioClips)
+                        if (ac != nullptr && ac->end() > start + 1.0e-6 && ac->start < end - 1.0e-6)
+                            project.setClipColour (tid, ac->id, true, colour);
+                }
+                else
+                {
+                    std::vector<int> candidateIds;
+                    for (const auto& mc : track->clips)
+                        if (mc != nullptr && mc->end() > start + 1.0e-6 && mc->start < end - 1.0e-6)
+                            candidateIds.push_back (mc->id);
+                    for (const int id : candidateIds)
+                    {
+                        const auto* mc = track->find (id);
+                        if (mc == nullptr)
+                            continue;
+                        int targetId = id;
+                        if (mc->start < start - 1.0e-6 && mc->end() > start + 1.0e-6)
+                        {
+                            const int rightId = project.splitClip (tid, targetId, start);
+                            if (rightId >= 0)
+                                targetId = rightId;
+                        }
+                        if (const auto* targetClip = track->find (targetId);
+                            targetClip != nullptr && targetClip->start < end - 1.0e-6
+                            && targetClip->end() > end + 1.0e-6)
+                            project.splitClip (tid, targetId, end);
+                    }
+                    for (const auto& mc : track->clips)
+                        if (mc != nullptr && mc->end() > start + 1.0e-6 && mc->start < end - 1.0e-6)
+                            project.setClipColour (tid, mc->id, false, colour);
+                }
+            }
+            project.endEdit();
+            repaint();
+            return;
+        }
+
+        if (selectedClips.size() > 1)
+        {
+            project.beginEdit();
+            for (const auto& sel : selectedClips)
+                project.setClipColour (sel.trackId, sel.clipId, sel.audio, colour);
+            project.endEdit();
+            repaint();
+            return;
+        }
+
+        project.setClipColour (clickedTrackId, clickedClipId, clickedIsAudio, colour);
+        repaint();
+    }
+
+    void showAutomationContextMenu (int targetTrackId, juce::Point<int> screenPosition)
+    {
+        const auto* track = targetTrackId == 0 ? project.masterTrack.get()
+                                               : project.track (targetTrackId);
+        const bool hasCurrentEnv = track != nullptr
+            && findEnvelope (*track, owner.automationTarget) != nullptr;
+        const bool hasTrackAutomation = track != nullptr && ! track->automation.empty();
+        const bool hasAnyAutomation = (project.masterTrack != nullptr && ! project.masterTrack->automation.empty())
+            || std::any_of (project.tracks.begin(), project.tracks.end(),
+                            [] (const auto& t) { return t != nullptr && ! t->automation.empty(); });
+
+        juce::Component::SafePointer<Lanes> safeThis (this);
+        juce::PopupMenu menu;
+        menu.addItem (1, theme::ui ("Clear Current Parameter Automation"), hasCurrentEnv);
+        menu.addItem (2, theme::ui ("Clear All Automation on Track"), hasTrackAutomation);
+        menu.addItem (3, theme::ui ("Clear All Automation in Project"), hasAnyAutomation);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (
+            { screenPosition.x, screenPosition.y, 1, 1 }),
+            [safeThis, targetTrackId] (int result)
+            {
+                if (safeThis == nullptr)
+                    return;
+                if (result == 1 && targetTrackId >= 0)
+                    safeThis->project.removeAutomationEnvelope (
+                        targetTrackId, safeThis->owner.automationTarget);
+                else if (result == 2 && targetTrackId >= 0)
+                    safeThis->project.clearAllAutomationForTrack (targetTrackId);
+                else if (result == 3)
+                    safeThis->project.clearAllAutomationInProject();
+            });
+    }
+
     bool hasRangeSelection = false;
+    bool shiftClickedTimeArea = false;
+    bool draggedAudioExternalHover = false;
+    juce::File draggedAudioFile;
     bool resizeReplacedContent = false;
     bool timeStretchRejected = false;
     double rangeStartBeat = 0.0, rangeEndBeat = 0.0;
@@ -9808,6 +10009,11 @@ public:
             else
                 m.addItem (7, theme::ui ("Freeze Track"));
         }
+        if (selected != nullptr && ! selected->automation.empty())
+        {
+            m.addSeparator();
+            m.addItem (17, theme::ui ("Clear All Track Automation"));
+        }
         auto* proj = &project;
         auto* arrangement = &owner;
         m.showMenuAsync ({}, [proj, arrangement, tid] (int r)
@@ -9835,6 +10041,7 @@ public:
             if (r == 14) proj->linkTracks (proj->selectedTrackIds);
             if (r == 15) proj->unlinkTracks (proj->selectedTrackIds);
             if (r == 16) proj->removeTrackFromGroup (tid);
+            if (r == 17) proj->clearAllAutomationForTrack (tid);
             if (r == 6 && arrangement->onTrackDuplicateRequested)
                 arrangement->onTrackDuplicateRequested (tid);
             if (r == 7 && arrangement->onFreezeTrackRequested)
@@ -11366,6 +11573,18 @@ void ArrangementView::showAutomationTargetMenu()
         addPluginTargets (project.selectedTrackId, theme::ui ("Selected Track Plugins and Effects"));
     addPluginTargets (0, theme::ui ("Master Effects"));
 
+    const bool hasCurrentEnv = track != nullptr
+        && std::any_of (track->automation.begin(), track->automation.end(),
+                        [this] (const auto& env) { return env.target == automationTarget; });
+    const bool hasTrackAuto = track != nullptr && ! track->automation.empty();
+    const bool hasProjectAuto = (project.masterTrack != nullptr && ! project.masterTrack->automation.empty())
+        || std::any_of (project.tracks.begin(), project.tracks.end(),
+                        [] (const auto& t) { return t != nullptr && ! t->automation.empty(); });
+    menu.addSeparator();
+    menu.addItem (901, theme::ui ("Clear Current Parameter Automation"), hasCurrentEnv);
+    menu.addItem (902, theme::ui ("Clear All Automation on Track"), hasTrackAuto);
+    menu.addItem (903, theme::ui ("Clear All Automation in Project"), hasProjectAuto);
+
     juce::Component::SafePointer<ArrangementView> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&automationTargetButton),
         [safeThis, trackId, choices = std::move (choices),
@@ -11374,6 +11593,21 @@ void ArrangementView::showAutomationTargetMenu()
         {
             if (safeThis == nullptr)
                 return;
+            if (result == 901)
+            {
+                safeThis->project.removeAutomationEnvelope (trackId, safeThis->automationTarget);
+                return;
+            }
+            if (result == 902)
+            {
+                safeThis->project.clearAllAutomationForTrack (trackId);
+                return;
+            }
+            if (result == 903)
+            {
+                safeThis->project.clearAllAutomationInProject();
+                return;
+            }
             auto selected = std::find_if (choices.begin(), choices.end(),
                 [result] (const auto& choice)
                 {
@@ -11659,6 +11893,11 @@ void ArrangementView::setLoopEnabled (bool on)
 bool ArrangementView::getTimeSelectionStart (double& startBeat) const
 {
     return lanes->getTimeSelectionStart (startBeat);
+}
+
+bool ArrangementView::getTimeSelectionRange (double& startBeat, double& endBeat) const
+{
+    return lanes->getTimeSelectionRange (startBeat, endBeat);
 }
 
 bool ArrangementView::hasSelectionToDuplicate() const
@@ -12091,6 +12330,17 @@ void ArrangementView::showLocatorAutomationMenu()
 {
     juce::PopupMenu menu;
     const bool hasLocators = ! project.locators.empty();
+    const int trackId = automationTargetTrackId >= 0
+        ? automationTargetTrackId : project.selectedTrackId;
+    const auto* track = trackId == 0 ? project.masterTrack.get() : project.track (trackId);
+    const bool hasCurrentEnv = track != nullptr
+        && std::any_of (track->automation.begin(), track->automation.end(),
+                        [this] (const auto& env) { return env.target == automationTarget; });
+    const bool hasTrackAuto = track != nullptr && ! track->automation.empty();
+    const bool hasProjectAuto = (project.masterTrack != nullptr && ! project.masterTrack->automation.empty())
+        || std::any_of (project.tracks.begin(), project.tracks.end(),
+                        [] (const auto& t) { return t != nullptr && ! t->automation.empty(); });
+
     menu.addItem (1, "Go to Previous Locator", hasLocators);
     menu.addItem (2, "Add Locator at Playhead");
     menu.addItem (3, "Go to Next Locator", hasLocators);
@@ -12098,10 +12348,14 @@ void ArrangementView::showLocatorAutomationMenu()
     menu.addSeparator();
     menu.addItem (5, "Automation Mode", true, automationMode);
     menu.addItem (6, "Select Automation Parameter");
+    menu.addSeparator();
+    menu.addItem (7, "Clear Current Parameter Automation", hasCurrentEnv);
+    menu.addItem (8, "Clear All Automation on Track", hasTrackAuto);
+    menu.addItem (9, "Clear All Automation in Project", hasProjectAuto);
 
     juce::Component::SafePointer<ArrangementView> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&locatorOverflowButton),
-        [safeThis] (int result)
+        [safeThis, trackId] (int result)
         {
             if (safeThis == nullptr)
                 return;
@@ -12113,6 +12367,17 @@ void ArrangementView::showLocatorAutomationMenu()
                 case 4: safeThis->deleteSelectedLocator(); break;
                 case 5: safeThis->setAutomationMode (! safeThis->automationMode); break;
                 case 6: safeThis->showAutomationTargetMenu(); break;
+                case 7:
+                    if (trackId >= 0)
+                        safeThis->project.removeAutomationEnvelope (trackId, safeThis->automationTarget);
+                    break;
+                case 8:
+                    if (trackId >= 0)
+                        safeThis->project.clearAllAutomationForTrack (trackId);
+                    break;
+                case 9:
+                    safeThis->project.clearAllAutomationInProject();
+                    break;
                 default: break;
             }
         });

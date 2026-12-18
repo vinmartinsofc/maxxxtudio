@@ -16,6 +16,8 @@
 #include "WindowPlacement.h"
 #include "DrumRackEditor.h"
 #include "DrumRackProcessor.h"
+#include "SampleMasterEditor.h"
+#include "SampleMasterProcessor.h"
 #include "NativeEffectProcessors.h"
 #include "RemotePluginProcessor.h"
 #include "ThemeKnobSlider.h"
@@ -2173,6 +2175,26 @@ public:
             && drumRack->dropSampleAtScreenPosition (file, screenPosition);
     }
 
+    bool routeAudioDropToSampleMaster (const juce::File& file, juce::Point<int> screenPosition)
+    {
+        auto* sampler = dynamic_cast<SampleMasterEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && sampler != nullptr
+            && sampler->dropSampleAtScreenPosition (file, screenPosition);
+    }
+
+    bool previewAudioDropToSampleMaster (const juce::File& file, juce::Point<int> screenPosition)
+    {
+        auto* sampler = dynamic_cast<SampleMasterEditor*> (editorComponent);
+        return isVisible() && ! isMinimised() && sampler != nullptr
+            && sampler->previewSampleDropAtScreenPosition (file, screenPosition);
+    }
+
+    void clearSampleMasterDropPreview()
+    {
+        if (auto* sampler = dynamic_cast<SampleMasterEditor*> (editorComponent))
+            sampler->clearDropPreview();
+    }
+
     bool previewAudioDropToDrumRack (const juce::File& file, juce::Point<int> screenPosition)
     {
         auto* drumRack = dynamic_cast<DrumRackEditor*> (editorComponent);
@@ -2997,10 +3019,8 @@ MainComponent::MainComponent()
         const auto* track = project.track (trackId);
         if (track == nullptr || track->frozen)
             return false;
-        if (identifier == DrumRackProcessor::pluginIdentifier)
-        {
+        if (AudioEngine::isNativeInstrumentIdentifier (identifier))
             return track->type == roll::TrackType::Midi;
-        }
         if (AudioEngine::isNativeEffectIdentifier (identifier))
             return true;
         const auto description = scanner.list().getTypeForIdentifierString (identifier);
@@ -3009,9 +3029,9 @@ MainComponent::MainComponent()
     };
     arrangement.onPluginDropped = [this] (const juce::String& identifier, int trackId, double)
     {
-        if (identifier == DrumRackProcessor::pluginIdentifier)
+        if (AudioEngine::isNativeInstrumentIdentifier (identifier))
         {
-            addNativeDrumRackToTrack (trackId);
+            addNativeInstrumentToTrack (trackId, identifier);
             return;
         }
         if (AudioEngine::isNativeEffectIdentifier (identifier))
@@ -3077,7 +3097,7 @@ MainComponent::MainComponent()
             && std::any_of (targetDevices.begin(), targetDevices.end(),
                             [] (const DeviceInfo& device) { return device.isInstrument; }))
             return false;
-        if (sourceDevice->pluginIdentifier == DrumRackProcessor::pluginIdentifier)
+        if (AudioEngine::isNativeInstrumentIdentifier (sourceDevice->pluginIdentifier))
             return targetTrack != nullptr && targetTrack->type == roll::TrackType::Midi;
         if (AudioEngine::isNativeEffectIdentifier (sourceDevice->pluginIdentifier))
             return true;
@@ -3120,6 +3140,26 @@ MainComponent::MainComponent()
                 audioBrowser.setStatus (file.getFileName() + " loaded into Drum Master.");
                 return true;
             }
+            if (window != nullptr && window->routeAudioDropToSampleMaster (file, screenPosition))
+            {
+                audioBrowser.setStatus (file.getFileName() + " loaded into Sample Master.");
+                return true;
+            }
+        }
+        if (const int smDeviceId = deviceView.sampleMasterDeviceAtScreenPosition (screenPosition);
+            smDeviceId > 0)
+        {
+            if (auto* sm = dynamic_cast<SampleMasterProcessor*> (
+                    engine.deviceProcessor (deviceView.currentTrackId(), smDeviceId)))
+            {
+                juce::String error;
+                if (sm->loadSampleFromFile (file, error))
+                {
+                    audioBrowser.setStatus (file.getFileName() + " loaded into Sample Master.");
+                    deviceView.repaint();
+                    return true;
+                }
+            }
         }
         return false;
     };
@@ -3144,10 +3184,19 @@ MainComponent::MainComponent()
             if (window == nullptr)
                 continue;
             if (active)
+            {
                 previewed = window->previewAudioDropToDrumRack (file, screenPosition) || previewed;
+                previewed = window->previewAudioDropToSampleMaster (file, screenPosition) || previewed;
+            }
             else
+            {
                 window->clearDrumRackDropPreview();
+                window->clearSampleMasterDropPreview();
+            }
         }
+        if (active && deviceView.sampleMasterDeviceAtScreenPosition (screenPosition) > 0
+            && SampleMasterProcessor::sampleFileLoadError (file).isEmpty())
+            previewed = true;
         return previewed;
     };
     arrangement.onPluginDropHover = [this] (const juce::String&, juce::Point<int> screenPosition,
@@ -3544,6 +3593,26 @@ MainComponent::MainComponent()
                 audioBrowser.setStatus (file.getFileName() + " loaded into Drum Master.");
                 return true;
             }
+            if (window != nullptr && window->routeAudioDropToSampleMaster (file, screenPosition))
+            {
+                audioBrowser.setStatus (file.getFileName() + " loaded into Sample Master.");
+                return true;
+            }
+        }
+        if (const int smDeviceId = deviceView.sampleMasterDeviceAtScreenPosition (screenPosition);
+            smDeviceId > 0)
+        {
+            if (auto* sm = dynamic_cast<SampleMasterProcessor*> (
+                    engine.deviceProcessor (deviceView.currentTrackId(), smDeviceId)))
+            {
+                juce::String error;
+                if (sm->loadSampleFromFile (file, error))
+                {
+                    audioBrowser.setStatus (file.getFileName() + " loaded into Sample Master.");
+                    deviceView.repaint();
+                    return true;
+                }
+            }
         }
         return false;
     };
@@ -3557,10 +3626,19 @@ MainComponent::MainComponent()
             if (window == nullptr)
                 continue;
             if (active)
+            {
                 previewed = window->previewAudioDropToDrumRack (file, screenPosition) || previewed;
+                previewed = window->previewAudioDropToSampleMaster (file, screenPosition) || previewed;
+            }
             else
+            {
                 window->clearDrumRackDropPreview();
+                window->clearSampleMasterDropPreview();
+            }
         }
+        if (active && deviceView.sampleMasterDeviceAtScreenPosition (screenPosition) > 0
+            && SampleMasterProcessor::sampleFileLoadError (file).isEmpty())
+            previewed = true;
         return previewed;
     };
     deviceView.onOpen = [this] (int trackId, int deviceId) { openDeviceEditor (trackId, deviceId); };
@@ -3666,7 +3744,7 @@ MainComponent::MainComponent()
         const auto* track = project.track (trackId);
         if (track == nullptr || track->frozen)
             return false;
-        if (identifier == DrumRackProcessor::pluginIdentifier)
+        if (AudioEngine::isNativeInstrumentIdentifier (identifier))
             return track->type == roll::TrackType::Midi;
         if (AudioEngine::isNativeEffectIdentifier (identifier))
             return true;
@@ -3680,9 +3758,9 @@ MainComponent::MainComponent()
             browser.setStatus (theme::ui ("Unfreeze the track before editing devices."));
             return;
         }
-        if (identifier == DrumRackProcessor::pluginIdentifier)
+        if (AudioEngine::isNativeInstrumentIdentifier (identifier))
         {
-            addNativeDrumRackToTrack (trackId);
+            addNativeInstrumentToTrack (trackId, identifier);
             return;
         }
         if (AudioEngine::isNativeEffectIdentifier (identifier))
@@ -3773,6 +3851,24 @@ MainComponent::MainComponent()
         showDetail (true);
         return juce::String ("Drum Master added to the selected track.");
     };
+    browser.onAddSampleMasterRequested = [this]
+    {
+        if (const auto* track = project.track (project.selectedTrackId);
+            track != nullptr && track->frozen)
+            return theme::ui ("Unfreeze the track before editing devices.");
+        const int trackId = project.selectedTrackId;
+        project.beginExternalEdit ({ trackId });
+        const auto deviceId = engine.addSampleMaster (trackId);
+        if (deviceId <= 0)
+        {
+            project.cancelEdit();
+            return juce::String ("Sample Master can only be added to a MIDI track.");
+        }
+        project.endEdit();
+        showDetail (true);
+        openDeviceEditor (trackId, deviceId);
+        return juce::String ("Sample Master added to the selected track.");
+    };
     browser.onAddUtilityRequested = [this]
     {
         return addNativeEffectToTrack (project.selectedTrackId);
@@ -3862,6 +3958,7 @@ MainComponent::MainComponent()
         project.selectTrack (midiTrack->id);
     }
     onSelectionChanged();
+    engine.setProjectScale (model.scale);
     changeListenerCallback (&model);
     showDetail (false);
 
@@ -3993,6 +4090,8 @@ void MainComponent::restoreNextPluginHistoryState()
         int nativeDeviceId = 0;
         if (state.identifier == AudioEngine::drumRackPluginIdentifier)
             nativeDeviceId = engine.addDrumRack (state.trackId);
+        else if (state.identifier == AudioEngine::sampleMasterPluginIdentifier)
+            nativeDeviceId = engine.addSampleMaster (state.trackId);
         else if (AudioEngine::isNativeEffectIdentifier (state.identifier))
             nativeDeviceId = engine.addNativeEffect (state.trackId, state.identifier);
         if (nativeDeviceId > 0)
@@ -4394,6 +4493,10 @@ void MainComponent::pasteNextDevice()
         if (state.identifier == AudioEngine::drumRackPluginIdentifier)
         {
             deviceId = engine.addDrumRack (operation->targetTrackId);
+        }
+        else if (state.identifier == AudioEngine::sampleMasterPluginIdentifier)
+        {
+            deviceId = engine.addSampleMaster (operation->targetTrackId);
         }
         else if (AudioEngine::isNativeEffectIdentifier (state.identifier))
         {
@@ -7488,8 +7591,10 @@ void MainComponent::openAudioExportDialog()
 
     const double endBeat = enabledArrangementEndBeat();
     const bool hasLoop = project.loopEnd > project.loopStart;
+    double selStartBeat = 0.0, selEndBeat = 0.0;
+    const bool hasSelection = arrangement.getTimeSelectionRange (selStartBeat, selEndBeat);
     const double bpm = engine.graph().getBpm();
-    if ((endBeat <= 0.0 && ! hasLoop) || ! std::isfinite (bpm) || bpm <= 0.0)
+    if ((endBeat <= 0.0 && ! hasLoop && ! hasSelection) || ! std::isfinite (bpm) || bpm <= 0.0)
     {
         setProjectStatus ("The project has no audio or clips to export.");
         return;
@@ -7506,6 +7611,8 @@ void MainComponent::openAudioExportDialog()
     context.arrangementEndBeat = endBeat;
     context.loopStartBeat = project.loopStart;
     context.loopEndBeat = project.loopEnd;
+    context.selectionStartBeat = selStartBeat;
+    context.selectionEndBeat = selEndBeat;
 
     const juce::Component::SafePointer<MainComponent> safeThis (this);
     AudioExportDialog::show (*this, context,
@@ -7630,8 +7737,12 @@ void MainComponent::startAudioRender (const juce::File& file, const AudioExportD
         return;
     }
 
-    const double endBeat = request.useLoopRange ? project.loopEnd : enabledArrangementEndBeat();
-    const double startBeat = request.useLoopRange ? std::max (0.0, project.loopStart) : 0.0;
+    const double endBeat = request.hasCustomRange ? request.endBeat
+                         : request.useLoopRange ? project.loopEnd
+                                                : enabledArrangementEndBeat();
+    const double startBeat = request.hasCustomRange ? std::max (0.0, request.startBeat)
+                           : request.useLoopRange ? std::max (0.0, project.loopStart)
+                                                  : 0.0;
     const double bpm = engine.graph().getBpm();
     if (endBeat <= startBeat || ! std::isfinite (bpm) || bpm <= 0.0)
     {
@@ -8044,6 +8155,7 @@ void MainComponent::applyLoadedProject (const juce::File& file, ProjectFileData 
         engine.removeDevice (AudioEngine::masterTrackId, device.id);
 
     project.replaceState (std::move (data.project));
+    engine.setProjectScale (model.scale);
     audioAssets.clear();
     for (const auto& track : project.tracks)
         if (track->frozen && project.onTrackFreezeChanged)
@@ -8130,13 +8242,17 @@ void MainComponent::restoreNextProjectPlugin()
             advanceProjectLoadTask();
             continue;
         }
-        if (plugin.identifier == AudioEngine::drumRackPluginIdentifier)
+        if (plugin.identifier == AudioEngine::drumRackPluginIdentifier
+            || plugin.identifier == AudioEngine::sampleMasterPluginIdentifier)
         {
-            const int deviceId = engine.addDrumRack (plugin.trackId);
+            const bool isSampler = plugin.identifier == AudioEngine::sampleMasterPluginIdentifier;
+            const int deviceId = isSampler ? engine.addSampleMaster (plugin.trackId)
+                                           : engine.addDrumRack (plugin.trackId);
             if (deviceId <= 0)
             {
                 ++missingProjectPlugins;
-                setProjectStatus ("Could not load the Drum Master.");
+                setProjectStatus (isSampler ? "Could not load the Sample Master."
+                                            : "Could not load the Drum Master.");
             }
             else
             {
@@ -8492,6 +8608,7 @@ void MainComponent::refreshDeviceView()
 void MainComponent::applyScale()
 {
     model.scale = roll::Scale (rootBox.getSelectedId() - 1, static_cast<roll::Mode> (modeBox.getSelectedId() - 1));
+    engine.setProjectScale (model.scale);
     model.rebuildRows();
     model.sendChangeMessage();
     repaint();
@@ -9104,10 +9221,22 @@ juce::String MainComponent::addNativeEffectToTrack (
 
 void MainComponent::addNativeDrumRackToTrack (int trackId)
 {
+    addNativeInstrumentToTrack (trackId, AudioEngine::drumRackPluginIdentifier);
+}
+
+void MainComponent::addNativeSampleMasterToTrack (int trackId)
+{
+    addNativeInstrumentToTrack (trackId, AudioEngine::sampleMasterPluginIdentifier);
+}
+
+void MainComponent::addNativeInstrumentToTrack (int trackId, const juce::String& identifier)
+{
+    const bool isSampler = identifier == AudioEngine::sampleMasterPluginIdentifier;
+    const juce::String label = isSampler ? "Sample Master" : "Drum Master";
     const auto* track = project.track (trackId);
     if (track == nullptr || track->type != roll::TrackType::Midi)
     {
-        browser.setStatus ("The Drum Master can only be added to a MIDI channel.");
+        browser.setStatus ("The " + label + " can only be added to a MIDI channel.");
         return;
     }
     if (track->frozen)
@@ -9117,16 +9246,13 @@ void MainComponent::addNativeDrumRackToTrack (int trackId)
     }
 
     const auto currentDevices = engine.devices (trackId);
-    if (std::any_of (currentDevices.begin(), currentDevices.end(), [] (const DeviceInfo& device)
-        {
-            return device.pluginIdentifier == AudioEngine::drumRackPluginIdentifier;
-        }))
-    {
-        const auto existing = std::find_if (currentDevices.begin(), currentDevices.end(),
-            [] (const DeviceInfo& device)
+    if (const auto existing = std::find_if (currentDevices.begin(), currentDevices.end(),
+            [&identifier] (const DeviceInfo& device)
             {
-                return device.pluginIdentifier == AudioEngine::drumRackPluginIdentifier;
+                return device.pluginIdentifier == identifier;
             });
+        existing != currentDevices.end())
+    {
         openDeviceEditor (trackId, existing->id);
         return;
     }
@@ -9138,11 +9264,12 @@ void MainComponent::addNativeDrumRackToTrack (int trackId)
             windows.erase (device.id);
             closeWindowsOfRack (trackId, device.id);
         }
-    const int deviceId = engine.addDrumRack (trackId);
+    const int deviceId = isSampler ? engine.addSampleMaster (trackId)
+                                   : engine.addDrumRack (trackId);
     if (deviceId <= 0)
     {
         project.cancelEdit();
-        browser.setStatus ("Could not add the Drum Master to this channel.");
+        browser.setStatus ("Could not add the " + label + " to this channel.");
         return;
     }
 

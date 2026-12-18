@@ -1,5 +1,6 @@
 #include "ProjectFile.h"
 #include "DrumRackProcessor.h"
+#include "SampleMasterProcessor.h"
 #include "NativeEffectProcessors.h"
 #include <algorithm>
 #include <cmath>
@@ -858,6 +859,17 @@ juce::Result ProjectFile::save (const juce::File& file, const ProjectFileData& d
                 }
                 storeXmlInBlock (*stateXml, pluginState);
             }
+            else if (plugin.identifier == SampleMasterProcessor::pluginIdentifier && pluginState.getSize() > 0)
+            {
+                auto stateXml = juce::XmlDocument::parse (xmlStringFromBlock (pluginState));
+                if (stateXml == nullptr || ! stateXml->hasTagName ("SampleMaster"))
+                    throw std::runtime_error ("The Sample Master state is invalid.");
+                const auto path = stateXml->getStringAttribute ("file");
+                if (path.isNotEmpty())
+                    stateXml->setAttribute ("file", collectAudioAsset (path, projectFolder, assetFolder,
+                                                                        copiedAssets, assetNames));
+                storeXmlInBlock (*stateXml, pluginState);
+            }
             pluginNode->setAttribute ("state", pluginState.toBase64Encoding());
             progress.completeUnit();
         }
@@ -1185,6 +1197,23 @@ juce::Result ProjectFile::load (const juce::File& file, ProjectFileData& data,
                     if (! sample.isAChildOf (file.getParentDirectory()))
                         return juce::Result::fail ("A Drum Master sample path escapes the project folder.");
                     pad->setAttribute ("file", sample.getFullPathName());
+                }
+                storeXmlInBlock (*stateXml, plugin.state);
+            }
+            else if (plugin.identifier == SampleMasterProcessor::pluginIdentifier && plugin.state.getSize() > 0)
+            {
+                auto stateXml = juce::XmlDocument::parse (xmlStringFromBlock (plugin.state));
+                if (stateXml == nullptr || ! stateXml->hasTagName ("SampleMaster"))
+                    return juce::Result::fail ("The Sample Master state is invalid.");
+                const auto relativePath = stateXml->getStringAttribute ("file");
+                if (relativePath.isNotEmpty())
+                {
+                    if (juce::File::isAbsolutePath (relativePath))
+                        return juce::Result::fail ("A Sample Master sample path is invalid.");
+                    const auto sample = file.getParentDirectory().getChildFile (relativePath);
+                    if (! sample.isAChildOf (file.getParentDirectory()))
+                        return juce::Result::fail ("A Sample Master sample path escapes the project folder.");
+                    stateXml->setAttribute ("file", sample.getFullPathName());
                 }
                 storeXmlInBlock (*stateXml, plugin.state);
             }

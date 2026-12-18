@@ -19,6 +19,7 @@ public:
 
     std::function<void (const juce::PluginDescription&)> onLoadRequested;
     std::function<juce::String()> onAddDrumRackRequested;
+    std::function<juce::String()> onAddSampleMasterRequested;
     std::function<juce::String()> onAddUtilityRequested;
     std::function<juce::String()> onAddHarmonicMasterRequested;
     std::function<juce::String()> onAddCompMasterRequested;
@@ -56,7 +57,7 @@ private:
     enum class NativeCategory { All, Inst, Dyn, Eq, Space, Meter };
     enum class NativeIconKind
     {
-        Drum, Volume, Harmonic, Comp, Chain, Chorus, Eq, Delay, Echo, Reverb, Scope, Filter, Meter, Reference
+        Drum, Sample, Volume, Harmonic, Comp, Chain, Chorus, Eq, Delay, Echo, Reverb, Scope, Filter, Meter, Reference
     };
 
     class CategoryPillButton final : public juce::TextButton
@@ -126,6 +127,7 @@ private:
     VstTabButton vstTab;
     juce::TextButton maXXXtudioTab { "MaXXXtudio" };
     NativeToolCard drumRackCard;
+    NativeToolCard sampleMasterCard;
     NativeToolCard utilityCard;
     NativeToolCard harmonicMasterCard;
     NativeToolCard compMasterCard;

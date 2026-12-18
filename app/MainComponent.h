@@ -81,6 +81,8 @@ private:
     void startSimulatedTask();
     void loadDevice (const juce::PluginDescription&, int trackId = -1, int insertionIndex = -1);
     void addNativeDrumRackToTrack (int trackId);
+    void addNativeSampleMasterToTrack (int trackId);
+    void addNativeInstrumentToTrack (int trackId, const juce::String& identifier);
     juce::String addNativeEffectToTrack (
         int trackId, const juce::String& identifier = AudioEngine::utilityPluginIdentifier,
         int insertionIndex = -1);

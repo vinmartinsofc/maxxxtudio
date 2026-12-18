@@ -3,6 +3,8 @@
 #include "FilterMasterProcessor.h"
 #include "DrumRackEditor.h"
 #include "DrumRackProcessor.h"
+#include "SampleMasterEditor.h"
+#include "SampleMasterProcessor.h"
 #include "MxComboBox.h"
 #include "MxButton.h"
 #include "MxEqBandButtonAccent.h"
@@ -4411,4 +4413,109 @@ TEST_CASE ("SendsOnly track bypasses Master while feeding Return sends and Chain
         CHECK (rendered.getMagnitude (0, rendered.getNumSamples()) <= 0.41f);
         CHECK (chain->sidechainLevel() > 0.1f);
     }
+}
+
+TEST_CASE ("SampleMaster detects pitch, aligns to project scale, and applies Scale Lock", "[sample_master]")
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int numSamples = 44100;
+    juce::AudioBuffer<float> buffer (1, numSamples);
+    // 185.0 Hz is F#3 (MIDI note 54), outside C Minor.
+    const double twoPiFreq = juce::MathConstants<double>::twoPi * 185.0 / sampleRate;
+    for (int i = 0; i < numSamples; ++i)
+        buffer.setSample (0, i, static_cast<float> (0.7 * std::sin (twoPiFreq * i)));
+
+    const auto pitch = SampleMasterProcessor::detectPitch (buffer, sampleRate);
+    REQUIRE (pitch.valid);
+    CHECK (pitch.midiNote == 54);
+    CHECK (std::abs (pitch.frequencyHz - 185.0f) < 3.0f);
+
+    SampleMasterProcessor proc;
+    REQUIRE (proc.loadSampleFromBuffer (buffer, sampleRate, "FSharpBass"));
+    proc.setProjectScale (roll::Scale (0, roll::Mode::NaturalMinor)); // C Minor
+    CHECK_FALSE (proc.isDetectedPitchInProjectScale());
+
+    REQUIRE (proc.fitToProjectScale (false));
+    CHECK (proc.isDetectedPitchInProjectScale());
+
+    REQUIRE (proc.autoTuneRootToDetectedPitch());
+    CHECK (std::lround (proc.getParameters().getRawParameterValue ("root_note")->load()) == 54);
+    CHECK (std::lround (proc.getParameters().getRawParameterValue ("transpose")->load()) == 0);
+    CHECK (proc.isDetectedPitchInProjectScale());
+
+    // Scale Lock snaps out-of-scale MIDI E3 (52) and cleanly handles NoteOff for original note 52.
+    if (auto* param = proc.getParameters().getParameter ("scale_lock"))
+        param->setValueNotifyingHost (1.0f);
+    if (auto* param = proc.getParameters().getParameter ("release_ms"))
+        param->setValueNotifyingHost (param->convertTo0to1 (5.0f));
+
+    proc.prepareToPlay (sampleRate, 512);
+    juce::AudioBuffer<float> out (2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 52, 0.9f), 0);
+    out.clear();
+    proc.processBlock (out, midi);
+    CHECK (out.getMagnitude (0, 512) > 0.05f);
+
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOff (1, 52), 0);
+    for (int block = 0; block < 4; ++block)
+    {
+        out.clear();
+        proc.processBlock (out, midi);
+        midi.clear();
+    }
+    CHECK (out.getMagnitude (0, 512) < 1.0e-4f);
+}
+
+TEST_CASE ("SampleMaster state round-trip preserves parameters", "[sample_master]")
+{
+    SampleMasterProcessor proc;
+    auto& params = proc.getParameters();
+    auto setPlain = [&params] (const juce::String& id, float v)
+    {
+        if (auto* p = params.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+
+    setPlain ("gain_db", -6.0f);
+    setPlain ("root_note", 54.0f);
+    setPlain ("transpose", -3.0f);
+    setPlain ("scale_lock", 1.0f);
+    setPlain ("reverse", 1.0f);
+    setPlain ("loop_enabled", 1.0f);
+
+    juce::MemoryBlock state;
+    proc.getStateInformation (state);
+    REQUIRE (state.getSize() > 0);
+
+    SampleMasterProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (restored.stateRestoreSucceeded());
+
+    const auto& rParams = restored.getParameters();
+    CHECK (std::abs (rParams.getRawParameterValue ("gain_db")->load() - (-6.0f)) < 0.05f);
+    CHECK (std::lround (rParams.getRawParameterValue ("root_note")->load()) == 54);
+    CHECK (std::lround (rParams.getRawParameterValue ("transpose")->load()) == -3);
+    CHECK (rParams.getRawParameterValue ("scale_lock")->load() > 0.5f);
+    CHECK (rParams.getRawParameterValue ("reverse")->load() > 0.5f);
+    CHECK (rParams.getRawParameterValue ("loop_enabled")->load() > 0.5f);
+}
+
+TEST_CASE ("AudioEngine creates SampleMaster and propagates project scale", "[sample_master]")
+{
+    AudioEngine engine;
+    constexpr int trackId = 1;
+    engine.addTrack (trackId, roll::TrackType::Midi);
+
+    const int devId = engine.addSampleMaster (trackId);
+    REQUIRE (devId > 0);
+
+    auto* proc = dynamic_cast<SampleMasterProcessor*> (engine.deviceProcessor (trackId, devId));
+    REQUIRE (proc != nullptr);
+
+    const roll::Scale dMinor (2, roll::Mode::NaturalMinor);
+    engine.setProjectScale (dMinor);
+    CHECK (proc->projectScale().root() == dMinor.root());
+    CHECK (proc->projectScale().mode() == dMinor.mode());
 }

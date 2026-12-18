@@ -163,6 +163,8 @@ public:
     bool cutTime (double start, double end);
     bool setAutomationEnvelope (int trackId, roll::AutomationEnvelope);
     bool removeAutomationEnvelope (int trackId, const roll::AutomationTarget&);
+    bool clearAllAutomationForTrack (int trackId);
+    bool clearAllAutomationInProject();
     // Move to another track/position, replacing only the overlapping section.
     // Returns the new clip ID (or -1 if the arguments are invalid).
     int  moveClip (int fromTrack, int clipId, int toTrack, double newStart);

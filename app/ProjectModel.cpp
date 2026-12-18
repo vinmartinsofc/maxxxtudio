@@ -1718,6 +1718,58 @@ bool ProjectModel::removeAutomationEnvelope (int trackId, const roll::Automation
     return true;
 }
 
+bool ProjectModel::clearAllAutomationForTrack (int trackId)
+{
+    auto* targetTrack = trackId == 0 ? masterTrack.get() : track (trackId);
+    if (targetTrack == nullptr || targetTrack->automation.empty())
+        return false;
+
+    const bool audioClipAutomation = std::any_of (
+        targetTrack->automation.begin(), targetTrack->automation.end(),
+        [] (const auto& env) { return isAudioClipAutomation (env.target.type); });
+    recordUndo();
+    targetTrack->automation.clear();
+    if (onMixerChanged)
+        onMixerChanged();
+    if (audioClipAutomation && onAudioClipAutomationChanged)
+        onAudioClipAutomationChanged (trackId);
+    sendChangeMessage();
+    return true;
+}
+
+bool ProjectModel::clearAllAutomationInProject()
+{
+    std::vector<int> audioClipTrackIds;
+    bool anyAutomation = masterTrack != nullptr && ! masterTrack->automation.empty();
+    for (const auto& t : tracks)
+    {
+        if (t != nullptr && ! t->automation.empty())
+        {
+            anyAutomation = true;
+            if (std::any_of (t->automation.begin(), t->automation.end(),
+                             [] (const auto& env) { return isAudioClipAutomation (env.target.type); }))
+                audioClipTrackIds.push_back (t->id);
+        }
+    }
+    if (! anyAutomation)
+        return false;
+
+    recordUndo();
+    if (masterTrack != nullptr)
+        masterTrack->automation.clear();
+    for (auto& t : tracks)
+        if (t != nullptr)
+            t->automation.clear();
+
+    if (onMixerChanged)
+        onMixerChanged();
+    if (onAudioClipAutomationChanged)
+        for (const int id : audioClipTrackIds)
+            onAudioClipAutomationChanged (id);
+    sendChangeMessage();
+    return true;
+}
+
 int ProjectModel::copyAudioClip (int fromTrack, int clipId, int toTrack, double start)
 {
     auto* sourceTrack = track (fromTrack);

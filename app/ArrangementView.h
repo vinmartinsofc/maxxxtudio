@@ -108,6 +108,7 @@ public:
     void setLoopEnabled (bool on);
     void setGridBeat (double beats);
     bool getTimeSelectionStart (double& startBeat) const;
+    bool getTimeSelectionRange (double& startBeat, double& endBeat) const;
     bool hasSelectionToDuplicate() const;
     bool getAutomationMode() const noexcept { return automationMode; }
     void duplicateSelection();

@@ -88,6 +88,7 @@ public:
     void deleteSelected();
     void duplicateSelected();
     void nudgeSelected (double dBeats, int dPitch);
+    void nudgeSelectedRows (int dRow);
     void quantizeSelected();
     void toggleMuteSelected();
     void narrowGrid();

@@ -592,9 +592,16 @@ void NoteGrid::mouseUp (const juce::MouseEvent& e)
     setPreview (-1);
     if (drag == Drag::Rubber)
     {
-        const double left = xToBeats (std::min (rubberStart.x, e.position.x));
-        const double right = xToBeats (std::max (rubberStart.x, e.position.x));
-        model.setSelectionTimeRange (model.snapBeats (left), model.snapBeats (right));
+        if (model.selection.empty())
+        {
+            const double left = xToBeats (std::min (rubberStart.x, e.position.x));
+            const double right = xToBeats (std::max (rubberStart.x, e.position.x));
+            model.setSelectionTimeRange (model.snapBeats (left), model.snapBeats (right));
+        }
+        else
+        {
+            model.clearSelectionTimeRange();
+        }
     }
     if (drag == Drag::RubberPending && pendingRubberNoteId >= 0)
     {
@@ -748,8 +755,22 @@ bool NoteGrid::keyPressed (const juce::KeyPress& k)
 
     if (! model.selection.empty() && ! ctrl)
     {
-        if (k.isKeyCode (juce::KeyPress::upKey))   { model.nudgeSelected (0.0, shift ? 12 : 1);  return true; }
-        if (k.isKeyCode (juce::KeyPress::downKey)) { model.nudgeSelected (0.0, shift ? -12 : -1); return true; }
+        if (k.isKeyCode (juce::KeyPress::upKey))
+        {
+            if (! shift && model.foldScale)
+                model.nudgeSelectedRows (-1);
+            else
+                model.nudgeSelected (0.0, shift ? 12 : 1);
+            return true;
+        }
+        if (k.isKeyCode (juce::KeyPress::downKey))
+        {
+            if (! shift && model.foldScale)
+                model.nudgeSelectedRows (1);
+            else
+                model.nudgeSelected (0.0, shift ? -12 : -1);
+            return true;
+        }
         if (k.isKeyCode (juce::KeyPress::leftKey))  { shift ? model.resizeSelected (-model.gridBeats) : model.nudgeSelected (-model.gridBeats, 0); return true; }
         if (k.isKeyCode (juce::KeyPress::rightKey)) { shift ? model.resizeSelected ( model.gridBeats) : model.nudgeSelected ( model.gridBeats, 0); return true; }
     }

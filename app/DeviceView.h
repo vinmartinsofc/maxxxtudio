@@ -45,6 +45,8 @@ public:
     std::function<bool (const juce::File&, juce::Point<int> screenPosition, bool active)> onAudioDropHover;
 
     void setDevices (int trackId, const juce::String& trackName, const std::vector<DeviceInfo>& devices);
+    int currentTrackId() const noexcept { return trackId; }
+    int sampleMasterDeviceAtScreenPosition (juce::Point<int> screenPosition) const;
     bool handleExternalParameterTouch (int trackId, int deviceId, const juce::String& parameterId);
     bool keyPressed (const juce::KeyPress&) override;
     bool keyPressed (const juce::KeyPress&, juce::Component*) override;

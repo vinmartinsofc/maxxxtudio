@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "DrumRackProcessor.h"
+#include "SampleMasterProcessor.h"
 #include "RemotePluginProcessor.h"
 #include "NativeEffectProcessors.h"
 #include "ChorusMasterProcessor.h"
@@ -4623,22 +4624,24 @@ void AudioEngine::addDevice (int trackId, const juce::PluginDescription& desc,
     });
 }
 
-int AudioEngine::addDrumRack (int trackId)
+int AudioEngine::installNativeInstrument (int trackId, const juce::String& name,
+                                          const juce::String& identifier,
+                                          std::unique_ptr<juce::AudioProcessor> processor)
 {
     auto* track = find (trackId);
-    if (track == nullptr || track->isMaster || track->audioTrack)
+    if (track == nullptr || track->isMaster || track->audioTrack || processor == nullptr)
         return 0;
 
     for (const auto& device : track->devices)
-        if (device.pluginIdentifier == drumRackPluginIdentifier)
+        if (device.pluginIdentifier == identifier)
             return device.id;
 
     Device device;
     device.id = nextDeviceId++;
-    device.name = "Drum Master";
-    device.pluginIdentifier = drumRackPluginIdentifier;
+    device.name = name;
+    device.pluginIdentifier = identifier;
     device.instrument = true;
-    device.node = seqGraph.addNode (std::make_unique<DrumRackProcessor>());
+    device.node = seqGraph.addNode (std::move (processor));
     if (device.node == nullptr)
         return 0;
     attachDeviceParameterObserver (device.node, device.parameterObserver);
@@ -4654,6 +4657,35 @@ int AudioEngine::addDrumRack (int trackId)
     track->devices.insert (track->devices.begin(), std::move (device));
     rewire (*track);
     return track->devices.front().id;
+}
+
+int AudioEngine::addDrumRack (int trackId)
+{
+    return installNativeInstrument (
+        trackId, "Drum Master", drumRackPluginIdentifier, std::make_unique<DrumRackProcessor>());
+}
+
+int AudioEngine::addSampleMaster (int trackId)
+{
+    auto processor = std::make_unique<SampleMasterProcessor>();
+    processor->setProjectScale (currentProjectScale);
+    return installNativeInstrument (
+        trackId, "Sample Master", sampleMasterPluginIdentifier, std::move (processor));
+}
+
+void AudioEngine::setProjectScale (roll::Scale scale)
+{
+    currentProjectScale = scale;
+    for (auto& [trackId, track] : tracks)
+    {
+        juce::ignoreUnused (trackId);
+        for (auto& device : track.devices)
+        {
+            if (device.node != nullptr)
+                if (auto* sampler = dynamic_cast<SampleMasterProcessor*> (device.node->getProcessor()))
+                    sampler->setProjectScale (scale);
+        }
+    }
 }
 
 int AudioEngine::addUtility (int trackId)
@@ -5305,6 +5337,11 @@ bool AudioEngine::restorePluginState (int trackId, int deviceId, const juce::Mem
                         return false;
                     if (auto* rack = dynamic_cast<DrumRackProcessor*> (processor))
                         return rack->stateRestoreSucceeded();
+                    if (auto* sampler = dynamic_cast<SampleMasterProcessor*> (processor))
+                    {
+                        sampler->setProjectScale (currentProjectScale);
+                        return sampler->stateRestoreSucceeded();
+                    }
                     if (dynamic_cast<ChainMasterProcessor*> (processor) != nullptr)
                         rewireChainSidechains();
                     return true;
@@ -5586,6 +5623,11 @@ DeviceTelemetry AudioEngine::deviceTelemetry (int trackId, int deviceId) const
             }
             telemetry.drumTriggerSeq[static_cast<std::size_t> (pad)] = drum->padTriggerSequence (pad);
         }
+    }
+    else if (const auto* sampler = dynamic_cast<const SampleMasterProcessor*> (processor))
+    {
+        telemetry.outputLeft = sampler->getOutputPeak (0);
+        telemetry.outputRight = sampler->getOutputPeak (1);
     }
     return telemetry;
 }

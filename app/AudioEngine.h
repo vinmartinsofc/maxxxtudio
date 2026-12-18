@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Arrangement.h"
 #include "PluginState.h"
+#include "Scale.h"
 #include "Sequencer.h"
 #include <algorithm>
 #include <array>
@@ -472,6 +473,7 @@ public:
 
     static constexpr int masterTrackId = 0;
     static constexpr const char* drumRackPluginIdentifier = "MaXXXtudio.DrumRack";
+    static constexpr const char* sampleMasterPluginIdentifier = "MaXXXtudio.SampleMaster";
     static constexpr const char* utilityPluginIdentifier = "MaXXXtudio.Utility";
     static constexpr const char* harmonicMasterPluginIdentifier = "MaXXXtudio.HarmonicMaster";
     static constexpr const char* compMasterPluginIdentifier = "MaXXXtudio.CompMaster";
@@ -498,6 +500,11 @@ public:
             || identifier == scopeMasterPluginIdentifier
             || identifier == filterMasterPluginIdentifier
             || identifier == meterMasterPluginIdentifier;
+    }
+    static bool isNativeInstrumentIdentifier (const juce::String& identifier)
+    {
+        return identifier == drumRackPluginIdentifier
+            || identifier == sampleMasterPluginIdentifier;
     }
 
     class DeviceParameterObserver;
@@ -544,6 +551,8 @@ public:
                     std::function<void (const juce::String& error, int deviceId)> onDone,
                     int insertionIndex = -1, bool allowDuplicate = false);
     int addDrumRack (int trackId);
+    int addSampleMaster (int trackId);
+    void setProjectScale (roll::Scale scale);
     int addUtility (int trackId);
     int addNativeEffect (int trackId, const juce::String& identifier, int insertionIndex = -1,
                          bool allowDuplicate = false);
@@ -666,6 +675,9 @@ private:
 
     TrackNodes* find (int trackId);
     const TrackNodes* find (int trackId) const;
+    int installNativeInstrument (int trackId, const juce::String& name,
+                                 const juce::String& identifier,
+                                 std::unique_ptr<juce::AudioProcessor> processor);
     juce::String failedPluginName() const;
     bool beginOfflineRenderInternal (juce::String& error, int captureTrackId,
                                      double requestedSampleRate = 0.0);
@@ -696,4 +708,5 @@ private:
     float previousMetronomeGain = 1.0f;
     double offlineRenderRate = 44100.0;
     int offlineRenderBlockSize = 512;
+    roll::Scale currentProjectScale { 0, roll::Mode::Major };
 };

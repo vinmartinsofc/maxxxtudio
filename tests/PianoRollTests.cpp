@@ -311,3 +311,59 @@ TEST_CASE ("RulerBar Shift+click and drag scrub playback directly")
     CHECK (dragCallbacks == 0);
     ruler.mouseUp (makeMouseEvent (drag, down, juce::ModifierKeys::shiftModifier));
 }
+
+TEST_CASE ("Piano Roll arrow-key nudging preserves overlapping notes and respects Scale Fold")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    roll::Clip clip (8.0);
+    const int lower = clip.addNote ({ 60, 0.0, 1.0, 100 }); // C3
+    const int upper = clip.addNote ({ 62, 0.0, 1.0, 100 }); // D3
+
+    RollModel model;
+    model.setClip (&clip);
+    model.selection = { lower };
+    NoteGrid grid (model);
+
+    // Move C3 up twice (passing over D3 at pitch 62 to land on D#3 = 63). D3 must remain intact.
+    const juce::KeyPress upKey (juce::KeyPress::upKey, juce::ModifierKeys(), 0);
+    REQUIRE (grid.keyPressed (upKey));
+    REQUIRE (grid.keyPressed (upKey));
+    REQUIRE (grid.keyPressed (upKey));
+    REQUIRE (clip.find (lower) != nullptr);
+    REQUIRE (clip.find (upper) != nullptr);
+    CHECK (clip.find (lower)->pitch == 63);
+    CHECK (clip.find (upper)->pitch == 62);
+    CHECK (clip.notes().size() == 2);
+
+    // With Scale Fold (C Major), stepping up from D3 (62) lands on E3 (64), keeping it visible.
+    model.scale = roll::Scale (0, roll::Mode::Major);
+    model.foldScale = true;
+    model.rebuildRows();
+    model.selection = { upper };
+    REQUIRE (grid.keyPressed (upKey));
+    CHECK (clip.find (upper)->pitch == 64);
+    CHECK (model.pitchToRow (64) >= 0);
+}
+
+TEST_CASE ("Piano Roll duplicate ignores partial selectionTimeRange narrower than selected notes")
+{
+    roll::Clip clip (24.0);
+    clip.addNote ({ 66, 4.0, 4.0, 100 });
+    const int second = clip.addNote ({ 68, 8.0, 4.0, 100 });
+    const int firstId = clip.notes().front().id;
+
+    RollModel model;
+    model.setClip (&clip);
+    model.selection = { firstId, second };
+    // Simulate a marquee range smaller than the selected notes [4..12].
+    model.setSelectionTimeRange (5.5, 10.5);
+    model.duplicateSelected();
+
+    REQUIRE (clip.notes().size() == 4);
+    std::vector<double> copiedStarts;
+    for (int id : model.selection)
+        if (const auto* n = clip.find (id))
+            copiedStarts.push_back (n->startBeats);
+    std::sort (copiedStarts.begin(), copiedStarts.end());
+    REQUIRE (copiedStarts == std::vector<double> { 12.0, 16.0 });
+}

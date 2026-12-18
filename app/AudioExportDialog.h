@@ -17,6 +17,8 @@ public:
         double arrangementEndBeat = 0.0;
         double loopStartBeat = 0.0;
         double loopEndBeat = 0.0;
+        double selectionStartBeat = 0.0;
+        double selectionEndBeat = 0.0;
     };
 
     struct Result
@@ -25,6 +27,9 @@ public:
         double sampleRate = 0.0;
         double tailSeconds = 2.0;
         bool useLoopRange = false;
+        bool hasCustomRange = false;
+        double startBeat = 0.0;
+        double endBeat = 0.0;
     };
 
     static void show (juce::Component& parent,
@@ -55,6 +60,7 @@ private:
     bool parseTailSeconds (double& outTail) const;
     double selectedSampleRate() const;
     AudioExportOptions buildExportOptions() const;
+    std::pair<double, double> activeBeatRange() const;
     void confirmExport();
     void dismiss (bool confirmed);
 

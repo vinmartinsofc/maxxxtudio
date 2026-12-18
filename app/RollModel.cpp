@@ -161,7 +161,11 @@ void RollModel::duplicateSelected()
         if (auto* n = clip().find (id)) { minStart = std::min (minStart, n->startBeats); maxEnd = std::max (maxEnd, n->endBeats()); }
 
     const auto sourceTimeRange = selectionTimeRange;
-    const double shift = sourceTimeRange.has_value()
+    const bool validEnclosingRange = sourceTimeRange.has_value()
+        && sourceTimeRange->first <= minStart + 1.0e-9
+        && sourceTimeRange->second >= maxEnd - 1.0e-9
+        && (sourceTimeRange->second - sourceTimeRange->first) >= (maxEnd - minStart) - 1.0e-9;
+    const double shift = validEnclosingRange
         ? sourceTimeRange->second - sourceTimeRange->first
         : std::max (gridBeats, std::ceil ((maxEnd - minStart) / gridBeats - 1.0e-9) * gridBeats);
 
@@ -183,7 +187,7 @@ void RollModel::duplicateSelected()
 
     selection = newSelection;
     resolveOverlaps (selection);
-    if (sourceTimeRange.has_value())
+    if (validEnclosingRange)
         setSelectionTimeRange (sourceTimeRange->second, sourceTimeRange->second + shift);
     else
         clearSelectionTimeRange();
@@ -205,7 +209,43 @@ void RollModel::nudgeSelected (double dBeats, int dPitch)
     beginEdit();
     for (int id : selection)
         if (auto* n = clip().find (id)) { n->startBeats += dBeats; n->pitch += dPitch; }
-    resolveOverlaps (selection);
+    notify (true);
+    endEdit();
+}
+
+void RollModel::nudgeSelectedRows (int dRow)
+{
+    if (selection.empty() || dRow == 0) return;
+    if (! foldScale)
+    {
+        nudgeSelected (0.0, -dRow);
+        return;
+    }
+
+    const int pitchDir = dRow < 0 ? 1 : -1;
+    const int steps = std::abs (dRow);
+    std::vector<std::pair<int, int>> nextPitches;
+    nextPitches.reserve (selection.size());
+    for (int id : selection)
+    {
+        const auto* n = clip().find (id);
+        if (n == nullptr) continue;
+        int p = n->pitch;
+        for (int s = 0; s < steps; ++s)
+        {
+            int candidate = p + pitchDir;
+            while (candidate >= 0 && candidate <= 127 && ! scale.contains (candidate))
+                candidate += pitchDir;
+            if (candidate < 0 || candidate > 127)
+                return;
+            p = candidate;
+        }
+        nextPitches.emplace_back (id, p);
+    }
+
+    beginEdit();
+    for (const auto& [id, p] : nextPitches)
+        if (auto* n = clip().find (id)) n->pitch = p;
     notify (true);
     endEdit();
 }

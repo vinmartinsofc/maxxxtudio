@@ -1332,8 +1332,10 @@ void MaxxLookAndFeel::drawTreeviewPlusMinusBox (juce::Graphics& g,
         g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
     }
 
-    const float iconSize = std::clamp (std::min (area.getWidth(), area.getHeight()) * 0.56f,
-                                       8.5f, 11.0f);
+    const float minChevron = area.getWidth() < 12.0f ? 5.0f : 8.5f;
+    const float scale = area.getWidth() < 12.0f ? 0.72f : 0.56f;
+    const float iconSize = std::clamp (std::min (area.getWidth(), area.getHeight()) * scale,
+                                       minChevron, 11.0f);
     const auto iconBounds = area.withSizeKeepingCentre (iconSize, iconSize);
     const auto stroke = isMouseOver ? theme::text()
         : isOpen ? theme::accent().brighter (0.25f)

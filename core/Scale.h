@@ -23,6 +23,12 @@ public:
     // Does this MIDI note (in any octave) belong to the scale?
     bool contains(int midiNote) const;
 
+    // Snaps any MIDI note (0..127) to the nearest note in the scale.
+    int snapMidiNote(int midiNote) const;
+
+    // Signed semitone offset (-6..+6) to shift a pitch into the scale.
+    int nearestSemitoneOffset(int midiNote) const;
+
     // Scale degrees as pitch classes (0..11), starting from the tonic.
     std::vector<int> pitchClasses() const;
 

@@ -1,4 +1,5 @@
 #include "Scale.h"
+#include <algorithm>
 
 namespace roll
 {
@@ -54,5 +55,36 @@ bool Scale::contains(int midiNote) const
         if ((rootPc + i) % 12 == pc)
             return true;
     return false;
+}
+
+int Scale::nearestSemitoneOffset(int midiNote) const
+{
+    if (contains(midiNote))
+        return 0;
+
+    for (int dist = 1; dist <= 6; ++dist)
+    {
+        if (contains(midiNote + dist))
+            return dist;
+        if (contains(midiNote - dist))
+            return -dist;
+    }
+    return 0;
+}
+
+int Scale::snapMidiNote(int midiNote) const
+{
+    const int clamped = std::clamp(midiNote, 0, 127);
+    if (contains(clamped))
+        return clamped;
+
+    for (int dist = 1; dist <= 6; ++dist)
+    {
+        if (clamped + dist <= 127 && contains(clamped + dist))
+            return clamped + dist;
+        if (clamped - dist >= 0 && contains(clamped - dist))
+            return clamped - dist;
+    }
+    return clamped;
 }
 } // namespace roll

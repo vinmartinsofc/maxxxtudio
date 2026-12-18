@@ -1579,3 +1579,47 @@ TEST_CASE ("ProjectModel setClipNotes replaces notes with undo and redo")
     REQUIRE (project.redo());
     CHECK (placement->clip.find (noteId)->startBeats == 1.5);
 }
+
+TEST_CASE ("ProjectModel clears track and project automation envelopes with undo")
+{
+    ProjectModel project;
+    auto* track1 = project.addTrack (roll::TrackType::Midi);
+    auto* track2 = project.addTrack (roll::TrackType::Audio);
+    REQUIRE (track1 != nullptr);
+    REQUIRE (track2 != nullptr);
+    const int t1Id = track1->id;
+    const int t2Id = track2->id;
+
+    roll::AutomationEnvelope volEnv;
+    volEnv.target.type = roll::AutomationParameterType::Volume;
+    volEnv.points = { { 0.0, 0.5 }, { 4.0, 1.0 } };
+    roll::AutomationEnvelope panEnv;
+    panEnv.target.type = roll::AutomationParameterType::Pan;
+    panEnv.points = { { 0.0, -0.5 }, { 4.0, 0.5 } };
+    roll::AutomationEnvelope masterEnv;
+    masterEnv.target.type = roll::AutomationParameterType::Volume;
+    masterEnv.points = { { 0.0, 0.8 }, { 2.0, 1.0 } };
+
+    REQUIRE (project.setAutomationEnvelope (t1Id, volEnv));
+    REQUIRE (project.setAutomationEnvelope (t1Id, panEnv));
+    REQUIRE (project.setAutomationEnvelope (t2Id, volEnv));
+    REQUIRE (project.setAutomationEnvelope (0, masterEnv));
+
+    REQUIRE (project.clearAllAutomationForTrack (t1Id));
+    CHECK (project.track (t1Id)->automation.empty());
+    CHECK (project.track (t2Id)->automation.size() == 1);
+    CHECK (project.masterTrack->automation.size() == 1);
+
+    REQUIRE (project.undo());
+    CHECK (project.track (t1Id)->automation.size() == 2);
+
+    REQUIRE (project.clearAllAutomationInProject());
+    CHECK (project.track (t1Id)->automation.empty());
+    CHECK (project.track (t2Id)->automation.empty());
+    CHECK (project.masterTrack->automation.empty());
+
+    REQUIRE (project.undo());
+    CHECK (project.track (t1Id)->automation.size() == 2);
+    CHECK (project.track (t2Id)->automation.size() == 1);
+    CHECK (project.masterTrack->automation.size() == 1);
+}
