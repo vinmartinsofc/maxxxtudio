@@ -144,3 +144,61 @@ TEST_CASE ("Plugin task indicator is attached to the affected device slot")
 
     REQUIRE (deviceView.getNumChildComponents() == deviceCount);
 }
+
+TEST_CASE ("Native device header buttons do not overlap > More and navigation arrows")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TaskRegistry registry;
+    DeviceView deviceView (registry);
+    deviceView.setBounds (0, 0, 900, 220);
+    const std::vector<DeviceInfo> devices {
+        { 1, "Chorus Master", AudioEngine::chorusMasterPluginIdentifier, false, false, 0 },
+        { 2, "Volume Master", AudioEngine::utilityPluginIdentifier, false, false, 0 }
+    };
+    deviceView.setDevices (1, "Track 1", devices);
+
+    auto findButtonByText = [] (juce::Component& root, const juce::String& text) -> juce::Component*
+    {
+        for (int i = 0; i < root.getNumChildComponents(); ++i)
+        {
+            auto* child = root.getChildComponent (i);
+            if (auto* btn = dynamic_cast<juce::Button*> (child))
+                if (btn->getButtonText() == text)
+                    return child;
+        }
+        return nullptr;
+    };
+    auto findByTooltip = [] (juce::Component& root, const juce::String& tip) -> juce::Component*
+    {
+        for (int i = 0; i < root.getNumChildComponents(); ++i)
+        {
+            auto* child = root.getChildComponent (i);
+            if (auto* tc = dynamic_cast<juce::TooltipClient*> (child))
+                if (tc->getTooltip().contains (tip))
+                    return child;
+        }
+        return nullptr;
+    };
+
+    REQUIRE (deviceView.getNumChildComponents() >= 1);
+    auto* firstCard = deviceView.getChildComponent (0);
+    REQUIRE (firstCard != nullptr);
+
+    auto* moreBtn = findButtonByText (*firstCard, "> More");
+    auto* moveLeftBtn = findByTooltip (*firstCard, "Move this plugin one position to the left");
+    auto* moveRightBtn = findByTooltip (*firstCard, "Move this plugin one position to the right");
+    auto* openBtn = findByTooltip (*firstCard, "Open or restore the plugin window");
+    auto* removeBtn = findByTooltip (*firstCard, "Remove Plugin");
+
+    REQUIRE (moreBtn != nullptr);
+    REQUIRE (moveLeftBtn != nullptr);
+    REQUIRE (moveRightBtn != nullptr);
+    REQUIRE (openBtn != nullptr);
+    REQUIRE (removeBtn != nullptr);
+
+    CHECK (moreBtn->getBounds().getRight() < moveLeftBtn->getBounds().getX());
+    CHECK (moveLeftBtn->getBounds().getRight() < moveRightBtn->getBounds().getX());
+    CHECK (moveRightBtn->getBounds().getRight() < openBtn->getBounds().getX());
+    CHECK (openBtn->getBounds().getRight() < removeBtn->getBounds().getX());
+    CHECK (openBtn->getWidth() >= 20);
+}

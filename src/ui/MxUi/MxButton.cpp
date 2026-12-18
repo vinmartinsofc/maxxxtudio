@@ -256,7 +256,9 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
     const auto fill = isMouseOverButton || isButtonDown
         ? skin.bgSurfaceHover
         : isSelected ? skin.accent.withAlpha (0.20f) : skin.pillInactiveBg;
-    const auto border = isActive ? skin.accent.withAlpha (0.85f) : skin.pillInactiveBorder;
+    const auto border = isActive
+        ? skin.accent.withAlpha (0.85f)
+        : (isMouseOverButton ? skin.pillActiveBorder : skin.pillInactiveBorder);
     const auto cornerRadius = rectangularStyle
         ? static_cast<float> (MxLayoutTokens::gap / 2)
         : 5.0f;
@@ -284,12 +286,6 @@ void MxButton::ButtonLookAndFeel::drawButtonBackground (
         g.fillEllipse (led.reduced (ledOn ? 0.0f : 1.0f));
         g.setColour (skin.rimDark);
         g.drawEllipse (led, 0.75f);
-    }
-    else if (isMouseOverButton || isButtonDown)
-    {
-        const juce::Rectangle<float> led (8.0f, bounds.getCentreY() - 3.0f, 6.0f, 6.0f);
-        g.setColour (skin.accent);
-        g.fillEllipse (led.reduced (1.0f));
     }
 
     if (button.hasKeyboardFocus (true))

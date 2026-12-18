@@ -8,31 +8,31 @@ MaXXXtudio is a free, open-source DAW built with C++20 and JUCE 8.0.15.
 
 ## Interface
 
-The updated interface brings a unified dark workstation layout with redesigned `CHANNELS` headers, live stereo peak/RMS meters, a dedicated **Mixer Console**, and a collapsible **Native Tools & VST3** browser.
+The unified dark workstation features redesigned `CHANNELS` headers with rotary volume/pan controls, live stereo IN/OUT meters, an inline **Devices** rack with compact plugin miniatures, a dedicated **Mixer Console**, a unified **Audio / Fav. / VST / Native** browser, and a **Master Audio** exporter (WAV, FLAC, MP3).
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="app/assets/readme/interface/arrangement-and-piano-roll.png" alt="MaXXXtudio arrangement with CHANNELS header and Piano Roll" width="460"><br>
-      <strong>Arrangement &amp; Piano Roll</strong><br>
-      Timeline with redesigned <code>CHANNELS</code> headers, scale controls, and Piano Roll editor.
+      <img src="app/assets/readme/interface/native-browser-and-mixer.png" alt="MaXXXtudio Native browser, arrangement loop, CHANNELS headers, and Mixer Console" width="460"><br>
+      <strong>Native Browser &amp; Mixer Console</strong><br>
+      Native tools browser, arrangement timeline, redesigned <code>CHANNELS</code> headers, and compact Mixer Console.
     </td>
     <td align="center" width="50%">
-      <img src="app/assets/readme/interface/arrangement-workspace.png" alt="Arrangement timeline with collapsed track headers" width="460"><br>
-      <strong>Arrangement Workspace</strong><br>
-      Markers &amp; automation bar, loop overview, and collapsible channel headers.
+      <img src="app/assets/readme/interface/devices-and-chorus-master.png" alt="Audio browser, Devices rack miniature, and floating Chorus Master editor" width="460"><br>
+      <strong>Devices Rack &amp; Native Plugins</strong><br>
+      Audio file browser, inline device miniature controls in the rack, and floating native plugin editor.
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="app/assets/readme/interface/mixer-console.png" alt="Mixer Console with channel strips and master bus" width="460"><br>
-      <strong>Mixer Console</strong><br>
-      Channel strips with pan knobs, faders, dB scales, and segmented stereo meters.
+      <img src="app/assets/readme/interface/arrangement-workspace.png" alt="Expanded arrangement timeline with collapsed panels" width="460"><br>
+      <strong>Arrangement Workspace</strong><br>
+      Full-width timeline with markers &amp; automation bar, loop overview, and collapsible side panels.
     </td>
     <td align="center" width="50%">
-      <img src="app/assets/readme/interface/native-browser-and-mixer.png" alt="MaXXXtudio Tools browser alongside the Mixer Console" width="460"><br>
-      <strong>MaXXXtudio Tools Browser</strong><br>
-      Quick switching between VST3 plugins and the 14 native instruments and effects.
+      <img src="app/assets/readme/interface/export-master-audio.png" alt="Export Master Audio dialog with WAV, FLAC, and MP3 options" width="460"><br>
+      <strong>Export Master Audio</strong><br>
+      Export to WAV, FLAC, or MP3 with configurable quality, sample rate, range, tail, and peak normalization.
     </td>
   </tr>
 </table>
@@ -40,12 +40,22 @@ The updated interface brings a unified dark workstation layout with redesigned `
 ### Walkthrough
 
 <p align="center">
-  <img src="app/assets/readme/interface-gifs/demo.gif" alt="MaXXXtudio interface walkthrough" width="960">
+  <img src="app/assets/readme/interface-gifs/demo.gif" alt="MaXXXtudio arrangement, Native browser, EQ Master, and Mixer Console walkthrough" width="960"><br>
+  <em>Arrangement playback, Native browser, EQ Master plugin &amp; miniature rack controls, and Mixer Console.</em>
 </p>
 
-
+<p align="center">
+  <img src="app/assets/readme/interface-gifs/effects-and-browser.gif" alt="MaXXXtudio Mixer Console, Devices rack, browser tabs, and Echo Master walkthrough" width="960"><br>
+  <em>Mixer Console, Devices &amp; Clip tabs, Audio/VST/Native browsers, and Echo Master preset workflow.</em>
+</p>
 
 ## Essential shortcuts
+
+Press `F1` at any time in MaXXXtudio to open the shortcuts reference in **Preferences**.
+
+<p align="center">
+  <img src="app/assets/readme/interface/preferences-shortcuts.png" alt="Preferences window showing Essential Shortcuts" width="720">
+</p>
 
 | Key | Action |
 |---|---|
@@ -74,80 +84,25 @@ The updated interface brings a unified dark workstation layout with redesigned `
 
 ## Native tools
 
-The **MaXXXtudio** browser tab contains 14 native instruments and effects. The latest interfaces are shown below.
+The **Native** browser tab includes 15 built-in instruments, effects, and metering tools:
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/drum-master.png" alt="Latest Drum Master interface" width="400"><br>
-      <strong>Drum Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/volume-master.png" alt="Latest Volume Master interface" width="400"><br>
-      <strong>Volume Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/harmonic-master.png" alt="Latest Harmonic Master interface" width="400"><br>
-      <strong>Harmonic Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/comp-master.png" alt="Latest Comp Master interface" width="400"><br>
-      <strong>Comp Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/chain-master.png" alt="Latest Chain Master interface" width="400"><br>
-      <strong>Chain Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/chorus-master.png" alt="Latest Chorus Master interface" width="400"><br>
-      <strong>Chorus Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/eq-master.png" alt="Latest EQ Master interface" width="400"><br>
-      <strong>EQ Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/delay-master.png" alt="Latest Delay Master interface" width="400"><br>
-      <strong>Delay Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/echo-master.png" alt="Latest Echo Master interface" width="400"><br>
-      <strong>Echo Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/reverb-master.png" alt="Latest Reverb Master interface" width="400"><br>
-      <strong>Reverb Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/scope-master.png" alt="Latest Scope Master interface" width="400"><br>
-      <strong>Scope Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/filter-master.png" alt="Latest Filter Master interface" width="400"><br>
-      <strong>Filter Master</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/meter-master.png" alt="Latest Meter Master interface" width="400"><br>
-      <strong>Meter Master</strong>
-    </td>
-    <td align="center" width="50%">
-      <img src="app/assets/readme/native-plugins/reference-master.png" alt="Latest Reference Master interface" width="400"><br>
-      <strong>Reference Master</strong>
-    </td>
-  </tr>
-</table>
+| Tool | Description |
+|---|---|
+| **Drum Master** | Multi-pad drum rack for MIDI channels |
+| **Sample Master** | Sampler with pitch, scale lock, and ADSR envelope |
+| **Volume Master** | Gain, stereo width, mono, and phase controls |
+| **Harmonic Master** | Warmth, curve shaping, and band split |
+| **Comp Master** | Compressor with gain reduction meter |
+| **Chain Master** | Sidechain and editable envelope shaping |
+| **Chorus Master** | Ensemble modulation and vibrato |
+| **EQ Master** | 8-band parametric EQ with spectrum analyzer |
+| **Delay Master** | Tempo-synced and stereo delay |
+| **Echo Master** | Ping-pong rhythm echo |
+| **Reverb Master** | Room, plate, and hall space |
+| **Scope Master** | Real-time waveform display |
+| **Filter Master** | Multi-mode filter and spectrum analyzer |
+| **Meter Master** | Peak, RMS, DR, and phase correlation metering |
+| **Reference Master** | Reference A/B comparison and spectrum overlay |
 
 ## Build on Windows
 
@@ -170,7 +125,7 @@ Run the tests with:
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-In the plugin browser, use **Folders** to add or remove VST3 search paths. These paths are saved in the user configuration.
+In the **Plugins** preferences or VST browser, configure VST3 search paths (saved in the user configuration).
 
 ## Project structure
 

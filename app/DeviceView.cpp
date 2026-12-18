@@ -1534,6 +1534,16 @@ class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
         void setSubtleHeader (bool enabled)
         {
             subtleHeader = enabled;
+            if (enabled)
+                headerPlate = false;
+            repaint();
+        }
+
+        void setHeaderPlate (bool enabled)
+        {
+            headerPlate = enabled;
+            if (enabled)
+                subtleHeader = false;
             repaint();
         }
 
@@ -1557,6 +1567,31 @@ class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
                                            : bounds.getX() + 2.0f;
                 g.setColour (active ? juce::Colours::white : theme::textDim());
                 g.fillEllipse (knobX, bounds.getCentreY() - knobSize * 0.5f, knobSize, knobSize);
+                return;
+            }
+
+            if (headerPlate)
+            {
+                const auto plate = getLocalBounds().toFloat().reduced (0.5f);
+                const auto fill = isButtonDown ? theme::pressed()
+                                : active ? theme::accent().withAlpha (0.20f)
+                                : isMouseOver ? theme::hover()
+                                : theme::control().withAlpha (0.86f);
+                const auto border = isButtonDown || active ? theme::accent().withAlpha (0.80f)
+                                  : isMouseOver ? theme::accent().withAlpha (0.55f)
+                                  : theme::ThemeColors::border_subtle;
+                g.setColour (fill);
+                g.fillRoundedRectangle (plate, 4.0f);
+                g.setColour (border);
+                g.drawRoundedRectangle (plate, 4.0f, 1.0f);
+
+                const int iconPx = getHeight() >= 28 ? 16 : 12;
+                const auto iconColour = (isMouseOver || isButtonDown ? theme::text()
+                                        : active ? theme::accent()
+                                        : theme::textDim().brighter (0.30f));
+                if (const auto* drawable = icons::get (icon, iconColour, iconPx))
+                    drawable->drawWithin (g, plate.reduced (getHeight() >= 28 ? 7.0f : 3.0f),
+                                          juce::RectanglePlacement::centred, 1.0f);
                 return;
             }
 
@@ -1597,6 +1632,7 @@ class DeviceView::Box : public juce::Component, public juce::DragAndDropTarget
         bool invertActiveState;
         bool pillMode = false;
         bool subtleHeader = false;
+        bool headerPlate = false;
     };
 
 public:
@@ -1909,23 +1945,7 @@ public:
         {
             const auto r = getLocalBounds().reduced (2);
             bypassButton.setBounds (r.getX() + 10, r.getY() + 8, 28, 16);
-            int rightX = r.getRight() - 22;
-            if (rackHeader)
-            {
-                foldButton.setBounds (rightX - 18, r.getY() + 7, 18, 18);
-                rightX -= 20;
-            }
-            else
-            {
-                foldButton.setBounds ({});
-            }
-            removeButton.setBounds (rightX - 18, r.getY() + 7, 18, 18);
-            rightX -= 20;
-            openButton.setBounds (rightX - 18, r.getY() + 7, 18, 18);
-            rightX -= 20;
-            moveRightButton.setBounds (rightX - 16, r.getY() + 7, 16, 18);
-            rightX -= 17;
-            moveLeftButton.setBounds (rightX - 16, r.getY() + 7, 16, 18);
+            int rightX = layoutHeaderButtons (r, 7);
             if (expandButton != nullptr)
             {
                 rightX -= 46;
@@ -1960,23 +1980,7 @@ public:
 
         const auto r = getLocalBounds().reduced (2);
         bypassButton.setBounds (r.getX() + 10, r.getY() + 9, 28, 16);
-        int rightX = r.getRight() - 22;
-        if (rackHeader)
-        {
-            foldButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
-            rightX -= 20;
-        }
-        else
-        {
-            foldButton.setBounds ({});
-        }
-        removeButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
-        rightX -= 20;
-        openButton.setBounds (rightX - 18, r.getY() + 8, 18, 18);
-        rightX -= 20;
-        moveRightButton.setBounds (rightX - 16, r.getY() + 8, 16, 18);
-        rightX -= 17;
-        moveLeftButton.setBounds (rightX - 16, r.getY() + 8, 16, 18);
+        int rightX = layoutHeaderButtons (r, 8);
         if (configureButton != nullptr)
         {
             rightX -= 46;
@@ -2004,7 +2008,7 @@ public:
                 return 236;
             return 296;
         }
-        int baseWidth = 268;
+        int baseWidth = 286;
         const auto& id = info.pluginIdentifier;
         if (id == AudioEngine::meterMasterPluginIdentifier)
             baseWidth = 236;
@@ -2184,6 +2188,48 @@ public:
     }
 
 private:
+    int layoutHeaderButtons (juce::Rectangle<int> r, int topOffset)
+    {
+        int rightX = r.getRight() - 22;
+        const int y = r.getY() + topOffset;
+        if (rackHeader)
+        {
+            foldButton.setBounds (rightX - 18, y, 18, 18);
+            rightX -= 20;
+        }
+        else
+        {
+            foldButton.setBounds ({});
+        }
+        removeButton.setBounds (rightX - 18, y, 18, 18);
+        rightX -= 20;
+        openButton.setBounds (rightX - 20, y, 20, 18);
+        rightX -= 23;
+        moveRightButton.setBounds (rightX - 16, y, 16, 18);
+        rightX -= 17;
+        moveLeftButton.setBounds (rightX - 16, y, 16, 18);
+        rightX -= 17;
+        return rightX;
+    }
+
+    int headerTitleRightLimit (int cardRight) const noexcept
+    {
+        int limit = cardRight - 22;
+        const auto clampTo = [&limit] (const juce::Component& c)
+        {
+            if (c.isVisible() && c.getWidth() > 0)
+                limit = std::min (limit, c.getX());
+        };
+        clampTo (removeButton);
+        clampTo (openButton);
+        clampTo (moveRightButton);
+        clampTo (moveLeftButton);
+        if (expandButton != nullptr) clampTo (*expandButton);
+        if (configureButton != nullptr) clampTo (*configureButton);
+        if (searchButton != nullptr) clampTo (*searchButton);
+        return limit - 6;
+    }
+
     void selectEqBand (int band)
     {
         selectedEqBand = std::clamp (band, 0, 7);
@@ -2207,7 +2253,7 @@ private:
     void buildInlineControls()
     {
         bypassButton.setPillMode (true);
-        openButton.setSubtleHeader (true);
+        openButton.setHeaderPlate (true);
         removeButton.setSubtleHeader (true);
 
         const auto onChildSelect = [this] (juce::ModifierKeys mods)
@@ -2431,7 +2477,7 @@ private:
     void buildVstControls()
     {
         bypassButton.setPillMode (true);
-        openButton.setSubtleHeader (true);
+        openButton.setHeaderPlate (true);
         removeButton.setSubtleHeader (true);
         if (info.automatableParameters.empty())
             return;
@@ -2756,8 +2802,8 @@ private:
         g.setColour (bypassed ? theme::textDim() : theme::text());
         g.setFont (theme::fontOptions (12.5f, juce::Font::bold));
         const int titleLeft = static_cast<int> (r.getX()) + 44;
-        const int rightReserve = info.automatableParameters.size() > 8 ? 168 : 98;
-        const int titleRight = std::max (titleLeft + 24, static_cast<int> (r.getRight()) - rightReserve);
+        const int titleRight = std::max (titleLeft + 24,
+                                         headerTitleRightLimit (static_cast<int> (r.getRight())));
         g.drawText (info.name, titleLeft, static_cast<int> (r.getY()) + 8,
                     titleRight - titleLeft, 18, juce::Justification::centredLeft, true);
 
@@ -2949,8 +2995,8 @@ private:
         g.setColour (bypassed ? theme::textDim() : theme::text());
         g.setFont (theme::fontOptions (13.5f, juce::Font::bold));
         const int titleLeft = static_cast<int> (r.getX()) + 44;
-        const int rightReserve = expandButton != nullptr ? 144 : 98;
-        const int titleRight = std::max (titleLeft + 20, static_cast<int> (r.getRight()) - rightReserve);
+        const int titleRight = std::max (titleLeft + 20,
+                                         headerTitleRightLimit (static_cast<int> (r.getRight())));
         g.drawText (info.name, titleLeft, static_cast<int> (r.getY()) + 6,
                     titleRight - titleLeft, 20, juce::Justification::centredLeft, true);
 

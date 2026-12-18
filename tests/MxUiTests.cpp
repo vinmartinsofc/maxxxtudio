@@ -859,3 +859,36 @@ TEST_CASE ("MxGlassDisplay paints callback content inside its frame", "[mx-ui]")
     CHECK (paintedBounds.getWidth() < 240.0f);
     CHECK (paintedBounds.getHeight() < 140.0f);
 }
+
+TEST_CASE ("Hovered MxButton without indicator does not draw a blue dot", "[mx-ui]")
+{
+    auto& messageManager = *juce::MessageManager::getInstance();
+    juce::ignoreUnused (messageManager);
+
+    mx::MxButton button ("...");
+    button.setActionStyle (true);
+    button.setPluginStandardStyle (true);
+    button.setSize (24, 24);
+
+    juce::Image normalImage (juce::Image::ARGB, 24, 24, true);
+    juce::Image hoverImage (juce::Image::ARGB, 24, 24, true);
+    {
+        juce::Graphics g (normalImage);
+        button.getLookAndFeel().drawButtonBackground (
+            g, button, {}, false, false);
+    }
+    {
+        juce::Graphics g (hoverImage);
+        button.getLookAndFeel().drawButtonBackground (
+            g, button, {}, true, false);
+    }
+
+    const auto accent = mx::MxSkin::current().accent;
+    bool hasAccentLed = false;
+    for (int y = 9; y <= 15; ++y)
+        for (int x = 7; x <= 14; ++x)
+            if (hoverImage.getPixelAt (x, y) == accent)
+                hasAccentLed = true;
+
+    CHECK_FALSE (hasAccentLed);
+}
