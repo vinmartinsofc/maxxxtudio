@@ -1135,6 +1135,15 @@ public:
         }
     }
 
+    void finishPendingAutomationEdit()
+    {
+        if (mode == Mode::AutomationEdit)
+        {
+            finishAutomationEdit();
+            mode = Mode::None;
+        }
+    }
+
     void clearSelection()
     {
         selectedClips.clear();
@@ -1210,7 +1219,7 @@ public:
         g.setColour (theme::accent().withAlpha (owner.loopEnabled ? 0.07f : 0.03f));
         g.fillRect (lx0, 0.0f, lx1 - lx0, static_cast<float> (getHeight()));
 
-        // linhas de compasso/beat
+        // bar/beat grid lines
         const int firstBeat = std::max (0, static_cast<int> (std::floor (cb.getX() / ppb)));
         const int lastBeat = static_cast<int> (std::ceil (cb.getRight() / ppb));
         const int barsPerMajorLine = arrangementBarStride (ppb);
@@ -1633,7 +1642,8 @@ public:
                 const auto& track = *project.tracks[i];
                 if (owner.rowHeight (static_cast<int> (i)) <= 0)
                     continue;
-                if (! track.automation.empty())
+                if (! track.automation.empty()
+                    || (automationEditTrackId == track.id && ! automationEditEnvelope.points.empty()))
                 {
                     const float top = static_cast<float> (owner.rowTop (static_cast<int> (i)) + 4);
                     const float height = static_cast<float> (std::max (10, owner.rowHeight (static_cast<int> (i)) - 8));
@@ -1660,7 +1670,9 @@ public:
             {
                 const int row = static_cast<int> (project.tracks.size());
                 const auto& track = *project.masterTrack;
-                if (owner.rowHeight (row) > 0 && ! track.automation.empty())
+                if (owner.rowHeight (row) > 0
+                    && (! track.automation.empty()
+                        || (automationEditTrackId == track.id && ! automationEditEnvelope.points.empty())))
                 {
                     const float top = static_cast<float> (owner.rowTop (row) + 4);
                     const float height = static_cast<float> (std::max (10, owner.rowHeight (row) - 8));
@@ -3616,7 +3628,7 @@ public:
         const int trackId = project.tracks[static_cast<size_t> (h.trackIndex)]->id;
         const double start = std::floor ((e.position.x / owner.pixelsPerBeat) / 4.0) * 4.0;
         if (project.tracks[static_cast<size_t> (h.trackIndex)]->type == roll::TrackType::Midi)
-            project.addClip (trackId, start, 4.0);                     // 1 compasso
+            project.addClip (trackId, start, 4.0);                     // 1 bar
     }
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
@@ -10104,10 +10116,17 @@ void ArrangementView::toggleAutomationModeFromKey()
 
 void ArrangementView::setAutomationMode (bool enabled)
 {
+    if (! enabled && lanes != nullptr)
+        lanes->finishPendingAutomationEdit();
+
     automationMode = enabled;
     automationModeButton.setToggleState (enabled, juce::dontSendNotification);
     automationModeButton.setColour (juce::TextButton::buttonOnColourId, theme::accent());
     automationModeButton.setColour (juce::TextButton::textColourOnId, theme::text());
+
+    if (onAutomationModeChanged)
+        onAutomationModeChanged();
+
     if (enabled && (automationTarget.type == roll::AutomationParameterType::PluginParameter
                     || automationTarget.type == roll::AutomationParameterType::DeviceOn))
     {
@@ -10115,14 +10134,10 @@ void ArrangementView::setAutomationMode (bool enabled)
             automationTargetTrackId >= 0 ? automationTargetTrackId : project.selectedTrackId,
             automationTarget);
     }
-    else
-    {
-        updateAutomationStatus();
-        lanes->repaint();
-    }
 
-    if (onAutomationModeChanged)
-        onAutomationModeChanged();
+    updateAutomationStatus();
+    if (lanes != nullptr)
+        lanes->repaint();
 }
 
 void ArrangementView::selectMixerAutomationParameter (
@@ -10512,7 +10527,7 @@ void ArrangementView::updateAutomationTargetButton()
         case roll::AutomationParameterType::PluginParameter:
             label = juce::String::fromUTF8 (automationTarget.parameterName.c_str());
             if (label.isEmpty())
-                label = theme::ui ("Parametro");
+                label = theme::ui ("Parameter");
             break;
         case roll::AutomationParameterType::DeviceOn:
             label = juce::String::fromUTF8 (automationTarget.parameterName.c_str());

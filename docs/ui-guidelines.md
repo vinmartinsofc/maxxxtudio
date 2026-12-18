@@ -7,9 +7,9 @@ buttons or meters.
 ## Principles
 
 - Use `src/ui/MxUi` for shared controls and visual surfaces.
-- MxUi supports graphite and warm ash application palettes, and the dark lava
-  plugin interface palette. Material colours come
-  from `MxSkin`; accent colours come from the active `ThemeColors` palette.
+- MxUi uses the unified Matte Studio Graphite application palette alongside the
+  dark lava plugin interface palette. Material colours come from `MxSkin`;
+  accent colours come from `theme::ThemeColors` / `mx::MxTheme`.
 - Select knob sizes with `KnobSize::S`, `KnobSize::M` or `KnobSize::L`.
 - Cache shadows, glows, textures and static backgrounds in `juce::Image`;
   never blur in `paint()`.

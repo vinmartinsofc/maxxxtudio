@@ -68,9 +68,9 @@ TEST_CASE("Clips cannot overlap on the same track")
 {
     Track t;
     auto* a = t.addClip(0.0, 4.0);
-    REQUIRE(t.isFree(4.0, 4.0));              // encostar e permitido
+    REQUIRE(t.isFree(4.0, 4.0));              // touching is allowed
     REQUIRE_FALSE(t.isFree(3.0, 2.0));
-    REQUIRE(t.isFree(0.0, 4.0, a->id));       // ignora a si mesmo
+    REQUIRE(t.isFree(0.0, 4.0, a->id));       // ignores itself
 }
 
 TEST_CASE("flatten converts clip notes to absolute time")

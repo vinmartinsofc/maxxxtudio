@@ -11,7 +11,6 @@ juce_add_gui_app(MaXXXtudio
     ${MAXXXTUDIO_APP_ICON_ARGS}
     VERSION ${PROJECT_VERSION})
 
-option(MAXXXTUDIO_ICON_PREVIEW "Build the toolbar icon preview window" OFF)
 option(MAXXXTUDIO_COMP_STAGE2A_UI "Enable the Comp Master Stage 2a display" ON)
 option(MAXXXTUDIO_COMP_STAGE2B_CURVE_UI "Enable the Comp Master transfer curve" ON)
 option(MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI "Enable the Comp Master GR history" ON)
@@ -314,11 +313,6 @@ target_sources(MaXXXtudio PRIVATE
     GrooveLibrary.cpp
     GrooveBrowser.cpp)
 
-if(MAXXXTUDIO_ICON_PREVIEW)
-    target_sources(MaXXXtudio PRIVATE IconsPreview.cpp)
-    target_compile_definitions(MaXXXtudio PRIVATE MAXXXTUDIO_ICON_PREVIEW=1)
-endif()
-
 target_compile_definitions(MaXXXtudio PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -482,104 +476,6 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_warning_flags)
     add_test(NAME TaskRegistryTests COMMAND task_registry_tests)
 
-    add_executable(plugin_preview_renderer EXCLUDE_FROM_ALL
-        ../tests/PluginPreviewRenderer.cpp
-        NativeEffectProcessors.cpp
-        CompStage2aDisplay.cpp
-        ChainMasterProcessor.cpp
-        ChainMasterEditor.cpp
-        ChorusMasterProcessor.cpp
-        ChorusMasterEditor.cpp
-        DelayMasterEditor.cpp
-        DelayMasterProcessor.cpp
-        HarmonicMasterEditor.cpp
-        HarmonicMasterProcessor.cpp
-        EchoMasterEditor.cpp
-        EchoMasterProcessor.cpp
-        ReverbMasterEditor.cpp
-        ReverbMasterProcessor.cpp
-        FilterMasterEditor.cpp
-        FilterMasterProcessor.cpp
-        MeterMasterEditor.cpp
-        MeterMasterProcessor.cpp
-        ScopeMasterProcessor.cpp
-        Theme.cpp
-        ThemeKnobSlider.cpp
-        StereoLevelMeter.cpp
-        Icons.cpp)
-    target_include_directories(plugin_preview_renderer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(plugin_preview_renderer PRIVATE
-        MAXXXTUDIO_COMP_STAGE2A_UI=${MAXXXTUDIO_COMP_STAGE2A_UI_VALUE}
-        MAXXXTUDIO_COMP_STAGE2B_CURVE_UI=${MAXXXTUDIO_COMP_STAGE2B_CURVE_UI_VALUE}
-        MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI=${MAXXXTUDIO_COMP_STAGE2C_HISTORY_UI_VALUE}
-        MAXXXTUDIO_REVERB_STAGE3_UI=${MAXXXTUDIO_REVERB_STAGE3_UI_VALUE}
-        MAXXXTUDIO_EQ_STAGE4_UI=${MAXXXTUDIO_EQ_STAGE4_UI_VALUE}
-        MAXXXTUDIO_PREVIEW_RENDERER=1
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0)
-    target_link_libraries(plugin_preview_renderer
-        PRIVATE
-            roll_core
-            MaXXXtudioIcons
-            MaXXXtudioTypography
-            MxUi
-            juce::juce_audio_utils
-            juce::juce_audio_devices
-            juce::juce_audio_processors
-            juce::juce_dsp
-            juce::juce_gui_basics
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
-    add_custom_target(generate_plugin_previews
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_comp_stage2a_preview
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2a"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_comp_stage2b_preview
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2b"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_comp_stage2c_preview
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--comp-stage2c"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_reverb_stage3_preview
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--reverb-stage3"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_meter_master_previews
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${CMAKE_BINARY_DIR}/screenshots" "--meter-master-previews"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_waveform_before_previews
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--waveform-before"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-    add_custom_target(generate_waveform_after_previews
-        COMMAND $<TARGET_FILE:plugin_preview_renderer>
-                "${PROJECT_SOURCE_DIR}/docs/previews" "--waveform-after"
-        DEPENDS plugin_preview_renderer
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        VERBATIM)
-
     add_executable(audio_engine_tests
         ../tests/AudioEngineTests.cpp
         ../tests/HarmonicMasterTests.cpp
@@ -664,79 +560,6 @@ if(ROLL_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
     add_test(NAME MxUiTests COMMAND mx_ui_tests)
-
-    juce_add_gui_app(MxUiKnobTestWindow
-        PRODUCT_NAME "MxUi Dark Showcase"
-        COMPANY_NAME "rjc"
-        VERSION ${PROJECT_VERSION})
-    target_sources(MxUiKnobTestWindow PRIVATE
-        ../tests/MxUiKnobTestWindow.cpp
-        StereoLevelMeter.cpp)
-    target_compile_definitions(MxUiKnobTestWindow PRIVATE
-        MX_DEV_TOOLS=1
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0)
-    target_link_libraries(MxUiKnobTestWindow
-        PRIVATE
-            MxUi
-            juce::juce_audio_utils
-            juce::juce_audio_processors
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
-    set_target_properties(MxUiKnobTestWindow PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxUiKnobTestWindow_artefacts/$<CONFIG>")
-
-    juce_add_gui_app(MxPluginDemoWindow
-        PRODUCT_NAME "Mx Plugin Shell Demo"
-        COMPANY_NAME "rjc"
-        VERSION ${PROJECT_VERSION})
-    target_sources(MxPluginDemoWindow PRIVATE
-        ../tests/MxPluginDemoWindow.cpp
-        ChainMasterProcessor.cpp
-        ChainMasterEditor.cpp
-        StereoLevelMeter.cpp
-        ChorusMasterProcessor.cpp
-        ChorusMasterEditor.cpp
-        FilterMasterProcessor.cpp
-        FilterMasterEditor.cpp
-        MeterMasterProcessor.cpp
-        MeterMasterEditor.cpp)
-    target_include_directories(MxPluginDemoWindow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(MxPluginDemoWindow PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0)
-    target_link_libraries(MxPluginDemoWindow
-        PRIVATE
-            MxUi
-            juce::juce_audio_utils
-            juce::juce_audio_processors
-            juce::juce_dsp
-            juce::juce_gui_basics
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
-    set_target_properties(MxPluginDemoWindow PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxPluginDemoWindow_artefacts/$<CONFIG>")
-
-    juce_add_gui_app(MxTactilePrototype
-        PRODUCT_NAME "MaXXXtudio Tactile Prototype"
-        COMPANY_NAME "rjc"
-        VERSION ${PROJECT_VERSION})
-    target_sources(MxTactilePrototype PRIVATE
-        ../tests/MxTactileConceptPrototype.cpp
-        Icons.cpp)
-    target_include_directories(MxTactilePrototype PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(MxTactilePrototype PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0)
-    target_link_libraries(MxTactilePrototype
-        PRIVATE
-            MaXXXtudioIcons
-            MaXXXtudioTypography
-            juce::juce_gui_basics
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
-    set_target_properties(MxTactilePrototype PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app/MxTactilePrototype_artefacts/$<CONFIG>")
 
     add_executable(project_file_tests
         ../tests/ProjectFileTests.cpp

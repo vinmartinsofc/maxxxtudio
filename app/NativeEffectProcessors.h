@@ -143,6 +143,30 @@ class ChainMasterProcessor final : public juce::AudioProcessor
 {
 public:
     static constexpr const char* pluginIdentifier = "MaXXXtudio.ChainMaster";
+    static constexpr int maximumShapeNodes = 48;
+    static constexpr int waveformBinCount = 128;
+
+    enum class PointWeight { Soft = 0, Medium = 1, Hard = 2 };
+
+    struct ShapeNode
+    {
+        float x = 0.0f;
+        float y = 1.0f;
+        float tension = 0.0f;
+        PointWeight weight = PointWeight::Soft;
+    };
+
+    struct WaveformSnapshot
+    {
+        std::array<float, waveformBinCount> dry {};
+        std::array<float, waveformBinCount> wet {};
+        std::array<float, waveformBinCount> dryLeft {};
+        std::array<float, waveformBinCount> dryRight {};
+        std::array<float, waveformBinCount> wetLeft {};
+        std::array<float, waveformBinCount> wetRight {};
+        std::array<float, waveformBinCount> sidechain {};
+        std::array<float, waveformBinCount> modulationTrace {};
+    };
 
     ChainMasterProcessor();
     const juce::String getName() const override { return "Chain Master"; }
@@ -177,7 +201,14 @@ public:
     std::function<std::vector<std::pair<int, juce::String>>()> sidechainSourcesProvider;
     std::function<void (int sourceTrackId)> onSidechainSourceSelected;
 
+    std::vector<ShapeNode> getShape() const;
+    void setShape (const std::vector<ShapeNode>& newNodes);
+    void resetShapeToDefault();
+    static float evaluateShape (const ShapeNode* nodes, int count, float normalizedTime) noexcept;
     float envelopeValueAt (float normalizedTime) const noexcept;
+    void copyWaveformSnapshot (WaveformSnapshot& out) const noexcept;
+    void copyWaveformBins (std::array<float, waveformBinCount>& dryOut,
+                           std::array<float, waveformBinCount>& wetOut) const noexcept;
     float phase() const noexcept { return displayPhase.load (std::memory_order_relaxed); }
     float currentGainReduction() const noexcept { return displayGainReduction.load (std::memory_order_relaxed); }
     float inputLevel() const noexcept { return inputPeak.load (std::memory_order_relaxed); }
@@ -185,8 +216,6 @@ public:
     float sidechainLevel() const noexcept { return sidechainPeak.load (std::memory_order_relaxed); }
 
 private:
-    enum class Stage { Idle, Attack, Decay, Sustain, Release };
-
     struct Biquad
     {
         float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
@@ -218,21 +247,47 @@ private:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void updateCrossoverFilters (double sampleRateHz, float lowHz, float highHz) noexcept;
+    void updateTriggerFilters (double sampleRateHz, float lowHz, float highHz) noexcept;
 
     double sampleRate = 44100.0;
     std::atomic<int> sidechainSourceTrackId { 0 };
-    Stage stage = Stage::Idle;
-    float envGain = 1.0f;
-    float stageStartGain = 1.0f;
-    int stageSamples = 0;
+    mutable juce::SpinLock shapeLock;
+    std::array<ShapeNode, maximumShapeNodes> shapeNodes {};
+    int shapeNodeCount = 0;
+    std::array<ShapeNode, maximumShapeNodes> audioShapeNodes {};
+    int audioShapeNodeCount = 0;
+    float localPhase = 0.0f;
+    float triggeredPhase = 0.0f;
+    bool triggerActive = false;
+    bool oneShotFinished = false;
+    float currentGain = 1.0f;
     float sidechainEnvelope = 0.0f;
+    float triggerFastEnv = 0.0f;
+    float triggerSlowEnv = 0.0f;
     bool gateActive = false;
-    std::int64_t lastSyncBeat = -1;
+    int triggerCooldownSamples = 0;
+    int lastWaveformBin = -1;
+    float binDryAccum = 0.0f, binWetAccum = 0.0f;
+    float binDryLAccum = 0.0f, binDryRAccum = 0.0f;
+    float binWetLAccum = 0.0f, binWetRAccum = 0.0f;
+    float binSideAccum = 0.0f, binTraceAccum = 0.0f;
 
     float cachedLowHz = -1.0f, cachedHighHz = -1.0f;
     double cachedRate = 0.0;
     std::array<LinkwitzRiley4Channel, 2> lowSplits {}, highSplits {};
 
+    float cachedTrigLowHz = -1.0f, cachedTrigHighHz = -1.0f;
+    double cachedTrigRate = 0.0;
+    Biquad trigHpFilter {}, trigLpFilter {};
+
+    std::array<std::atomic<float>, waveformBinCount> dryWaveformBins {};
+    std::array<std::atomic<float>, waveformBinCount> wetWaveformBins {};
+    std::array<std::atomic<float>, waveformBinCount> dryLeftBins {};
+    std::array<std::atomic<float>, waveformBinCount> dryRightBins {};
+    std::array<std::atomic<float>, waveformBinCount> wetLeftBins {};
+    std::array<std::atomic<float>, waveformBinCount> wetRightBins {};
+    std::array<std::atomic<float>, waveformBinCount> sidechainWaveformBins {};
+    std::array<std::atomic<float>, waveformBinCount> modulationTraceBins {};
     std::atomic<float> displayPhase { 0.0f }, displayGainReduction { 0.0f };
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f }, sidechainPeak { 0.0f };
 };

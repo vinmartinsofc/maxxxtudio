@@ -510,7 +510,7 @@ public:
     juce::AudioDeviceManager& audioDeviceManager() { return deviceManager; }
     const juce::AudioFormatManager& audioFormats() const { return audioFormatManager; }
 
-    // trilhas
+    // Tracks
     void addTrack (int trackId, roll::TrackType type = roll::TrackType::Midi);
     void setTrackType (int trackId, roll::TrackType type);
     void removeTrack (int trackId);

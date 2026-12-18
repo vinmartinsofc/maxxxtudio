@@ -7,10 +7,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(FetchContent)
 
-# ---- Core: modelo musical puro, SEM JUCE (testavel e reutilizavel) ----
+# ---- Core: pure musical model, NO JUCE (testable and reusable) ----
 add_subdirectory(core)
 
-# ---- Testes do core ----
+# ---- Core tests ----
 option(ROLL_BUILD_TESTS "Build core unit tests" ON)
 if(ROLL_BUILD_TESTS)
     FetchContent_Declare(Catch2

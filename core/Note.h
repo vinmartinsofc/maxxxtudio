@@ -3,7 +3,7 @@
 namespace roll
 {
 // A MIDI note within a clip. Time is measured in beats (quarter notes),
-// independente de BPM e de sample rate.
+// independent of BPM and sample rate.
 struct Note
 {
     int    pitch       = 60;    // 0..127

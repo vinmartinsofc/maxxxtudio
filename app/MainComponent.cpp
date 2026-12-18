@@ -635,6 +635,7 @@ public:
             bounds.removeFromRight (5);
             arrangement.automationStatusControl().setBounds (
                 arrangement.getAutomationMode() ? bounds : juce::Rectangle<int>());
+            repaint();
             return;
         }
 
@@ -676,6 +677,7 @@ public:
         arrangement.locatorSetControl().setBounds (locatorRow.removeFromRight (26));
         locatorRow.removeFromRight (3);
         arrangement.locatorPreviousControl().setBounds (locatorRow.removeFromRight (26));
+        repaint();
     }
 
 private:

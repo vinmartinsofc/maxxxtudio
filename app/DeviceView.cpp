@@ -261,7 +261,7 @@ public:
     MiniUnpinBadgeButton()
         : juce::TextButton ("x")
     {
-        setTooltip ("Remover parâmetro da miniatura");
+        setTooltip ("Remove parameter from device card");
         setMouseClickGrabsKeyboardFocus (false);
         setWantsKeyboardFocus (false);
     }
@@ -285,7 +285,7 @@ public:
     EmptyPinSlotButton()
         : juce::TextButton ("+")
     {
-        setTooltip ("Clique para escolher e fixar um parâmetro neste slot");
+        setTooltip ("Click to choose and pin a parameter to this slot");
         setMouseClickGrabsKeyboardFocus (false);
         setWantsKeyboardFocus (false);
     }
@@ -326,7 +326,7 @@ public:
     {
         setSize (276, 286);
         addAndMakeVisible (searchBox);
-        searchBox.setTextToShowWhenEmpty ("Buscar parametro...", theme::textDim());
+        searchBox.setTextToShowWhenEmpty ("Search parameter...", theme::textDim());
         searchBox.setColour (juce::TextEditor::backgroundColourId, theme::background());
         searchBox.setColour (juce::TextEditor::textColourId, theme::text());
         searchBox.setColour (juce::TextEditor::outlineColourId, theme::ThemeColors::border_subtle);
@@ -337,8 +337,8 @@ public:
         hintLabel.setFont (theme::fontOptions (10.0f));
         hintLabel.setColour (juce::Label::textColourId, theme::textDim());
         hintLabel.setText (pinsFull
-            ? "Clique para ir ao banco ou desafixar (★) antes de fixar novo."
-            : "Clique em um parametro para fixar/abrir na miniatura.",
+            ? "Click to jump to bank or unpin (*) before pinning a new one."
+            : "Click a parameter to pin or open it on the device card.",
             juce::dontSendNotification);
 
         addAndMakeVisible (listBox);
@@ -2278,15 +2278,14 @@ private:
         }
         else if (id == AudioEngine::chainMasterPluginIdentifier)
         {
-            addKnob ("attack", "Attack");
-            addKnob ("sustain", "Sustain");
-            addKnob ("decay", "Decay");
-            addKnob ("release", "Release");
             addKnob ("mix", "Mix");
+            addKnob ("trim_db", "Trim", true);
+            addKnob ("smooth", "Smooth");
+            addKnob ("division", "Sync");
 
             sidechainBadgeButton = std::make_unique<MiniTextBadgeButton> (
                 sidechainBadgeText(), MiniTextBadgeButton::Style::ActionWarm,
-                "Selecionar canal de trigger (sidechain) ou Sync");
+                "Select sidechain trigger track or Sync");
             sidechainBadgeButton->setClickingTogglesState (false);
             sidechainBadgeButton->setToggleState (currentSidechainId() > 0, juce::dontSendNotification);
             sidechainBadgeButton->onClick = [this] { showSidechainMenu(); };
@@ -2330,7 +2329,7 @@ private:
 
             filterModeBadgeButton = std::make_unique<MiniTextBadgeButton> (
                 filterBadgeText(), MiniTextBadgeButton::Style::ActionWarm,
-                "Selecionar tipo e inclinacao do filtro");
+                "Select filter type and slope");
             filterModeBadgeButton->setClickingTogglesState (false);
             filterModeBadgeButton->onClick = [this] { showFilterModeMenu(); };
             addAndMakeVisible (*filterModeBadgeButton);
@@ -2363,7 +2362,7 @@ private:
             const bool expanded = isNativeExpanded();
             expandButton = std::make_unique<MiniTextBadgeButton> (
                 expanded ? "< Less" : "> More", MiniTextBadgeButton::Style::Header,
-                "Mostrar ou recolher parametros extras deste device");
+                "Show or hide extra parameters for this device");
             expandButton->setClickingTogglesState (false);
             expandButton->setToggleState (expanded, juce::dontSendNotification);
             expandButton->onClick = [this]
@@ -2434,13 +2433,13 @@ private:
 
             searchButton = std::make_unique<MiniTextBadgeButton> (
                 "Find", MiniTextBadgeButton::Style::Header,
-                "Buscar e fixar parametro do plugin");
+                "Search and pin a plugin parameter");
             searchButton->onClick = [this] { showParameterPicker(); };
             addAndMakeVisible (*searchButton);
 
             configureButton = std::make_unique<MiniTextBadgeButton> (
                 "Cfg", MiniTextBadgeButton::Style::ActionWarm,
-                "Modo Configure: toque controles na janela do plugin para fixar aqui");
+                "Configure mode: touch controls in the plugin window to pin them here");
             configureButton->setToggleState (uiState.configuring, juce::dontSendNotification);
             configureButton->onClick = [this]
             {
@@ -2460,7 +2459,7 @@ private:
 
             pinnedTabButton = std::make_unique<MiniTextBadgeButton> (
                 "Pinned", MiniTextBadgeButton::Style::Segment,
-                "Mostrar parametros fixados na miniatura");
+                "Show pinned parameters on the device card");
             pinnedTabButton->onClick = [this]
             {
                 auto& state = owner.deviceUiStates[info.id];
@@ -2474,7 +2473,7 @@ private:
 
             banksTabButton = std::make_unique<MiniTextBadgeButton> (
                 "Banks", MiniTextBadgeButton::Style::Segment,
-                "Navegar por todos os parametros em bancos de 8");
+                "Browse all parameters in banks of 8");
             banksTabButton->onClick = [this]
             {
                 auto& state = owner.deviceUiStates[info.id];
@@ -2487,7 +2486,7 @@ private:
             addAndMakeVisible (*banksTabButton);
 
             prevBankButton = std::make_unique<MiniTextBadgeButton> (
-                "<", MiniTextBadgeButton::Style::Pager, "Banco anterior");
+                "<", MiniTextBadgeButton::Style::Pager, "Previous bank");
             prevBankButton->onClick = [this]
             {
                 auto& state = owner.deviceUiStates[info.id];
@@ -2502,7 +2501,7 @@ private:
             addAndMakeVisible (*prevBankButton);
 
             nextBankButton = std::make_unique<MiniTextBadgeButton> (
-                ">", MiniTextBadgeButton::Style::Pager, "Proximo banco");
+                ">", MiniTextBadgeButton::Style::Pager, "Next bank");
             nextBankButton->onClick = [this]
             {
                 auto& state = owner.deviceUiStates[info.id];

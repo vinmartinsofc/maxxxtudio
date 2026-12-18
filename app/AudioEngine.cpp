@@ -2775,7 +2775,7 @@ AudioEngine::AudioEngine()
     for (int channel = 0; channel < 2; ++channel)
         seqGraph.addConnection ({ { previewNode->nodeID, channel }, { outputNode->nodeID, channel } });
 
-    // Trilha Master fixa (ID 0)
+    // Fixed Master track (ID 0)
     TrackNodes master;
     master.audioTrack = true;
     master.isMaster = true;
